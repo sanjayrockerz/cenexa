@@ -15,60 +15,6 @@
   --cx-body: 'DM Sans', sans-serif;
 }
 
-/* Final responsive hero guardrails. Keep the reference composition at laptop
-   widths, give the scene enough vertical room, and use a stacked canvas on
-   tablet/mobile instead of shrinking the desktop scene until it collides. */
-@media (min-width: 1024px) and (max-width: 1199px) {
-  .cx-hero { min-height: 560px; }
-  .cx-hero__inner { width: min(1120px, calc(100% - 40px)); min-height: 560px; grid-template-columns: minmax(330px, .78fr) minmax(0, 1.22fr); gap: 16px; padding: 42px 0 24px; }
-  .cx-hero h1 { max-width: 390px; font-size: clamp(40px, 4.5vw, 52px); }
-  .cx-hero__description { max-width: 390px; font-size: 13px; line-height: 19px; }
-  .cx-hero-scene { height: 500px; max-width: 620px; }
-  .cx-scene-halo { width: 420px; height: 420px; left: 48px; top: 26px; }
-  .cx-character { width: 310px; left: 132px; top: 76px; }
-  .cx-floating-interface { width: 134px; padding: 10px; }
-  .cx-floating-interface--website { left: 0; top: 38px; }
-  .cx-floating-interface--software { left: auto; right: 108px; top: 8px; }
-  .cx-floating-interface--billing { right: 0; top: 102px; }
-  .cx-floating-interface--automation { left: 0; top: 282px; width: 126px; }
-  .cx-floating-interface--whatsapp { left: auto; right: 110px; top: 246px; }
-  .cx-floating-interface--marketing { right: 0; top: 312px; }
-}
-
-@media (min-width: 768px) and (max-width: 1023px) {
-  .cx-hero { min-height: 820px; }
-  .cx-hero__inner { display: flex; flex-direction: column; width: min(720px, calc(100% - 48px)); min-height: 820px; padding: 42px 0 28px; gap: 12px; }
-  .cx-hero__copy { max-width: 600px; padding-top: 0; }
-  .cx-hero h1 { max-width: 560px; font-size: clamp(46px, 7vw, 64px); }
-  .cx-hero__description { max-width: 560px; font-size: 15px; line-height: 22px; }
-  .cx-hero-scene { width: min(100%, 620px); height: 520px; margin-inline: auto; }
-  .cx-scene-halo { width: 430px; height: 430px; left: calc(50% - 215px); top: 34px; }
-  .cx-character { width: 315px; left: calc(50% - 158px); top: 68px; }
-  .cx-floating-interface { width: 140px; padding: 10px; }
-  .cx-floating-interface--website { left: 0; top: 34px; }
-  .cx-floating-interface--software { right: 0; top: 24px; }
-  .cx-floating-interface--billing { right: 0; top: 194px; }
-  .cx-floating-interface--automation { left: 0; top: 300px; width: 128px; }
-  .cx-floating-interface--whatsapp { right: 0; top: 354px; }
-  .cx-floating-interface--marketing { right: 150px; top: 400px; }
-}
-
-@media (max-width: 767px) {
-  .cx-hero__inner { width: calc(100% - 32px); padding-bottom: 24px; }
-  .cx-hero h1 { max-width: 340px; font-size: clamp(34px, 11vw, 48px); }
-  .cx-hero__description { max-width: 340px; }
-  .cx-hero-scene { width: min(100%, 360px); height: 410px; overflow: visible; }
-  .cx-scene-halo { width: 300px; height: 300px; left: calc(50% - 150px); top: 48px; }
-  .cx-character { width: 218px; left: calc(50% - 109px); top: 94px; }
-  .cx-floating-interface { width: 106px; padding: 8px; }
-  .cx-floating-interface--website { left: 0; top: 8px; }
-  .cx-floating-interface--software { right: 0; top: 12px; }
-  .cx-floating-interface--billing { right: 0; top: 132px; }
-  .cx-floating-interface--automation { left: 0; top: 250px; width: 104px; }
-  .cx-floating-interface--whatsapp { right: 0; top: 250px; }
-  .cx-floating-interface--marketing { right: 12px; top: 338px; }
-}
-
 @media (max-width: 900px) {
   .cx-page-hero__grid,.cx-contact-layout,.cx-two-column,.cx-story-grid,.cx-mission-grid,.cx-callout-grid,.cx-related { grid-template-columns:1fr; gap:34px; }
   .cx-page-hero__art { max-width:520px; width:100%; min-height:260px; margin-inline:auto; }
@@ -1079,4 +1025,83 @@
   .route-page__main { padding-block: 56px 72px; }
 }
 
+/* HERO_REPAIR_FINAL_CASCADE */
+@media (min-width: 900px) and (max-width: 1199px) {
+  .cx-hero { min-height: 850px; }
+  .cx-hero__inner { display: grid; width: min(1120px, calc(100% - 40px)); min-height: 850px; grid-template-columns: minmax(330px, .78fr) minmax(0, 1.22fr); gap: 16px; padding: 42px 0 24px; }
+  .cx-hero h1 { max-width: 390px; font-size: clamp(40px, 4.5vw, 52px); }
+  .cx-hero__description { max-width: 390px; font-size: 13px; line-height: 19px; }
+  .cx-hero-scene { height: 800px; max-width: 620px; flex: 0 0 800px; }
+  .cx-scene-halo { width: 420px; height: 420px; left: 48px; top: 26px; }
+  .cx-character { width: 310px; left: 132px; top: 76px; }
+  .cx-floating-interface { width: 134px; padding: 10px; }
+  .cx-floating-interface--website { left: 0; top: 38px; }
+  .cx-floating-interface--software { left: auto; right: 108px; top: 8px; }
+  .cx-floating-interface--billing { right: 0; top: 150px; }
+  .cx-floating-interface--automation { left: 0; top: 282px; width: 126px; }
+  .cx-floating-interface--whatsapp { left: auto; right: 110px; top: 300px; }
+  .cx-floating-interface--marketing { right: 0; top: 480px; }
+  .cx-floating-interface--automation { display: block; }
+  .cx-hero--cinematic .cx-floating-interface--billing { top: 150px !important; }
+  .cx-hero--cinematic .cx-floating-interface--whatsapp { top: 300px !important; }
+  .cx-hero--cinematic .cx-floating-interface--marketing { top: 480px !important; }
+  .cx-hero--cinematic .cx-floating-interface--automation { display: block !important; }
+  .cx-scene-market:nth-child(5) { left: 300px !important; right: auto !important; top: 500px !important; }
+  .cx-scene-market:nth-child(9) { left: 300px !important; right: auto !important; top: 650px !important; }
+  .cx-scene-market:nth-child(10) { left: 205px !important; right: auto !important; top: 675px !important; }
+}
 
+@media (min-width: 768px) and (max-width: 899px) {
+  .cx-hero { min-height: 820px; }
+  .cx-hero__inner { display: flex; flex-direction: column; width: min(720px, calc(100% - 48px)); min-height: 820px; padding: 42px 0 28px; gap: 12px; }
+  .cx-hero__copy { max-width: 600px; padding-top: 0; }
+  .cx-hero h1 { max-width: 560px; font-size: clamp(46px, 7vw, 64px); }
+  .cx-hero__description { max-width: 560px; font-size: 15px; line-height: 22px; }
+  .cx-hero-scene { width: min(100%, 620px); height: 520px; flex: 0 0 520px; margin-inline: auto; }
+  .cx-scene-halo { width: 430px; height: 430px; left: calc(50% - 215px); top: 34px; }
+  .cx-character { width: 315px; left: calc(50% - 158px); top: 68px; }
+  .cx-floating-interface { width: 140px; padding: 10px; }
+  .cx-floating-interface--website { left: 0; top: 34px; }
+  .cx-floating-interface--software { right: 0; top: 24px; }
+  .cx-floating-interface--billing { right: 0; top: 194px; }
+  .cx-floating-interface--automation { left: 0; top: 300px; width: 128px; }
+  .cx-floating-interface--whatsapp { right: 0; top: 354px; }
+  .cx-floating-interface--marketing { right: 150px; top: 400px; }
+}
+
+@media (max-width: 767px) {
+  .cx-hero__inner { width: calc(100% - 32px); padding-bottom: 24px; }
+  .cx-hero h1 { max-width: 340px; font-size: clamp(34px, 11vw, 48px); }
+  .cx-hero__description { max-width: 340px; }
+  .cx-hero-scene { width: min(100%, 360px); height: 520px; overflow: visible; }
+  .cx-scene-halo { width: 300px; height: 300px; left: calc(50% - 150px); top: 48px; }
+  .cx-character { width: 218px; left: calc(50% - 109px); top: 94px; }
+  .cx-floating-interface { width: 106px; padding: 8px; }
+  .cx-floating-interface--website { left: 0; top: 8px; }
+  .cx-floating-interface--software { right: 0; top: 12px; }
+  .cx-floating-interface--billing { right: 0; top: 180px; }
+  .cx-floating-interface--automation { left: 0; top: 180px; width: 104px; display: block; }
+  .cx-floating-interface--whatsapp { left: 0; right: auto; top: 350px; }
+  .cx-floating-interface--marketing { right: 0; left: auto; top: 350px; }
+  .cx-hero--cinematic .cx-floating-interface--billing { top: 180px !important; }
+  .cx-hero--cinematic .cx-floating-interface--automation { top: 180px !important; display: block !important; }
+  .cx-hero--cinematic .cx-floating-interface--whatsapp { left: 0 !important; right: auto !important; top: 350px !important; }
+  .cx-hero--cinematic .cx-floating-interface--marketing { top: 350px !important; }
+}
+
+/* HERO_FACE_PROTECTION */
+.cx-character { z-index: 5; }
+.cx-floating-interface { z-index: 4; }
+
+@media (min-width: 900px) and (max-width: 1199px) {
+  .cx-hero--cinematic .cx-floating-interface--whatsapp { left: auto !important; right: -70px !important; top: 300px !important; }
+  .cx-hero--cinematic .cx-floating-interface--marketing { left: auto !important; right: -70px !important; top: 480px !important; }
+}
+
+@media (min-width: 1200px) {
+  .cx-hero { height: 850px; min-height: 850px; }
+  .cx-hero__inner { height: 850px; min-height: 850px; }
+  .cx-hero-scene { height: 850px; }
+  .cx-hero--cinematic .cx-floating-interface--whatsapp { left: auto !important; right: -80px !important; top: 320px !important; }
+  .cx-hero--cinematic .cx-floating-interface--marketing { left: auto !important; right: -80px !important; top: 490px !important; }
+}

@@ -42,9 +42,8 @@ export function HeroCharacterScene() {
       const mm = gsap.matchMedia();
       mm.add("(prefers-reduced-motion: reduce)", finalState);
       mm.add("(prefers-reduced-motion: no-preference)", () => {
-        const desktop = window.matchMedia("(min-width: 1024px)").matches;
-        const mobile = window.matchMedia("(max-width: 767px)").matches;
-        const pin = !mobile;
+        const desktop = window.matchMedia("(min-width: 900px)").matches;
+        const pin = desktop;
         gsap.set(character, { opacity: .92, scale: .98, y: 8, transformOrigin: "50% 72%" });
         gsap.set(globe, { opacity: .86, scale: .98, transformOrigin: "50% 50%" });
         gsap.set(orbit, { opacity: .72, rotate: -2, transformOrigin: "50% 50%" });
@@ -79,7 +78,8 @@ export function HeroCharacterScene() {
         gsap.set(automation, { x: desktop ? 94 : 26, y: 38, rotate: -2 });
         gsap.set(whatsapp, { x: desktop ? -78 : -26, y: 54, rotate: 1 });
         gsap.set(marketing, { x: desktop ? -106 : -26, y: 82, rotate: -2 });
-        tl.addLabel("characterActivation", 0)
+        tl.addLabel("initial", 0)
+          .addLabel("characterActivation", 0)
           .to(character, { opacity: 1, scale: 1, y: 0, duration: .8 }, "characterActivation")
           .to(globe, { opacity: 1, scale: 1, duration: .7 }, "characterActivation+=.08")
           .to(orbit, { opacity: 1, rotate: 2, duration: .8 }, "characterActivation")
@@ -96,7 +96,10 @@ export function HeroCharacterScene() {
           .to(globe, { scale: 1.03, duration: .8 }, "networkActivation")
           .to(network, { autoAlpha: 1, scale: 1, y: 0, duration: .65, stagger: .06 }, "networkActivation+=.15")
           .addLabel("settle", 4.45)
-          .to(character, { y: 0, duration: .5 }, "settle");
+          .to(character, { y: 0, duration: .5 }, "settle")
+          .addLabel("release", 5.1);
+        requestAnimationFrame(() => ScrollTrigger.refresh());
+        if (document.fonts?.ready) void document.fonts.ready.then(() => ScrollTrigger.refresh());
         return () => tl.kill();
       });
       return () => mm.revert();

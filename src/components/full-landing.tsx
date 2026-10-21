@@ -3,13 +3,14 @@ import Link from "next/link";
 import { ArrowDownRight, ArrowRight, BarChart3, Bot, Check, Globe2, Layers3, MessageCircle, Monitor, ReceiptText } from "lucide-react";
 import { services, markets, processSteps } from "@/data/site";
 import { CorporatePage } from "./corporate-page";
-import { HeroSection } from "./landing/sections";
+import { GlobalMarketsStrip, HeroSection } from "./landing/sections";
 
 const serviceIcons = [Monitor, Layers3, ReceiptText, Bot, MessageCircle, BarChart3];
 
 export function FullLanding() {
   return <CorporatePage>
     <HeroSection />
+    <GlobalMarketsStrip />
     <section className="landing-hero-full" aria-labelledby="landing-title" style={{ display: "none" }}>
       <div className="landing-hero-full__grid cx-container">
         <div className="landing-hero-full__copy"><p className="landing-kicker">Technology · Marketing · Global Growth</p><h1 id="landing-title">We build the technology and marketing that <em>move business forward.</em></h1><p className="landing-lead">From a first digital experience to the software running your business, Cenexa helps turn the idea into something real.</p><div className="landing-actions"><Link href="/contact" className="landing-button landing-button--light">Start a project <ArrowRight size={16} /></Link><Link href="/services" className="landing-button landing-button--outline">See our services <ArrowDownRight size={16} /></Link></div><div className="landing-meta"><span>Built across time zones.</span><span>Close to the business.</span></div></div>
