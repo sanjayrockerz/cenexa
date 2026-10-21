@@ -1,0 +1,13 @@
+import Link from "next/link";
+import { ArrowLeft, ArrowRight, MessageCircle } from "lucide-react";
+import { CenexaHeader } from "./cenexa-header";
+import { CenexaFooter } from "./cenexa-footer";
+
+export function RoutePlaceholder({ title, description, eyebrow = "Cenexa Systems / page in progress", service = false }: { title: string; description: string; eyebrow?: string; service?: boolean }) {
+  return <div className="corporate-page route-page"><a href="#placeholder-content" className="skip-link">Skip to content</a><CenexaHeader /><main id="placeholder-content" className="route-page__main cx-container"><Link href="/" className="text-link"><ArrowLeft aria-hidden="true" className="h-4 w-4" /> Back to home</Link><div className="mt-10 max-w-3xl"><p className="eyebrow"><span className="eyebrow-dot" /> {eyebrow}</p><h1 className="mt-6 text-5xl font-extrabold leading-[.96] tracking-[-.07em] sm:text-7xl">{title}</h1><p className="mt-7 max-w-2xl text-lg leading-8 text-cenexa-muted">{description}</p><div className="mt-10 rounded-2xl border border-dashed border-cenexa-blue/40 bg-cenexa-blue-soft p-6 sm:p-8"><p className="font-mono text-[10px] uppercase tracking-[.16em] text-cenexa-blue-dark">Temporary route-completeness placeholder</p><p className="mt-3 max-w-xl text-sm leading-6 text-cenexa-muted">This route is intentionally present so navigation has a real destination. The detailed {service ? "service-page" : "page"} implementation is planned for the next phase and has not been represented as complete.</p><Link href="/contact" className="button-primary mt-6">Discuss your needs <ArrowRight aria-hidden="true" className="h-4 w-4" /></Link></div></div>{service && <div className="mt-12 grid gap-4 sm:grid-cols-3"><PlaceholderCard title="Discovery" copy="We will shape the page around the approved service brief." /><PlaceholderCard title="Proof" copy="Approved examples and visuals will be added when supplied." /><PlaceholderCard title="Next step" copy="Use the consultation route to start a real conversation." /></div>}<div id="whatsapp" className="mt-12 flex items-center gap-3 rounded-2xl border border-cenexa-border bg-white p-5 text-sm text-cenexa-muted"><MessageCircle className="h-5 w-5 text-cenexa-blue" /> WhatsApp destination is reserved here; the international country code still needs client confirmation.</div></main><CenexaFooter /></div>;
+}
+
+function PlaceholderCard({ title, copy }: { title: string; copy: string }) {
+  return <div className="rounded-2xl border border-cenexa-border bg-white p-5"><h2 className="font-extrabold">{title}</h2><p className="mt-2 text-sm leading-6 text-cenexa-muted">{copy}</p></div>;
+}
+

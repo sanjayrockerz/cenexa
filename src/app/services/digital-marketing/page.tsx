@@ -1,0 +1,8 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { ArrowRight } from "lucide-react";
+import { CorporatePage } from "@/components/corporate-page";
+import { ConsultationCta, PageHero, SectionHeading } from "@/components/site-primitives";
+import { MarketingTabs } from "@/components/marketing-tabs";
+export const metadata: Metadata = { title: "Digital Marketing | Cenexa Systems", description: "Shoot, edit, script, manage Meta pages and run Meta ads with a clear content system." };
+export default function Page() { return <CorporatePage><PageHero eyebrow="Service / 06" title="Content and campaigns built for attention and action." description="A practical content and growth offering across shooting, editing, scripting, Meta page handling and Meta ads."><Link href="/contact" className="cx-button cx-button--light">Plan your next campaign <ArrowRight size={15} /></Link></PageHero><section className="cx-content-section cx-container"><SectionHeading eyebrow="Five ways to move the work forward" title="From a raw idea to a useful campaign system."/><MarketingTabs /></section><section className="cx-content-section cx-content-section--soft"><div className="cx-container"><div className="cx-story-grid"><div><p className="cx-eyebrow">No invented results</p><h2 className="cx-display-title">Good marketing deserves honest proof.</h2></div><p className="cx-body-large">Approved media, campaign examples and verified results will be added when the client supplies them. Until then, this page describes the service without presenting demonstrations as client proof.</p></div></div></section><div className="cx-container"><ConsultationCta title="Make your content easier to plan and publish." /></div></CorporatePage>; }

@@ -1,0 +1,215 @@
+{
+  "passed": true,
+  "viewports": [
+    {
+      "width": 320,
+      "scrollWidth": 320,
+      "height": 4571,
+      "serviceRows": 3,
+      "clippedText": []
+    },
+    {
+      "width": 375,
+      "scrollWidth": 375,
+      "height": 4399,
+      "serviceRows": 3,
+      "clippedText": []
+    },
+    {
+      "width": 390,
+      "scrollWidth": 390,
+      "height": 4404,
+      "serviceRows": 3,
+      "clippedText": []
+    },
+    {
+      "width": 768,
+      "scrollWidth": 768,
+      "height": 1919,
+      "serviceRows": 2,
+      "clippedText": []
+    },
+    {
+      "width": 1024,
+      "scrollWidth": 1024,
+      "height": 1035,
+      "serviceRows": 1,
+      "clippedText": []
+    },
+    {
+      "width": 1280,
+      "scrollWidth": 1280,
+      "height": 1677,
+      "serviceRows": 1,
+      "clippedText": []
+    },
+    {
+      "width": 1440,
+      "scrollWidth": 1440,
+      "height": 1677,
+      "serviceRows": 1,
+      "clippedText": []
+    },
+    {
+      "width": 1536,
+      "scrollWidth": 1536,
+      "height": 1677,
+      "serviceRows": 1,
+      "clippedText": []
+    },
+    {
+      "width": 1920,
+      "scrollWidth": 1920,
+      "height": 1677,
+      "serviceRows": 1,
+      "clippedText": []
+    },
+    {
+      "width": 2560,
+      "scrollWidth": 2560,
+      "height": 1677,
+      "serviceRows": 1,
+      "clippedText": []
+    }
+  ],
+  "routes": [
+    {
+      "path": "/",
+      "status": 200
+    },
+    {
+      "path": "/industries",
+      "status": 200
+    },
+    {
+      "path": "/portfolio",
+      "status": 200
+    },
+    {
+      "path": "/about",
+      "status": 200
+    },
+    {
+      "path": "/contact",
+      "status": 200
+    },
+    {
+      "path": "/services",
+      "status": 200
+    },
+    {
+      "path": "/services/website-development",
+      "status": 200
+    },
+    {
+      "path": "/services/custom-software",
+      "status": 200
+    },
+    {
+      "path": "/services/billing-software",
+      "status": 200
+    },
+    {
+      "path": "/services/whatsapp-chatbot",
+      "status": 200
+    },
+    {
+      "path": "/services/digital-marketing",
+      "status": 200
+    },
+    {
+      "path": "/services/ai-automation",
+      "status": 200
+    },
+    {
+      "path": "/global-presence",
+      "status": 200
+    },
+    {
+      "path": "/process",
+      "status": 200
+    },
+    {
+      "path": "/privacy",
+      "status": 200
+    },
+    {
+      "path": "/terms",
+      "status": 200
+    },
+    {
+      "path": "/cookies",
+      "status": 200
+    }
+  ],
+  "sections": [
+    {
+      "section": "01",
+      "y": 65,
+      "height": 500
+    },
+    {
+      "section": "02",
+      "y": 565,
+      "height": 92
+    },
+    {
+      "section": "03",
+      "y": 657,
+      "height": 217
+    },
+    {
+      "section": "04",
+      "y": 874,
+      "height": 94
+    },
+    {
+      "section": "05",
+      "y": 986,
+      "height": 214
+    },
+    {
+      "section": "06",
+      "y": 986,
+      "height": 214
+    },
+    {
+      "section": "07",
+      "y": 1218,
+      "height": 238
+    },
+    {
+      "section": "08",
+      "y": 1226,
+      "height": 206
+    },
+    {
+      "section": "09",
+      "y": 1456,
+      "height": 221
+    }
+  ],
+  "reducedMotion": {
+    "transform": "none",
+    "complete": true
+  },
+  "consoleErrors": [],
+  "checked": [
+    "desktop and mobile navigation",
+    "Escape restores trigger focus",
+    "outside click closes dropdown",
+    "six ordered service links",
+    "all 11 markets",
+    "nine industries",
+    "five demo projects",
+    "five process steps",
+    "globe and character loaded",
+    "all internal destinations return HTTP 200",
+    "no horizontal overflow at ten widths",
+    "normal scroll and mid-page refresh",
+    "reduced motion",
+    "reference mode opt-in",
+    "unavailable videos disabled",
+    "consultation navigation"
+  ]
+}

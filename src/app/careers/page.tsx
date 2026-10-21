@@ -1,0 +1,7 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { ArrowRight, BriefcaseBusiness } from "lucide-react";
+import { CorporatePage } from "@/components/corporate-page";
+import { ConsultationCta, MissingContent, PageHero } from "@/components/site-primitives";
+export const metadata: Metadata = { title: "Careers | Cenexa Systems", description: "Jobs and internships at Cenexa Systems." };
+export default function CareersPage() { return <CorporatePage><PageHero eyebrow="Careers and internships" title="Bring curiosity, care and craft to the work." description="Cenexa is building a connected team across technology, design, marketing and business operations." /><section className="cx-content-section cx-container"><div className="cx-careers-panel"><BriefcaseBusiness size={28} /><h2>Applications will use the approved Google Form.</h2><p>The form URL, resume-upload support and email notification workflow have not been supplied yet, so Apply Now remains blocked until the client provides and verifies the destination.</p><Link href="#careers-dependency" className="cx-button cx-button--outline">See what is needed <ArrowRight size={15} /></Link></div><div id="careers-dependency"><MissingContent title="Google Form URL required" description="Supply the actual client-owned Google Form and confirm that applicants can attach a resume and that notifications reach the intended inbox." /></div></section><div className="cx-container"><ConsultationCta title="Interested in working with Cenexa?" /></div></CorporatePage>; }

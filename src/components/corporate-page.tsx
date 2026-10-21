@@ -1,0 +1,7 @@
+import { CenexaFooter } from "./cenexa-footer";
+import { CenexaHeader } from "./cenexa-header";
+import { ScrollUtilities } from "./interactive-site";
+
+export function CorporatePage({ children }: { children: React.ReactNode }) {
+  return <div id="top" className="corporate-page"><a href="#main-content" className="skip-link">Skip to content</a><CenexaHeader /><main id="main-content">{children}</main><CenexaFooter /><ScrollUtilities /></div>;
+}

@@ -1,0 +1,7 @@
+import type { Metadata } from "next";
+import { Mail, MessageCircle, Phone } from "lucide-react";
+import { CorporatePage } from "@/components/corporate-page";
+import { ContactForm } from "@/components/interactive-site";
+import { PageHero, WhatsAppUnavailable } from "@/components/site-primitives";
+export const metadata: Metadata = { title: "Contact Cenexa Systems", description: "Let us talk about your business and the next useful step." };
+export default function ContactPage() { return <CorporatePage><PageHero eyebrow="Contact" title="Let us talk about your business." description="Share what you are trying to build, improve or automate. We will help you shape a practical next step." /><section className="cx-content-section cx-container"><div className="cx-contact-layout"><div><p className="cx-eyebrow">Start here</p><h2 className="cx-display-title">A clear brief is a good first conversation.</h2><p className="cx-body-large">Tell us about your business, the service you are considering and the outcome you want to move toward.</p><div id="whatsapp" className="cx-contact-cards"><div><Mail size={18} /><span>Email destination to be confirmed</span></div><div><Phone size={18} /><span>Call details to be confirmed</span></div><div><MessageCircle size={18} /><span>WhatsApp number supplied; country code pending</span></div></div><WhatsAppUnavailable /></div><ContactForm /></div></section></CorporatePage>; }
