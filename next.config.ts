@@ -3,6 +3,6 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   // Keep Turbopack development artifacts isolated from production builds.
   // Sharing `.next` lets `next build` replace manifests while `next dev` is serving.
-  distDir: process.env.NODE_ENV === "production" ? ".next-build" : ".next",
+  distDir: process.env.VERCEL ? ".next" : process.env.NODE_ENV === "production" ? ".next-build" : ".next",
 };
 export default nextConfig;
