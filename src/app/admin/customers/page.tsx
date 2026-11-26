@@ -1,0 +1,555 @@
+"use client";
+
+import { useState, useEffect, useMemo, useTransition } from "react";
+import Link from "next/link";
+import { AdminModulePage } from "@/components/admin/admin-module-page";
+import { CustomerEntity } from "@/types/admin";
+import {
+  getCustomers,
+  createCustomer,
+  updateCustomer,
+  archiveCustomer,
+  restoreCustomer,
+  CustomerInput,
+} from "@/lib/data/customers";
+import {
+  Users,
+  Search,
+  Eye,
+  Edit2,
+  Archive,
+  RefreshCw,
+  AlertTriangle,
+  CheckCircle2,
+  X,
+} from "lucide-react";
+
+export default function CustomersPage() {
+  const [customers, setCustomers] = useState<CustomerEntity[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [query, setQuery] = useState("");
+  const [divisionFilter, setDivisionFilter] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
+  const [statusFilter, setStatusFilter] = useState<"ACTIVE" | "INACTIVE" | "ARCHIVED" | "ALL">("ACTIVE");
+  const [sortField, setSortField] = useState<keyof CustomerEntity>("companyName");
+  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
+
+  // Modal State
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingCustomer, setEditingCustomer] = useState<CustomerEntity | null>(null);
+  const [isPending, startTransition] = useTransition();
+
+  // Form Fields
+  const [companyName, setCompanyName] = useState("");
+  const [contactPerson, setContactPerson] = useState("");
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [billingAddress, setBillingAddress] = useState("");
+  const [gstin, setGstin] = useState("");
+  const [businessDivisions, setBusinessDivisions] = useState<("WEB_DEV" | "DIGITAL_MKT")[]>(["WEB_DEV"]);
+  const [notes, setNotes] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
+  const [formSuccess, setFormSuccess] = useState<string | null>(null);
+
+  const fetchCustomers = async () => {
+    const res = await getCustomers({
+      query,
+      division: divisionFilter,
+      status: statusFilter,
+      page: currentPage,
+      limit: 8,
+      sortField,
+      sortOrder,
+    });
+    setCustomers(res.customers);
+    setTotalCount(res.total);
+    setTotalPages(res.totalPages);
+  };
+
+  useEffect(() => {
+    fetchCustomers();
+  }, [query, divisionFilter, statusFilter, currentPage, sortField, sortOrder]);
+
+  const openCreateModal = () => {
+    setEditingCustomer(null);
+    setCompanyName("");
+    setContactPerson("");
+    setPhone("");
+    setEmail("");
+    setBillingAddress("");
+    setGstin("");
+    setBusinessDivisions(divisionFilter === "DIGITAL_MKT" ? ["DIGITAL_MKT"] : ["WEB_DEV"]);
+    setNotes("");
+    setFormError(null);
+    setFormSuccess(null);
+    setModalOpen(true);
+  };
+
+  const openEditModal = (c: CustomerEntity, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setEditingCustomer(c);
+    setCompanyName(c.companyName);
+    setContactPerson(c.contactPerson);
+    setPhone(c.phone);
+    setEmail(c.email);
+    setBillingAddress(c.billingAddress);
+    setGstin(c.gstin || "");
+    setBusinessDivisions(c.businessDivisions);
+    setNotes(c.notes || "");
+    setFormError(null);
+    setFormSuccess(null);
+    setModalOpen(true);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+    setFormSuccess(null);
+
+    const input: CustomerInput = {
+      companyName,
+      contactPerson,
+      phone,
+      email,
+      billingAddress,
+      gstin: gstin.trim() || undefined,
+      businessDivisions,
+      status: editingCustomer ? editingCustomer.status : "ACTIVE",
+      notes: notes.trim() || undefined,
+    };
+
+    startTransition(async () => {
+      if (editingCustomer) {
+        const res = await updateCustomer(editingCustomer.id, input);
+        if (!res.success) {
+          setFormError(res.error || "Failed to update customer.");
+        } else {
+          setFormSuccess("Customer details updated successfully!");
+          await fetchCustomers();
+          setTimeout(() => setModalOpen(false), 600);
+        }
+      } else {
+        const res = await createCustomer(input);
+        if (!res.success) {
+          setFormError(res.error || "Failed to create customer.");
+        } else {
+          setFormSuccess(`Customer ${res.customer?.code} created successfully!`);
+          await fetchCustomers();
+          setTimeout(() => setModalOpen(false), 600);
+        }
+      }
+    });
+  };
+
+  const handleToggleArchive = async (c: CustomerEntity, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (c.status === "ACTIVE") {
+      await archiveCustomer(c.id);
+    } else {
+      await restoreCustomer(c.id);
+    }
+    fetchCustomers();
+  };
+
+  const toggleDivision = (div: "WEB_DEV" | "DIGITAL_MKT") => {
+    if (businessDivisions.includes(div)) {
+      if (businessDivisions.length > 1) {
+        setBusinessDivisions(businessDivisions.filter((d) => d !== div));
+      }
+    } else {
+      setBusinessDivisions([...businessDivisions, div]);
+    }
+  };
+
+  const stats = useMemo(() => {
+    return [
+      { label: "Total Customers", value: String(totalCount) },
+      { label: "Active Clients", value: String(customers.filter((c) => c.status === "ACTIVE").length) },
+      { label: "Both Divisions", value: String(customers.filter((c) => c.businessDivisions.length > 1).length) },
+      { label: "Sequential ID", value: "CUS-0001 (Atomic)" },
+    ];
+  }, [totalCount, customers]);
+
+  return (
+    <AdminModulePage
+      title="Customer Management Directory"
+      description="Client master records, multi-division engagements, GST billing profiles and lifetime accounts."
+      badge="WORKSPACE / CUSTOMERS"
+      primaryActionLabel="Add Customer"
+      onPrimaryAction={openCreateModal}
+      stats={stats}
+    >
+      <div className="space-y-4">
+        {/* Search & Filter Toolbar */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-white rounded-xl border border-slate-200">
+          <div className="flex flex-wrap items-center gap-2 flex-1">
+            <div className="relative w-full sm:w-64">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Search by name, code, contact or email..."
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="w-full h-8 pl-8 pr-3 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-[#124BFF]"
+              />
+            </div>
+
+            <div className="inline-flex p-0.5 bg-slate-100 rounded-lg border border-slate-200 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => {
+                  setDivisionFilter("COMBINED");
+                  setCurrentPage(1);
+                }}
+                className={`px-2.5 py-1 rounded-md transition-all ${
+                  divisionFilter === "COMBINED" ? "bg-white text-[#124BFF] shadow-2xs font-bold" : "text-slate-600"
+                }`}
+              >
+                Combined
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDivisionFilter("WEB_DEV");
+                  setCurrentPage(1);
+                }}
+                className={`px-2.5 py-1 rounded-md transition-all ${
+                  divisionFilter === "WEB_DEV" ? "bg-white text-[#124BFF] shadow-2xs font-bold" : "text-slate-600"
+                }`}
+              >
+                Web Dev
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDivisionFilter("DIGITAL_MKT");
+                  setCurrentPage(1);
+                }}
+                className={`px-2.5 py-1 rounded-md transition-all ${
+                  divisionFilter === "DIGITAL_MKT" ? "bg-white text-[#124BFF] shadow-2xs font-bold" : "text-slate-600"
+                }`}
+              >
+                Digital Mkt
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <select
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value as "ACTIVE" | "INACTIVE" | "ARCHIVED" | "ALL");
+                setCurrentPage(1);
+              }}
+              className="h-8 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:outline-none"
+            >
+              <option value="ACTIVE">Active Clients</option>
+              <option value="INACTIVE">Inactive Clients</option>
+              <option value="ARCHIVED">Archived Clients</option>
+              <option value="ALL">All Clients</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Customer Directory Table */}
+        <div className="overflow-x-auto bg-white rounded-xl border border-slate-200 shadow-2xs">
+          <table className="w-full text-xs text-left">
+            <thead>
+              <tr className="text-[11px] font-semibold text-slate-400 border-b border-slate-100 bg-slate-50/50">
+                <th className="py-2.5 px-3">Customer Code</th>
+                <th className="py-2.5 px-3">Company Name</th>
+                <th className="py-2.5 px-3">Contact Person</th>
+                <th className="py-2.5 px-3">Division</th>
+                <th className="py-2.5 px-3">Phone &amp; Email</th>
+                <th className="py-2.5 px-3">GSTIN</th>
+                <th className="py-2.5 px-3">Status</th>
+                <th className="py-2.5 px-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {customers.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-8 text-center text-slate-400">
+                    No customers found matching the search criteria.
+                  </td>
+                </tr>
+              ) : (
+                customers.map((c) => (
+                  <tr
+                    key={c.id}
+                    className="hover:bg-slate-50/70 transition-colors group cursor-pointer"
+                    onClick={() => window.location.href = `/admin/customers/${c.id}`}
+                  >
+                    <td className="py-3 px-3 font-mono font-bold text-[#124BFF]">{c.code}</td>
+                    <td className="py-3 px-3 font-semibold text-slate-900 group-hover:text-[#124BFF] transition-colors">
+                      {c.companyName}
+                    </td>
+                    <td className="py-3 px-3 text-slate-700">{c.contactPerson}</td>
+                    <td className="py-3 px-3">
+                      <div className="flex items-center gap-1">
+                        {c.businessDivisions.map((d) => (
+                          <span
+                            key={d}
+                            className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
+                              d === "WEB_DEV"
+                                ? "bg-blue-50 text-blue-700 border border-blue-100"
+                                : "bg-purple-50 text-purple-700 border border-purple-100"
+                            }`}
+                          >
+                            {d === "WEB_DEV" ? "Web Dev" : "Digital Mkt"}
+                          </span>
+                        ))}
+                      </div>
+                    </td>
+                    <td className="py-3 px-3 text-slate-500">
+                      <div>{c.phone}</div>
+                      <div className="text-[10px] text-slate-400">{c.email}</div>
+                    </td>
+                    <td className="py-3 px-3 font-mono text-[11px] text-slate-500">
+                      {c.gstin || "—"}
+                    </td>
+                    <td className="py-3 px-3">
+                      <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                        c.status === "ACTIVE"
+                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          : c.status === "INACTIVE"
+                          ? "bg-amber-50 text-amber-700 border border-amber-200"
+                          : "bg-slate-100 text-slate-500 border border-slate-200"
+                      }`}>
+                        {c.status}
+                      </span>
+                    </td>
+                    <td className="py-3 px-3 text-right" onClick={(e) => e.stopPropagation()}>
+                      <div className="inline-flex items-center gap-1">
+                        <Link
+                          href={`/admin/customers/${c.id}`}
+                          className="p-1 rounded text-slate-500 hover:text-[#124BFF] hover:bg-blue-50 transition-colors"
+                          title="View Customer Profile"
+                        >
+                          <Eye size={13} />
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={(e) => openEditModal(c, e)}
+                          className="p-1 rounded text-slate-500 hover:text-[#124BFF] hover:bg-blue-50 transition-colors"
+                          title="Edit Customer"
+                        >
+                          <Edit2 size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => handleToggleArchive(c, e)}
+                          className="p-1 rounded text-slate-500 hover:text-amber-600 hover:bg-amber-50 transition-colors"
+                          title={c.status === "ACTIVE" ? "Archive Customer" : "Restore Customer"}
+                        >
+                          {c.status === "ACTIVE" ? <Archive size={13} /> : <RefreshCw size={13} />}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Pagination Bar */}
+        <div className="flex items-center justify-between text-xs text-slate-500 pt-2">
+          <span>
+            Showing {customers.length} of {totalCount} customers
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={currentPage <= 1}
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40"
+            >
+              Previous
+            </button>
+            <span className="font-bold text-[#0B1F40] px-1">
+              Page {currentPage} of {totalPages}
+            </span>
+            <button
+              type="button"
+              disabled={currentPage >= totalPages}
+              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+              className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Add / Edit Customer Modal */}
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="w-full max-w-lg bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <Users size={18} className="text-[#124BFF]" />
+                <h3 className="font-bold text-sm text-[#0B1F40]">
+                  {editingCustomer ? `Edit Customer (${editingCustomer.code})` : "Add New Client Master Record"}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {formError && (
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-center gap-2">
+                <AlertTriangle size={15} className="flex-shrink-0" />
+                <span>{formError}</span>
+              </div>
+            )}
+
+            {formSuccess && (
+              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-700 flex items-center gap-2">
+                <CheckCircle2 size={15} className="flex-shrink-0" />
+                <span>{formSuccess}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Company / Brand Name *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. ABC Technologies"
+                    value={companyName}
+                    onChange={(e) => setCompanyName(e.target.value)}
+                    className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-[#124BFF]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Primary Contact Person *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Arun Kumar"
+                    value={contactPerson}
+                    onChange={(e) => setContactPerson(e.target.value)}
+                    className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-[#124BFF]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Email Address *</label>
+                  <input
+                    type="email"
+                    required
+                    placeholder="arun@abctech.in"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-[#124BFF]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Phone Number *</label>
+                  <input
+                    type="tel"
+                    required
+                    placeholder="+91 98450 12345"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-[#124BFF]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Billing & Tax Address *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Office number, Tech Park, City, Pincode"
+                  value={billingAddress}
+                  onChange={(e) => setBillingAddress(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-[#124BFF]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">GSTIN (Optional)</label>
+                  <input
+                    type="text"
+                    placeholder="29AAAAA0000A1Z5"
+                    value={gstin}
+                    onChange={(e) => setGstin(e.target.value)}
+                    className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white font-mono text-xs focus:outline-none focus:ring-1 focus:ring-[#124BFF]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Business Division(s) *</label>
+                  <div className="flex items-center gap-2 pt-1.5">
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={businessDivisions.includes("WEB_DEV")}
+                        onChange={() => toggleDivision("WEB_DEV")}
+                        className="rounded text-[#124BFF]"
+                      />
+                      <span>Web Dev</span>
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer ml-2">
+                      <input
+                        type="checkbox"
+                        checked={businessDivisions.includes("DIGITAL_MKT")}
+                        onChange={() => toggleDivision("DIGITAL_MKT")}
+                        className="rounded text-[#124BFF]"
+                      />
+                      <span>Digital Mkt</span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Account Notes & Preferences</label>
+                <textarea
+                  rows={2}
+                  placeholder="Key expectations, tech stack requirements, payment cycle..."
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  className="w-full p-2.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-[#124BFF]"
+                />
+              </div>
+
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="px-3.5 py-2 rounded-lg border border-slate-200 text-slate-600 font-semibold hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isPending}
+                  className="px-4 py-2 rounded-lg bg-[#124BFF] hover:bg-blue-700 text-white font-bold disabled:opacity-50"
+                >
+                  {isPending ? "Saving..." : editingCustomer ? "Save Changes" : "Create Master Record"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </AdminModulePage>
+  );
+}

@@ -1,7 +1,104 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { ArrowRight, BriefcaseBusiness } from "lucide-react";
+import { ArrowRight, BriefcaseBusiness, GraduationCap, Mail, MessageCircle } from "lucide-react";
 import { CorporatePage } from "@/components/corporate-page";
-import { ConsultationCta, MissingContent, PageHero } from "@/components/site-primitives";
-export const metadata: Metadata = { title: "Careers | Cenexa Systems", description: "Jobs and internships at Cenexa Systems." };
-export default function CareersPage() { return <CorporatePage><PageHero eyebrow="Careers and internships" title="Bring curiosity, care and craft to the work." description="Cenexa is building a connected team across technology, design, marketing and business operations." /><section className="cx-content-section cx-container"><div className="cx-careers-panel"><BriefcaseBusiness size={28} /><h2>Applications will use the approved Google Form.</h2><p>The form URL, resume-upload support and email notification workflow have not been supplied yet, so Apply Now remains blocked until the client provides and verifies the destination.</p><Link href="#careers-dependency" className="cx-button cx-button--outline">See what is needed <ArrowRight size={15} /></Link></div><div id="careers-dependency"><MissingContent title="Google Form URL required" description="Supply the actual client-owned Google Form and confirm that applicants can attach a resume and that notifications reach the intended inbox." /></div></section><div className="cx-container"><ConsultationCta title="Interested in working with Cenexa?" /></div></CorporatePage>; }
+import { ConsultationCta, PageHero } from "@/components/site-primitives";
+import { INITIAL_WEBSITE_SETTINGS } from "@/lib/data/master-data-fixtures";
+
+export const metadata: Metadata = {
+  title: "Careers & Internships | Cenexa Systems",
+  description: "Job openings and internship applications at Cenexa Systems.",
+};
+
+export default function CareersPage() {
+  const jobFormUrl = INITIAL_WEBSITE_SETTINGS.careersJobFormUrl;
+  const internshipFormUrl = INITIAL_WEBSITE_SETTINGS.careersInternshipFormUrl;
+  const whatsappUrl =
+    "https://wa.me/919994981576?text=" +
+    encodeURIComponent("Hi Cenexa Systems, I am interested in exploring career/internship opportunities.");
+
+  return (
+    <CorporatePage>
+      <PageHero
+        eyebrow="Careers and internships"
+        title="Bring curiosity, care and craft to the work."
+        description="Cenexa is building a connected global team across web development, software engineering, digital marketing and business operations."
+      />
+
+      <section className="cx-content-section cx-container">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 my-8">
+          {/* Full-time Careers Card */}
+          <div className="cx-careers-panel">
+            <BriefcaseBusiness size={28} />
+            <h2>Full-Time Positions</h2>
+            <p>
+              Join our engineering or growth marketing divisions. Applicants must submit their details, portfolio, and
+              attach their resume via our dedicated application form.
+            </p>
+            {jobFormUrl ? (
+              <a
+                href={jobFormUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="cx-button cx-button--primary"
+              >
+                Open Job Application Form <ArrowRight size={15} />
+              </a>
+            ) : (
+              <div className="space-y-3">
+                <a
+                  href="mailto:contact@cenexasystems.com?subject=Job%20Application%20-%20Cenexa%20Systems"
+                  className="cx-button cx-button--primary"
+                >
+                  <Mail size={15} />
+                  Email Resume to contact@cenexasystems.com
+                </a>
+                <p className="text-[11px] text-slate-500">
+                  Google Form intake can be connected directly via Admin Website Settings.
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Student & Graduate Internship Card */}
+          <div className="cx-careers-panel">
+            <GraduationCap size={28} />
+            <h2>Internship Program</h2>
+            <p>
+              Gain hands-on client project experience across Full Stack Web Development, Meta Ads Management, or AI
+              Automation. Fill out your details and attach your resume.
+            </p>
+            {internshipFormUrl ? (
+              <a
+                href={internshipFormUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="cx-button cx-button--outline"
+              >
+                Open Internship Application Form <ArrowRight size={15} />
+              </a>
+            ) : (
+              <div className="space-y-3">
+                <a
+                  href={whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="cx-button cx-button--outline"
+                >
+                  <MessageCircle size={15} />
+                  Inquire via WhatsApp (+91 9994981576)
+                </a>
+                <p className="text-[11px] text-slate-500">
+                  Internship Google Form endpoint can be updated in real-time in Admin Settings.
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <div className="cx-container">
+        <ConsultationCta title="Interested in partnering or working with Cenexa?" />
+      </div>
+    </CorporatePage>
+  );
+}

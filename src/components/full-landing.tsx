@@ -1,35 +1,158 @@
-import Image from "next/image";
 import Link from "next/link";
-import { ArrowDownRight, ArrowRight, BarChart3, Bot, Check, Globe2, Layers3, MessageCircle, Monitor, ReceiptText } from "lucide-react";
-import { services, markets, processSteps } from "@/data/site";
+import { ArrowDownRight, ArrowRight, Check } from "lucide-react";
+import { markets, processSteps } from "@/data/site";
 import { CorporatePage } from "./corporate-page";
-import { GlobalMarketsStrip, HeroSection } from "./landing/sections";
-
-const serviceIcons = [Monitor, Layers3, ReceiptText, Bot, MessageCircle, BarChart3];
+import { GlobalMarketsStrip, HeroSection, OurServicesSection } from "./landing/sections";
 
 export function FullLanding() {
-  return <CorporatePage>
-    <HeroSection />
-    <GlobalMarketsStrip />
-    <section className="landing-hero-full" aria-labelledby="landing-title" style={{ display: "none" }}>
-      <div className="landing-hero-full__grid cx-container">
-        <div className="landing-hero-full__copy"><p className="landing-kicker">Technology · Marketing · Global Growth</p><h1 id="landing-title">We build the technology and marketing that <em>move business forward.</em></h1><p className="landing-lead">From a first digital experience to the software running your business, Cenexa helps turn the idea into something real.</p><div className="landing-actions"><Link href="/contact" className="landing-button landing-button--light">Start a project <ArrowRight size={16} /></Link><Link href="/services" className="landing-button landing-button--outline">See our services <ArrowDownRight size={16} /></Link></div><div className="landing-meta"><span>Built across time zones.</span><span>Close to the business.</span></div></div>
-        <div className="landing-hero-full__visual" aria-label="Cenexa connected technology ecosystem"><div className="landing-orbit landing-orbit--outer" /><div className="landing-orbit landing-orbit--inner" /><div className="landing-globe"><div className="landing-globe__grid" /><Globe2 size={164} strokeWidth={.7} /></div><Image className="landing-character" src="/images/cenexa-character.webp" alt="Cenexa character representing connected digital services" width={813} height={900} priority sizes="(max-width: 900px) 240px, 360px" /><div className="landing-float landing-float--top"><span>01</span><strong>Digital products</strong><small>Web · Software · Growth</small></div><div className="landing-float landing-float--bottom"><span>11</span><strong>Markets in the brief</strong><small>Asia · Middle East · North America</small></div></div>
-      </div><div className="landing-scroll-cue"><span>Scroll to transform one system</span><ArrowDownRight size={15} /></div>
-    </section>
+  return (
+    <CorporatePage>
+      <HeroSection />
+      <OurServicesSection />
+      <GlobalMarketsStrip />
 
-    <section className="landing-intro-section cx-container"><div className="landing-section-label"><span>01 / 05</span><span>One system · many useful surfaces</span></div><div className="landing-intro-grid"><div><p className="landing-kicker">Cenexa ecosystem</p><h2>From idea <em>to impact.</em></h2></div><p className="landing-copy-large">A website, internal system, customer conversation and campaign should make sense as parts of the same business. We connect the pieces around the way your team actually works.</p></div><LargeDashboard /></section>
+      <section className="landing-intro-section cx-container">
+        <div className="landing-section-label">
+          <span>01 / 04</span>
+          <span>One system · many useful surfaces</span>
+        </div>
+        <div className="landing-intro-grid">
+          <div>
+            <p className="landing-kicker">Cenexa ecosystem</p>
+            <h2>
+              From idea <em>to impact.</em>
+            </h2>
+          </div>
+          <p className="landing-copy-large">
+            A website, internal system, customer conversation and campaign should make sense as parts of the same business. We connect the pieces around the way your team actually works.
+          </p>
+        </div>
+        <LargeDashboard />
+      </section>
 
-    {false && <section className="landing-showcase-section"><div className="cx-container"><div className="landing-section-label"><span>02 / 05</span><span>Digital experience · Application · Software</span></div><div className="landing-showcase-grid"><div><p className="landing-kicker">A product people can enter and understand.</p><h2>Useful interfaces.<br /><em>Clear outcomes.</em></h2><p className="landing-copy">Corporate websites, business systems and customer journeys that feel calm, capable and ready for the next step.</p><Link href="/portfolio" className="landing-text-link">Explore direction <ArrowRight size={15} /></Link></div><LargeDashboard variant="application" /></div></div></section>}
+      <section className="landing-process-section">
+        <div className="cx-container">
+          <div className="landing-section-label">
+            <span>02 / 04</span>
+            <span>How we work</span>
+          </div>
+          <div className="landing-process-heading">
+            <p className="landing-kicker">Built with care, not noise.</p>
+            <h2>
+              One clear process
+              <br />
+              <em>from first call to growth.</em>
+            </h2>
+          </div>
+          <div className="landing-process-list">
+            {processSteps.map(([title, copy], index) => (
+              <Link href="/process" key={title}>
+                <span>0{index + 1}</span>
+                <div>
+                  <strong>{title}</strong>
+                  <p>{copy}</p>
+                </div>
+                <ArrowRight size={17} />
+              </Link>
+            ))}
+          </div>
+        </div>
+      </section>
 
-    <section className="landing-services-section cx-container"><div className="landing-section-label"><span>03 / 05</span><span>Six capabilities · Separate routes</span></div><div className="landing-services-heading"><div><p className="landing-kicker">What we build</p><h2>Large ideas.<br /><em>Useful outcomes.</em></h2></div><p className="landing-copy">Explore each service on its own page, or bring us the whole business problem and we will help map the work.</p></div><div className="landing-services-list">{services.map((service, index) => { const Icon = serviceIcons[index]; return <Link key={service.slug} href={`/services/${service.slug}`} className="landing-service-row"><span className="landing-service-number">{service.number}</span><span className="landing-service-icon"><Icon size={24} /></span><span className="landing-service-body"><strong>{service.title.replace(" for Industry", "")}</strong><small>{service.description}</small></span><ArrowRight className="landing-service-arrow" size={19} /></Link>; })}</div></section>
-
-    <section className="landing-process-section"><div className="cx-container"><div className="landing-section-label"><span>04 / 05</span><span>How we work</span></div><div className="landing-process-heading"><p className="landing-kicker">Built with care, not noise.</p><h2>One clear process<br /><em>from first call to growth.</em></h2></div><div className="landing-process-list">{processSteps.map(([title, copy], index) => <Link href="/process" key={title}><span>0{index + 1}</span><div><strong>{title}</strong><p>{copy}</p></div><ArrowRight size={17} /></Link>)}</div></div></section>
-
-    <section className="landing-cta-section"><div className="cx-container"><div className="landing-section-label"><span>05 / 05</span><span>Start something real</span></div><div className="landing-cta-grid"><div><h2>What are you<br />building <em>next?</em></h2><p>Tell us what you are trying to build, improve or automate. We will help you find the clearest next step.</p><div className="landing-actions"><Link href="/contact" className="landing-button landing-button--light">Start a project <ArrowRight size={16} /></Link><Link href="/portfolio" className="landing-button landing-button--outline">See our work <ArrowDownRight size={16} /></Link></div></div><div className="landing-cta-side"><span>Digital products</span><span>Software</span><span>Growth</span><small>{markets.slice(0, 4).join(" · ")}</small></div></div></div></section>
-  </CorporatePage>;
+      <section className="landing-cta-section">
+        <div className="cx-container">
+          <div className="landing-section-label">
+            <span>03 / 04</span>
+            <span>Start something real</span>
+          </div>
+          <div className="landing-cta-grid">
+            <div>
+              <h2>
+                What are you
+                <br />
+                building <em>next?</em>
+              </h2>
+              <p>
+                Tell us what you are trying to build, improve or automate. We will help you find the clearest next step.
+              </p>
+              <div className="landing-actions">
+                <Link href="/contact" className="landing-button landing-button--light">
+                  Start a project <ArrowRight size={16} />
+                </Link>
+                <Link href="/portfolio" className="landing-button landing-button--outline">
+                  See our work <ArrowDownRight size={16} />
+                </Link>
+              </div>
+            </div>
+            <div className="landing-cta-side">
+              <span>Digital products</span>
+              <span>Software</span>
+              <span>Growth</span>
+              <small>{markets.slice(0, 4).join(" · ")}</small>
+            </div>
+          </div>
+        </div>
+      </section>
+    </CorporatePage>
+  );
 }
 
 function LargeDashboard({ variant = "overview" }: { variant?: "overview" | "application" }) {
-  return <div className={`landing-dashboard landing-dashboard--${variant}`}><div className="landing-dashboard__chrome"><span /><span /><span /><strong>{variant === "application" ? "Operations / Overview" : "Cenexa / Workspace"}</strong><i>•••</i></div><div className="landing-dashboard__body"><aside><b>CS</b><span className="is-active">Overview</span><span>Orders</span><span>Customers</span><span>Reports</span></aside><div className="landing-dashboard__content"><div className="landing-dashboard__head"><div><small>{variant === "application" ? "Category showcase · web application" : "Workspace"}</small><h3>{variant === "application" ? "A product people can enter and understand." : "Good morning, Maya"}</h3></div><span>Live</span></div><div className="landing-stat-grid"><div><small>Orders</small><strong>1,284</strong></div><div><small>Revenue</small><strong>₹2.4L</strong></div><div><small>Open tasks</small><strong>18</strong></div></div><div className="landing-chart">{[22,34,28,47,43,62,53,79,69,88].map((height, i) => <i key={i} style={{ height: `${height}%` }} />)}</div><div className="landing-dashboard__rows"><span /><span /><span /><span /></div></div></div><div className="landing-dashboard__caption"><Check size={14} /> One system / many useful surfaces</div></div>;
+  return (
+    <div className={`landing-dashboard landing-dashboard--${variant}`}>
+      <div className="landing-dashboard__chrome">
+        <span />
+        <span />
+        <span />
+        <strong>{variant === "application" ? "Operations / Overview" : "Cenexa / Workspace"}</strong>
+        <i>•••</i>
+      </div>
+      <div className="landing-dashboard__body">
+        <aside>
+          <b>CS</b>
+          <span className="is-active">Overview</span>
+          <span>Orders</span>
+          <span>Customers</span>
+          <span>Reports</span>
+        </aside>
+        <div className="landing-dashboard__content">
+          <div className="landing-dashboard__head">
+            <div>
+              <small>{variant === "application" ? "Category showcase · web application" : "Workspace"}</small>
+              <h3>{variant === "application" ? "A product people can enter and understand." : "Good morning, Maya"}</h3>
+            </div>
+            <span>Live</span>
+          </div>
+          <div className="landing-stat-grid">
+            <div>
+              <small>Orders</small>
+              <strong>1,284</strong>
+            </div>
+            <div>
+              <small>Revenue</small>
+              <strong>₹2.4L</strong>
+            </div>
+            <div>
+              <small>Open tasks</small>
+              <strong>18</strong>
+            </div>
+          </div>
+          <div className="landing-chart">
+            {[22, 34, 28, 47, 43, 62, 53, 79, 69, 88].map((height, i) => (
+              <i key={i} style={{ height: `${height}%` }} />
+            ))}
+          </div>
+          <div className="landing-dashboard__rows">
+            <span />
+            <span />
+            <span />
+            <span />
+          </div>
+        </div>
+      </div>
+      <div className="landing-dashboard__caption">
+        <Check size={14} /> One system / many useful surfaces
+      </div>
+    </div>
+  );
 }

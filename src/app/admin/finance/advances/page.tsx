@@ -1,0 +1,422 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import { Clock, Plus, CheckCircle2, AlertCircle, ChevronDown, ChevronRight, Check } from "lucide-react";
+import { AdvanceOrderEntity, CustomerEntity, formatPaise, rupeesToPaise } from "@/types/admin";
+import {
+  getAdvanceOrders,
+  createAdvanceOrder,
+  markAdvanceInstalmentPaid,
+  CreateAdvanceOrderInput,
+} from "@/lib/data/advances";
+import { getCustomers } from "@/lib/data/customers";
+
+export default function AdvancesPage() {
+  const [advances, setAdvances] = useState<AdvanceOrderEntity[]>([]);
+  const [customers, setCustomers] = useState<CustomerEntity[]>([]);
+  const [division, setDivision] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "OPEN" | "PARTLY_PAID" | "SETTLED">("ALL");
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  // Modal State
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [selectedCustomerId, setSelectedCustomerId] = useState("");
+  const [businessDivision, setBusinessDivision] = useState<"WEB_DEV" | "DIGITAL_MKT">("DIGITAL_MKT");
+  const [totalOrderRupees, setTotalOrderRupees] = useState(50000);
+  const [depositRupees, setDepositRupees] = useState(20000);
+  const [depositDueDate, setDepositDueDate] = useState(new Date().toISOString().split("T")[0]);
+  const [balanceDueDate, setBalanceDueDate] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 15);
+    return d.toISOString().split("T")[0];
+  });
+  const [notes, setNotes] = useState("");
+
+  const loadData = async () => {
+    const [advData, cusData] = await Promise.all([getAdvanceOrders(division), getCustomers()]);
+    setAdvances(advData);
+    setCustomers(cusData.customers);
+    if (cusData.customers.length > 0 && !selectedCustomerId) {
+      setSelectedCustomerId(cusData.customers[0].id);
+    }
+  };
+
+  useEffect(() => {
+    loadData();
+  }, [division]);
+
+  const filteredAdvances = advances.filter((a) => {
+    if (statusFilter !== "ALL" && a.status !== statusFilter) return false;
+    return true;
+  });
+
+  const totalOrderValuePaise = filteredAdvances.reduce((acc, curr) => acc + curr.totalOrderValuePaise, 0);
+  const totalReceivedPaise = filteredAdvances.reduce((acc, curr) => acc + curr.receivedPaise, 0);
+  const totalBalancePaise = filteredAdvances.reduce((acc, curr) => acc + curr.balancePaise, 0);
+
+  const handleCreateAdvance = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedCustomerId) return;
+
+    const payload: CreateAdvanceOrderInput = {
+      customerId: selectedCustomerId,
+      businessDivision,
+      totalOrderValuePaise: rupeesToPaise(totalOrderRupees),
+      instalments: [
+        {
+          amountPaise: rupeesToPaise(depositRupees),
+          dueDate: depositDueDate,
+          status: "PAID",
+          paidDate: depositDueDate,
+          paymentMode: "UPI_QR",
+        },
+        {
+          amountPaise: rupeesToPaise(totalOrderRupees - depositRupees),
+          dueDate: balanceDueDate,
+          status: "PENDING",
+        },
+      ],
+      notes,
+    };
+
+    await createAdvanceOrder(payload);
+    setIsModalOpen(false);
+    await loadData();
+  };
+
+  const handleMarkPaid = async (advanceId: string, instalmentId: string) => {
+    await markAdvanceInstalmentPaid(advanceId, instalmentId, "UPI_QR");
+    await loadData();
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Top Banner */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-100 shadow-sm">
+        <div>
+          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-blue-50 text-[#124BFF] text-xs font-bold mb-2">
+            <Clock size={13} />
+            <span>FINANCE / ADVANCE DASHBOARD</span>
+          </div>
+          <h1 className="text-2xl font-black text-[#0B1F40] tracking-tight">Advance Orders &amp; Deposits</h1>
+          <p className="text-xs text-slate-500 mt-1">
+            Track advance orders, upfront collections, instalment timelines and settlement notifications.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setIsModalOpen(true)}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-md shadow-blue-500/10 transition-all hover:scale-[1.02]"
+        >
+          <Plus size={15} /> New Advance Order
+        </button>
+      </div>
+
+      {/* KPI Stats */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
+          <div className="text-[11px] font-semibold text-slate-400">Total Advance Orders</div>
+          <div className="text-xl font-bold font-mono text-[#0B1F40] mt-1">{formatPaise(totalOrderValuePaise)}</div>
+          <div className="text-[10px] text-slate-400 mt-1">{filteredAdvances.length} active orders</div>
+        </div>
+        <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
+          <div className="text-[11px] font-semibold text-slate-400">Advance Collected</div>
+          <div className="text-xl font-bold font-mono text-emerald-600 mt-1">{formatPaise(totalReceivedPaise)}</div>
+          <div className="text-[10px] text-emerald-600 font-bold mt-1">● Realized in payments</div>
+        </div>
+        <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
+          <div className="text-[11px] font-semibold text-slate-400">Pending Advance Balance</div>
+          <div className="text-xl font-bold font-mono text-amber-600 mt-1">{formatPaise(totalBalancePaise)}</div>
+          <div className="text-[10px] text-amber-600 font-medium mt-1">Awaiting delivery settlement</div>
+        </div>
+      </div>
+
+      {/* Filter Bar */}
+      <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+        <div className="inline-flex p-1 bg-slate-100 rounded-lg text-xs font-semibold">
+          <button
+            type="button"
+            onClick={() => setDivision("COMBINED")}
+            className={`px-3 py-1.5 rounded-md ${
+              division === "COMBINED" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
+            }`}
+          >
+            Combined
+          </button>
+          <button
+            type="button"
+            onClick={() => setDivision("WEB_DEV")}
+            className={`px-3 py-1.5 rounded-md ${
+              division === "WEB_DEV" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
+            }`}
+          >
+            Web Dev
+          </button>
+          <button
+            type="button"
+            onClick={() => setDivision("DIGITAL_MKT")}
+            className={`px-3 py-1.5 rounded-md ${
+              division === "DIGITAL_MKT" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
+            }`}
+          >
+            Digital Mkt
+          </button>
+        </div>
+
+        <div className="flex gap-2">
+          {(["ALL", "OPEN", "PARTLY_PAID", "SETTLED"] as const).map((st) => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => setStatusFilter(st)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${
+                statusFilter === st
+                  ? "bg-slate-900 text-white border-slate-900"
+                  : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+              }`}
+            >
+              {st.replace("_", " ")}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Advance Orders List */}
+      <div className="space-y-4">
+        {filteredAdvances.map((adv) => {
+          const isExpanded = expandedId === adv.id;
+          const percentCollected = Math.round((adv.receivedPaise / adv.totalOrderValuePaise) * 100);
+
+          return (
+            <div
+              key={adv.id}
+              className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden transition-all hover:border-slate-200"
+            >
+              {/* Card Header Row */}
+              <div
+                className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 cursor-pointer"
+                onClick={() => setExpandedId(isExpanded ? null : adv.id)}
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#124BFF] flex items-center justify-center font-bold">
+                    <Clock size={18} />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-bold text-[#124BFF]">{adv.advanceNumber}</span>
+                      <span className="font-bold text-slate-900 text-sm">{adv.customerName}</span>
+                      <span className="px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-bold text-slate-600">
+                        {adv.businessDivision.replace("_", " ")}
+                      </span>
+                    </div>
+                    {adv.nextDueDate && (
+                      <div className="text-[11px] text-amber-600 font-semibold mt-0.5 flex items-center gap-1">
+                        <AlertCircle size={12} /> Next Instalment Due: {adv.nextDueDate}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Progress & Values */}
+                <div className="flex items-center gap-6">
+                  <div className="w-40 space-y-1">
+                    <div className="flex justify-between text-[11px] text-slate-500 font-semibold">
+                      <span>Progress</span>
+                      <span>{percentCollected}%</span>
+                    </div>
+                    <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-[#124BFF] rounded-full transition-all duration-300"
+                        style={{ width: `${percentCollected}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="text-right">
+                    <div className="text-xs text-slate-400 font-medium">Order Value</div>
+                    <div className="text-sm font-bold font-mono text-[#0B1F40]">
+                      {formatPaise(adv.totalOrderValuePaise)}
+                    </div>
+                  </div>
+
+                  <div className="text-right">
+                    <div className="text-xs text-slate-400 font-medium">Balance</div>
+                    <div className="text-sm font-bold font-mono text-amber-600">
+                      {formatPaise(adv.balancePaise)}
+                    </div>
+                  </div>
+
+                  <span
+                    className={`px-2.5 py-1 rounded-full text-xs font-bold ${
+                      adv.status === "SETTLED"
+                        ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                        : "bg-blue-50 text-blue-700 border border-blue-200"
+                    }`}
+                  >
+                    {adv.status}
+                  </span>
+
+                  <button type="button" className="p-1 rounded text-slate-400">
+                    {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                  </button>
+                </div>
+              </div>
+
+              {/* Expanded Instalment Timeline */}
+              {isExpanded && (
+                <div className="px-6 pb-6 pt-2 bg-slate-50/50 border-t border-slate-100 space-y-4">
+                  <div className="text-xs font-bold text-slate-700">Instalments &amp; Milestones Timeline</div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {adv.instalments.map((inst) => (
+                      <div
+                        key={inst.id}
+                        className="p-3 bg-white rounded-xl border border-slate-200 flex items-center justify-between"
+                      >
+                        <div>
+                          <div className="text-xs font-bold text-slate-800">
+                            Instalment #{inst.instalmentNumber} — {formatPaise(inst.amountPaise)}
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            Due: {inst.dueDate} {inst.paidDate && `(Paid on ${inst.paidDate})`}
+                          </div>
+                        </div>
+
+                        {inst.status === "PAID" ? (
+                          <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600">
+                            <CheckCircle2 size={14} /> Settled
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleMarkPaid(adv.id, inst.id)}
+                            className="inline-flex items-center gap-1 px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg transition-colors"
+                          >
+                            <Check size={12} /> Mark Paid
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+
+                  {adv.notes && (
+                    <div className="text-xs text-slate-500 italic">
+                      <strong>Notes:</strong> {adv.notes}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Create Advance Modal */}
+      {isModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-lg p-6 space-y-4 animate-in fade-in zoom-in-95">
+            <h2 className="text-base font-bold text-slate-900">New Advance Order</h2>
+            <form onSubmit={handleCreateAdvance} className="space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Customer</label>
+                  <select
+                    value={selectedCustomerId}
+                    onChange={(e) => setSelectedCustomerId(e.target.value)}
+                    className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white"
+                  >
+                    {customers.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.companyName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Division</label>
+                  <select
+                    value={businessDivision}
+                    onChange={(e) => setBusinessDivision(e.target.value as "WEB_DEV" | "DIGITAL_MKT")}
+                    className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white"
+                  >
+                    <option value="WEB_DEV">Web Dev</option>
+                    <option value="DIGITAL_MKT">Digital Mkt</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Total Order Value (₹)</label>
+                  <input
+                    type="number"
+                    value={totalOrderRupees}
+                    onChange={(e) => setTotalOrderRupees(Number(e.target.value))}
+                    className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Advance Token (₹)</label>
+                  <input
+                    type="number"
+                    value={depositRupees}
+                    onChange={(e) => setDepositRupees(Number(e.target.value))}
+                    className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Token Date</label>
+                  <input
+                    type="date"
+                    value={depositDueDate}
+                    onChange={(e) => setDepositDueDate(e.target.value)}
+                    className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Balance Due Date</label>
+                  <input
+                    type="date"
+                    value={balanceDueDate}
+                    onChange={(e) => setBalanceDueDate(e.target.value)}
+                    className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Order Notes</label>
+                <input
+                  type="text"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="e.g. 50% project kickoff advance."
+                  className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-lg"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 text-xs font-bold text-white bg-[#124BFF] hover:bg-blue-600 rounded-lg"
+                >
+                  Create Advance Order
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

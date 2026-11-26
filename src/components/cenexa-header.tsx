@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -47,7 +47,7 @@ export function CenexaHeader() {
       <div className="corporate-header__actions">
         <label className="corporate-language"><span className="sr-only">Language (English available)</span><select defaultValue="en"><option value="en">EN</option></select></label>
         <Link className="cx-button cx-button--primary header-consultation" href="/contact">Get a Free Consultation</Link>
-        <Link className="corporate-whatsapp" href="/contact#whatsapp" aria-label="WhatsApp contact details"><WhatsAppIcon /></Link>
+        <a className="corporate-whatsapp" href="https://wa.me/919994981576?text=Hi%20Cenexa%20Systems%2C%20I%20would%20like%20to%20inquire%20about%20your%20services." target="_blank" rel="noopener noreferrer" aria-label="Chat on WhatsApp with Cenexa Systems"><WhatsAppIcon /></a>
         <button className="corporate-menu-toggle" ref={menuButton} aria-label={open === "navigation" ? "Close menu" : "Open menu"} aria-expanded={open === "navigation"} aria-controls="expanded-navigation" onClick={() => setOpen(open === "navigation" ? null : "navigation")}>{open === "navigation" ? <X size={19} /> : <Menu size={19} />}</button>
       </div>
     </nav>

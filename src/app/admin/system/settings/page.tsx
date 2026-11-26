@@ -1,0 +1,356 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import { AdminModulePage } from "@/components/admin/admin-module-page";
+import { getAgencySettings, updateAgencySettings } from "@/lib/data/settings";
+import { CheckCircle2, Save, Building, CreditCard, Bell, Hash } from "lucide-react";
+
+export default function SettingsPage() {
+  const [saveSuccess, setSaveSuccess] = useState(false);
+
+  // Form State
+  const [companyName, setCompanyName] = useState("");
+  const [gstin, setGstin] = useState("");
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [address, setAddress] = useState("");
+  const [bankName, setBankName] = useState("");
+  const [accountNumber, setAccountNumber] = useState("");
+  const [ifscCode, setIfscCode] = useState("");
+  const [upiId, setUpiId] = useState("");
+  const [invoicePrefix, setInvoicePrefix] = useState("");
+  const [customerPrefix, setCustomerPrefix] = useState("");
+  const [workerPrefix, setWorkerPrefix] = useState("");
+  const [defaultGstRate, setDefaultGstRate] = useState(18);
+  const [reminderLeadDays, setReminderLeadDays] = useState(2);
+  const [popupAlarmEnabled, setPopupAlarmEnabled] = useState(true);
+  const [soundAlarmEnabled, setSoundAlarmEnabled] = useState(true);
+  const [otpTimeoutMinutes, setOtpTimeoutMinutes] = useState(15);
+
+  const loadSettings = async () => {
+    try {
+      const data = await getAgencySettings();
+      setCompanyName(data.companyName);
+      setGstin(data.gstin);
+      setEmail(data.email || "");
+      setPhone(data.phone || "");
+      setAddress(data.address || "");
+      setBankName(data.bankName || "");
+      setAccountNumber(data.accountNumber || "");
+      setIfscCode(data.ifscCode || "");
+      setUpiId(data.upiId || "");
+      setInvoicePrefix(data.invoicePrefix || "INV-2026-");
+      setCustomerPrefix(data.customerPrefix || "CUS-");
+      setWorkerPrefix(data.workerPrefix || "WRK-");
+      setDefaultGstRate(data.defaultGstRate || 18);
+      setReminderLeadDays(data.reminderLeadDays || 2);
+      setPopupAlarmEnabled(Boolean(data.popupAlarmEnabled));
+      setSoundAlarmEnabled(Boolean(data.soundAlarmEnabled));
+      setOtpTimeoutMinutes(data.otpTimeoutMinutes || 15);
+    } catch {
+      // Fallback
+    }
+  };
+
+  useEffect(() => {
+    loadSettings();
+  }, []);
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await updateAgencySettings({
+      companyName,
+      gstin,
+      email,
+      phone,
+      address,
+      bankName,
+      accountNumber,
+      ifscCode,
+      upiId,
+      invoicePrefix,
+      customerPrefix,
+      workerPrefix,
+      defaultGstRate,
+      reminderLeadDays,
+      popupAlarmEnabled,
+      soundAlarmEnabled,
+      otpTimeoutMinutes,
+    });
+
+    setSaveSuccess(true);
+    setTimeout(() => setSaveSuccess(false), 3000);
+  };
+
+  return (
+    <AdminModulePage
+      title="Admin workspace settings"
+      description="Configure invoice numbering series, reminder lead days, GST masters, bank settlement details and alarm rules."
+      badge="SYSTEM / SETTINGS"
+      stats={[
+        { label: "Invoice Series", value: invoicePrefix || "INV-2026-" },
+        { label: "Default GST Rate", value: `${defaultGstRate}.00%` },
+        { label: "Reminder Lead", value: `${reminderLeadDays} Days Before` },
+        { label: "OTP Session Time", value: `${otpTimeoutMinutes} Mins` },
+      ]}
+    >
+      <div className="space-y-6 text-xs max-w-3xl">
+        {/* Success Banner */}
+        {saveSuccess && (
+          <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between text-emerald-900 font-semibold animate-in fade-in">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 size={16} className="text-emerald-600" />
+              <span>Workspace preferences saved successfully across all admin modules.</span>
+            </div>
+          </div>
+        )}
+
+        {/* Database RLS Protocol Notice */}
+        <div className="p-3 bg-blue-50/70 border border-blue-200/60 rounded-xl flex items-center justify-between text-blue-900">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 size={16} className="text-[#124BFF]" />
+            <span>
+              <strong>PostgreSQL Schema &amp; Storage:</strong> Configured via migrations with default-deny RLS active.
+            </span>
+          </div>
+          <span className="font-mono text-[10px] bg-blue-100 text-[#124BFF] px-2 py-0.5 rounded font-bold">
+            RLS ACTIVE
+          </span>
+        </div>
+
+        <form onSubmit={handleSave} className="space-y-6">
+          {/* Section 1: Agency Legal & Billing Profile */}
+          <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-3 shadow-2xs">
+            <div className="flex items-center gap-2 font-bold text-[#0B1F40] uppercase tracking-wider text-xs pb-2 border-b border-slate-100">
+              <Building size={15} className="text-[#124BFF]" />
+              <span>1. Agency Legal &amp; Billing Profile</span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">Company Registered Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={companyName}
+                  onChange={(e) => setCompanyName(e.target.value)}
+                  className="w-full h-9 rounded-lg border border-slate-200 px-3 bg-white"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">GSTIN Number *</label>
+                <input
+                  type="text"
+                  required
+                  value={gstin}
+                  onChange={(e) => setGstin(e.target.value)}
+                  className="w-full h-9 rounded-lg border border-slate-200 px-3 bg-white font-mono uppercase"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">Official Billing Email</label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full h-9 rounded-lg border border-slate-200 px-3 bg-white"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">Billing Contact Phone</label>
+                <input
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  className="w-full h-9 rounded-lg border border-slate-200 px-3 bg-white font-mono"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-slate-600 font-semibold mb-1">Registered Business Address</label>
+              <textarea
+                rows={2}
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 p-2.5 bg-white"
+              />
+            </div>
+          </div>
+
+          {/* Section 2: Bank & UPI Settlement Details */}
+          <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-3 shadow-2xs">
+            <div className="flex items-center gap-2 font-bold text-[#0B1F40] uppercase tracking-wider text-xs pb-2 border-b border-slate-100">
+              <CreditCard size={15} className="text-[#124BFF]" />
+              <span>2. Bank Settlement &amp; Inward UPI Details</span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">Bank Name</label>
+                <input
+                  type="text"
+                  value={bankName}
+                  onChange={(e) => setBankName(e.target.value)}
+                  className="w-full h-9 rounded-lg border border-slate-200 px-3 bg-white"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">Bank Account Number</label>
+                <input
+                  type="text"
+                  value={accountNumber}
+                  onChange={(e) => setAccountNumber(e.target.value)}
+                  className="w-full h-9 rounded-lg border border-slate-200 px-3 bg-white font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">IFSC Code</label>
+                <input
+                  type="text"
+                  value={ifscCode}
+                  onChange={(e) => setIfscCode(e.target.value)}
+                  className="w-full h-9 rounded-lg border border-slate-200 px-3 bg-white font-mono uppercase"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">UPI VPA / QR ID</label>
+                <input
+                  type="text"
+                  value={upiId}
+                  onChange={(e) => setUpiId(e.target.value)}
+                  className="w-full h-9 rounded-lg border border-slate-200 px-3 bg-white font-mono"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Section 3: Invoicing Series & Numbering */}
+          <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-3 shadow-2xs">
+            <div className="flex items-center gap-2 font-bold text-[#0B1F40] uppercase tracking-wider text-xs pb-2 border-b border-slate-100">
+              <Hash size={15} className="text-[#124BFF]" />
+              <span>3. Invoicing Series &amp; Code Formats</span>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">Tax Invoice Prefix</label>
+                <input
+                  type="text"
+                  value={invoicePrefix}
+                  onChange={(e) => setInvoicePrefix(e.target.value)}
+                  className="w-full h-9 rounded-lg border border-slate-200 px-3 bg-white font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">Customer Code Prefix</label>
+                <input
+                  type="text"
+                  value={customerPrefix}
+                  onChange={(e) => setCustomerPrefix(e.target.value)}
+                  className="w-full h-9 rounded-lg border border-slate-200 px-3 bg-white font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">Worker Code Prefix</label>
+                <input
+                  type="text"
+                  value={workerPrefix}
+                  onChange={(e) => setWorkerPrefix(e.target.value)}
+                  className="w-full h-9 rounded-lg border border-slate-200 px-3 bg-white font-mono"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-slate-600 font-semibold mb-1">Default GST Rate (%)</label>
+              <input
+                type="number"
+                step={0.5}
+                value={defaultGstRate}
+                onChange={(e) => setDefaultGstRate(Number(e.target.value))}
+                className="w-32 h-9 rounded-lg border border-slate-200 px-3 bg-white text-right"
+              />
+            </div>
+          </div>
+
+          {/* Section 4: Due Date Alarm Rules & Notifications */}
+          <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-3 shadow-2xs">
+            <div className="flex items-center gap-2 font-bold text-[#0B1F40] uppercase tracking-wider text-xs pb-2 border-b border-slate-100">
+              <Bell size={15} className="text-[#124BFF]" />
+              <span>4. Due Date Alarm Rules (Section 9 &amp; 16)</span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">Advance &amp; Payment Lead Notice</label>
+                <select
+                  value={reminderLeadDays}
+                  onChange={(e) => setReminderLeadDays(Number(e.target.value))}
+                  className="w-full h-9 rounded-lg border border-slate-200 px-3 bg-white"
+                >
+                  <option value={1}>1 Day Before Due Date</option>
+                  <option value={2}>2 Days Before Due Date (Default)</option>
+                  <option value={3}>3 Days Before Due Date</option>
+                  <option value={5}>5 Days Before Due Date</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">Visual Pop-up Notifications</label>
+                <select
+                  value={popupAlarmEnabled ? "true" : "false"}
+                  onChange={(e) => setPopupAlarmEnabled(e.target.value === "true")}
+                  className="w-full h-9 rounded-lg border border-slate-200 px-3 bg-white"
+                >
+                  <option value="true">Enabled (Right-corner pop-up)</option>
+                  <option value="false">Disabled (Silent Notification Bell Only)</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">Audio Chime Alarm</label>
+                <select
+                  value={soundAlarmEnabled ? "true" : "false"}
+                  onChange={(e) => setSoundAlarmEnabled(e.target.value === "true")}
+                  className="w-full h-9 rounded-lg border border-slate-200 px-3 bg-white"
+                >
+                  <option value="true">Audio Chime Enabled</option>
+                  <option value="false">Muted / Visual Only</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">Confidential Screen OTP Timeout</label>
+                <select
+                  value={otpTimeoutMinutes}
+                  onChange={(e) => setOtpTimeoutMinutes(Number(e.target.value))}
+                  className="w-full h-9 rounded-lg border border-slate-200 px-3 bg-white"
+                >
+                  <option value={15}>15 Minutes (Recommended)</option>
+                  <option value={30}>30 Minutes</option>
+                  <option value={60}>60 Minutes</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-3 pt-2">
+            <button
+              type="submit"
+              className="flex items-center gap-1.5 px-6 py-2.5 rounded-lg bg-[#124BFF] hover:bg-blue-700 text-white font-bold text-xs shadow-2xs transition-colors"
+            >
+              <Save size={14} /> Save Preferences
+            </button>
+          </div>
+        </form>
+      </div>
+    </AdminModulePage>
+  );
+}
