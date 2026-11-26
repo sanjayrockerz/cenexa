@@ -176,29 +176,36 @@
 .cx-industry-list { display: flex; align-items: center; justify-content: space-between; gap: 9px; }
 .cx-industry-list > a { display: flex; align-items: center; gap: 8px; border-radius: 20px; background: #f3f7fe; padding: 7px 12px; font-size: 8px; color: #264770; white-space: nowrap; }
 .cx-industry-list svg { color: var(--cx-blue); flex-shrink: 0; stroke-width: 1.8; }.cx-industry-list > a:hover { background: #e4efff; }
-.cx-work-process { display: grid; grid-template-columns: 1.8fr 1fr; gap: 34px; min-height: 140px; padding-top: 10px; padding-bottom: 5px; background: linear-gradient(180deg, transparent, #f8fbff80); }
-.cx-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 7px; min-height: 16px; }
-.cx-section-heading > span { font-size: 7px; color: var(--cx-muted); }
-.cx-project-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-top: 5px; }
-.cx-project-card { overflow: hidden; border: 1px solid var(--cx-border); border-radius: 7px; background: white; box-shadow: var(--cx-shadow); }
-.cx-project-card > .cx-preview { height: 60px; border: 0; border-radius: 0; }
-.cx-project-card .cx-preview__chrome { height: 7px; }.cx-project-card .cx-preview__website strong { font-size: 8px; }
-.cx-preview--restaurant .cx-preview__website { background: linear-gradient(120deg, #211f1b, #635545); }.cx-preview--restaurant .cx-preview__art { border-radius: 50%; background: radial-gradient(ellipse, #b9753c 30%, #71805c 35%, #dcceab 40%, #3d3730 46%, #c4b79c 49%, #685b4d 55%); box-shadow: none; transform: none; }.cx-preview--restaurant .cx-preview__art > span { display: none; }
-.cx-preview--estate .cx-preview__website { background: linear-gradient(130deg, #4f7064, #9ebbae); }.cx-preview--estate .cx-preview__art { border-radius: 0; background: repeating-linear-gradient(90deg, #eee2ca 0 8px, #304d55 8px 13px); transform: none; clip-path: polygon(0 30%, 50% 0, 100% 30%, 100% 100%, 0 100%); }.cx-preview--estate .cx-preview__art > span { display: none; }
-.cx-project-card__caption { position: relative; padding: 6px 7px; min-height: 35px; }.cx-project-card h3 { font-size: 7.5px; line-height: 11px; letter-spacing: -.02em; }.cx-project-card p { font-size: 7.5px; line-height: 10px; color: var(--cx-muted); }.cx-project-card__caption > span { position: absolute; right: 7px; bottom: 10px; color: #4976b9; }
-.cx-process { position: relative; }.cx-process h2 { margin-bottom: 10px; }
-.cx-process-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px; }
-.cx-process-icon { position: relative; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: linear-gradient(160deg, #f2f7ff, #c8dcff); color: var(--cx-blue); margin-bottom: 7px; }.cx-process-icon > svg { stroke-width: 1.8; }.cx-process-icon > .cx-process-arrow { position: absolute; left: 58px; color: #648be2; }
-.cx-process h3 { font-size: 7.5px; line-height: 11px; letter-spacing: -.025em; white-space: nowrap; }.cx-process h3 > span { color: var(--cx-blue); }.cx-process li p { font-size: 8px; line-height: 11px; color: var(--cx-muted); margin-top: 3px; }
-.cx-process-details { display: flex; align-items: center; justify-content: flex-end; gap: 3px; font-size: 7px; color: var(--cx-muted); margin-top: 4px; }
-.cx-testimonials { display: grid; grid-template-columns: 1.45fr 1.06fr .94fr; gap: 18px; align-items: center; padding-block: 0 12px; min-height: 132px; }
-.cx-reviews h2, .cx-videos h2 { display: flex; align-items: center; gap: 7px; font-size: 11px; }
-.cx-google-mark { font-size: 20px; font-family: Arial, sans-serif; font-weight: 700; background: conic-gradient(#4285f4 0 25%, #34a853 25% 45%, #fbbc05 45% 65%, #ea4335 65% 80%, #4285f4 80%); color: transparent; background-clip: text; line-height: 20px; }
-.cx-review-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 7px; }
-.cx-review-card { position: relative; min-height: 73px; padding: 10px 8px; background: white; border: 1px solid #dde8f7; border-radius: 7px; box-shadow: var(--cx-shadow); }.cx-review-card > div { display: flex; gap: 5px; align-items: center; }.cx-review-avatar { display: grid; place-items: center; height: 21px; width: 21px; flex-shrink: 0; color: #55769b; border-radius: 50%; background: #e9eff7; }.cx-review-card h3 { font-size: 7px; line-height: 10px; letter-spacing: -.02em; }.cx-review-card p { margin: 5px 0 0 26px; font-size: 7px; line-height: 10px; color: var(--cx-muted); }.cx-review-card > .cx-google-mark { position: absolute; right: 7px; bottom: 5px; font-size: 13px; line-height: 13px; }
-.cx-youtube-mark { display: grid; place-items: center; width: 20px; height: 15px; border-radius: 4px; color: white; background: #ff1535; }
-.cx-videos h2 { min-height: 20px; }.cx-video-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; margin-top: 7px; }.cx-video-card { position: relative; height: 73px; overflow: hidden; border: 1px solid #d2deee; border-radius: 6px; background: linear-gradient(125deg, #d6e0ec, #f0f4fa 50%, #b7c8de); }.cx-video-card:nth-child(2) { background: linear-gradient(125deg, #aebfd8, #dde9f9 50%, #99b5d6); }.cx-video-placeholder { position: absolute; left: calc(50% - 15px); top: 8px; color: #677f9d; }.cx-video-card button { position: absolute; left: calc(50% - 14px); top: 23px; display: grid; place-items: center; height: 28px; width: 28px; border-radius: 50%; color: white; background: var(--cx-blue); box-shadow: 0 2px 6px #0750ff30; cursor: not-allowed; }.cx-video-card > span { position: absolute; inset-inline: 0; bottom: 4px; text-align: center; font-size: 6.5px; color: #29466d; }
-.cx-consultation { border-radius: 12px; padding: 15px 16px; background: var(--cx-blue); color: white; min-height: 120px; }.cx-consultation h2 { font-size: 15px; line-height: 19px; font-weight: 700; letter-spacing: -.04em; }.cx-consultation p { font-size: 9px; line-height: 13px; margin-top: 7px; }.cx-consultation > div { display: flex; align-items: center; gap: 7px; margin-top: 10px; }.cx-consultation .cx-button { min-height: 26px; padding: 5px 9px; font-size: 8px; gap: 5px; border-radius: 8px; }.cx-consultation .cx-button svg { width: 12px; height: 12px; }
+/* ── Full-width Independent Homepage Sections ── */
+.cx-work-section { width: 100%; background: #ffffff; padding: clamp(56px, 6vw, 84px) 0; }
+.cx-process-section { width: 100%; background: #f8fbff; padding: clamp(56px, 6vw, 84px) 0; }
+.cx-reviews-section { width: 100%; background: #ffffff; padding: clamp(56px, 6vw, 84px) 0; }
+.cx-videos-section { width: 100%; background: #f8fbff; padding: clamp(56px, 6vw, 84px) 0; }
+.cx-cta-banner-section { width: 100%; background: #ffffff; padding: clamp(48px, 5vw, 72px) 0; }
+
+.cx-review-card {
+  position: relative;
+  height: auto !important;
+  min-height: 200px;
+  padding: 24px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  box-shadow: 0 4px 20px rgba(16, 42, 67, 0.04);
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.cx-review-card:hover {
+  transform: translateY(-3px);
+  border-color: #b4ceff;
+  box-shadow: 0 12px 30px rgba(23, 92, 255, 0.08);
+}
+
+.cx-video-card {
+  height: auto !important;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #ffffff;
+}
 .corporate-footer { color: white; background: linear-gradient(115deg, #0a203f, #06172f); border-radius: 7px 7px 0 0; font-family: var(--cx-body); }
 .corporate-footer__main { display: grid; grid-template-columns: 2.15fr .9fr .8fr 1.3fr 1.2fr 1.65fr; gap: 28px; padding-block: 10px 9px; }
 .corporate-footer h2 { font-size: 9px; line-height: 13px; margin-bottom: 4px; color: white; font-weight: 600; }.corporate-footer p { color: #d8e1f0; font-size: 8px; line-height: 13px; }.corporate-footer__brand p { margin-top: 9px; }.corporate-footer nav { display: flex; flex-direction: column; gap: 1px; font-size: 7.5px; line-height: 11px; color: #e5ecf8; }.corporate-footer nav a:hover { color: #8cb9ff; text-decoration: underline; text-underline-offset: 2px; }.corporate-footer .corporate-footer__markets { display: grid; grid-template-rows: repeat(6, auto); grid-auto-flow: column; column-gap: 12px; }.corporate-footer__socials { display: flex; gap: 10px; margin-top: 9px; }.corporate-footer__socials > span { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; background: #0865ff; }.corporate-footer__socials > span:nth-child(2) { background: linear-gradient(35deg, #ffb52f, #ff2d5e, #8d30ed); }.corporate-footer__socials > span:nth-child(3) { background: #0097ca; }.corporate-footer__socials > span:nth-child(4) { background: #f00015; }.corporate-footer .corporate-footer__note { margin-top: 7px; font-size: 6.5px; color: #a6b8d1; }
@@ -211,9 +218,9 @@
 .cx-annotation--06 > div, .cx-annotation--06::after, .cx-annotation--09::after { display: none; }
 .corporate-page:has(.cx-reference) .cx-process > h2 { padding-left: 34px; }
 @media (min-width: 1400px) {
-  .corporate-page main .cx-container { margin-left: calc((100% - var(--cx-width)) / 2 + 14px); margin-right: 0; }
-  .corporate-page .corporate-footer { margin-left: max(0px, calc((100vw - 1224px) / 2)); }
-  .corporate-page .corporate-footer > .cx-container, .corporate-page .corporate-footer__bottom > .cx-container { margin-left: 66px; margin-right: 24px; }
+  .corporate-page main .cx-container { margin-inline: auto; }
+  .corporate-page .corporate-footer { margin-inline: auto; }
+  .corporate-page .corporate-footer > .cx-container, .corporate-page .corporate-footer__bottom > .cx-container { margin-inline: auto; }
 }
 @media (max-width: 1399px) {
   .cx-reference { display: none; }
@@ -498,7 +505,7 @@
 .cx-testimonials { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(280px, .85fr); gap: var(--cx-grid-gap); align-items: stretch; min-height: 0; padding-block: 0 var(--cx-section-space); }
 .cx-reviews, .cx-videos, .cx-consultation { min-width: 0; }
 .cx-review-grid, .cx-video-grid { gap: 10px; }
-.cx-review-card, .cx-video-card { min-height: 118px; height: 118px; }
+.cx-review-card, .cx-video-card { min-height: 0; height: auto !important; }
 .cx-consultation { min-height: 118px; height: 100%; border-radius: var(--cx-card-radius); padding: 20px; }
 .cx-consultation h2 { font-size: 20px; line-height: 24px; }
 .cx-consultation p { font-size: 11px; line-height: 16px; }
@@ -556,7 +563,7 @@
   .cx-process li p { font-size: 12px; line-height: 18px; }
   .cx-testimonials { display: block; padding-bottom: var(--cx-section-space); }
   .cx-videos, .cx-consultation { margin-top: 24px; }
-  .cx-review-card, .cx-video-card { min-height: 112px; height: 112px; }
+  .cx-review-card, .cx-video-card { min-height: 0; height: auto !important; }
   .cx-consultation { height: auto; min-height: 0; }
   .corporate-footer__main { grid-template-columns: 1fr; gap: 28px; padding-block: 34px 28px; }
   .corporate-footer__brand, .corporate-footer__newsletter { grid-column: auto; }
@@ -974,7 +981,7 @@
 .cx-process-details { margin-top: 14px; font-size: 10px; }
 .cx-testimonials { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(280px, .85fr); gap: var(--cx-grid-gap); align-items: stretch; min-height: 0; padding-block: 0 var(--cx-section-space); }
 .cx-review-grid, .cx-video-grid { gap: 10px; }
-.cx-review-card, .cx-video-card { min-height: 118px; height: 118px; }
+.cx-review-card, .cx-video-card { min-height: 0; height: auto !important; }
 .cx-consultation { min-height: 118px; height: 100%; border-radius: var(--cx-card-radius); padding: 20px; }
 .cx-consultation h2 { font-size: 20px; line-height: 24px; }
 .cx-consultation p { font-size: 11px; line-height: 16px; }
@@ -1031,7 +1038,7 @@
   .cx-process li p { font-size: 12px; line-height: 18px; }
   .cx-testimonials { display: block; padding-bottom: var(--cx-section-space); }
   .cx-videos, .cx-consultation { margin-top: 24px; }
-  .cx-review-card, .cx-video-card { min-height: 112px; height: 112px; }
+  .cx-review-card, .cx-video-card { min-height: 0; height: auto !important; }
   .cx-consultation { height: auto; min-height: 0; }
   .corporate-footer__main { grid-template-columns: 1fr; gap: 28px; padding-block: 34px 28px; }
   .corporate-footer__brand, .corporate-footer__newsletter { grid-column: auto; }
@@ -2961,3 +2968,102 @@
   .cx-particle--orb-sm { width: 16px; height: 16px; }
   .cx-particle--ring   { width: 28px; height: 28px; }
 }
+
+/* ==========================================================================
+   HOMEPAGE INDEPENDENT SECTIONS & RESPONSIVE RECONCILIATION
+   Guarantees 1280px centered containers, content-driven card heights,
+   accessible typography, and zero overflow across viewports.
+   ========================================================================== */
+
+/* ── Container Consistency ── */
+.cx-container {
+  max-width: 1280px !important;
+  width: 100% !important;
+  margin-inline: auto !important;
+  padding-inline: 24px !important;
+  box-sizing: border-box !important;
+}
+
+@media (max-width: 640px) {
+  .cx-container {
+    padding-inline: 16px !important;
+  }
+}
+
+/* ── Sticky Navbar Safety ── */
+.corporate-header {
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 45 !important;
+  width: 100% !important;
+}
+
+/* ── Section Spacing ── */
+.cx-work-section,
+.cx-process-section,
+.cx-reviews-section,
+.cx-videos-section,
+.cx-cta-banner-section {
+  width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+/* ── Selected Work Card Fixes ── */
+.cx-work-card {
+  height: auto !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+
+/* ── Google Reviews Card Height & Overflow Prevention ── */
+.cx-review-card {
+  height: auto !important;
+  min-height: 200px !important;
+  max-height: none !important;
+  overflow: visible !important;
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: space-between !important;
+}
+
+.cx-review-card p {
+  overflow: visible !important;
+  white-space: normal !important;
+  word-break: break-word !important;
+  font-size: 15px !important;
+  line-height: 1.6 !important;
+  color: #334e68 !important;
+  margin: 12px 0 0 0 !important;
+}
+
+.cx-review-card h3 {
+  font-size: 16px !important;
+  line-height: 1.3 !important;
+  font-weight: 700 !important;
+  color: #0d2240 !important;
+}
+
+/* ── Video Testimonials Card Fixes ── */
+.cx-video-card {
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  overflow: hidden !important;
+}
+
+/* ── Back to Top Button Overlap Prevention ── */
+.cx-back-top {
+  position: fixed !important;
+  right: 24px !important;
+  bottom: 24px !important;
+  z-index: 40 !important;
+  width: 42px !important;
+  height: 42px !important;
+  border-radius: 50% !important;
+  background: #175cff !important;
+  color: #ffffff !important;
+  box-shadow: 0 8px 24px rgba(23, 92, 255, 0.35) !important;
+  display: grid !important;
+  place-items: center !important;
+}
+

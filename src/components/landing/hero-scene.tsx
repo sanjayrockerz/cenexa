@@ -31,16 +31,6 @@ const heroMarkets = [
   { name: "Australia", slot: "australia" },
 ] as const;
 
-// Parallax depth config per card — positive y = moves down slower (feels further back)
-const CARD_PARALLAX: Record<string, { y: number; rotation: number; x?: number }> = {
-  website:    { y: -55,  rotation: -1.5 },
-  software:   { y: -40,  rotation:  1.2, x: 6 },
-  billing:    { y: -65,  rotation: -1.8 },
-  automation: { y: -50,  rotation:  1.4 },
-  whatsapp:   { y: -48,  rotation: -1.1 },
-  marketing:  { y: -38,  rotation:  1.6, x: -5 },
-};
-
 export function HeroCharacterScene() {
   const root = useRef<HTMLDivElement>(null);
 

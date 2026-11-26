@@ -1,44 +1,52 @@
 import Link from "next/link";
-import { ArrowRight, Check, Globe2, Layers3, ShieldCheck, Sparkles, UsersRound } from "lucide-react";
+import { ArrowRight, Globe2, Layers3, ShieldCheck, Sparkles, UsersRound } from "lucide-react";
 import { CorporatePage } from "./corporate-page";
 import { GlobalMarketsStrip, HeroSection, IndustriesStrip, OurServicesSection } from "./landing/sections";
-import { PortfolioAndProcess } from "./landing/portfolio-process";
-import { ReviewsAndVideoTestimonials } from "./landing/testimonials";
+import { SelectedWorkSection, ProcessSection } from "./landing/portfolio-process";
+import { GoogleReviewsSection, VideoTestimonialsSection, FinalConsultationBanner } from "./landing/testimonials";
 
 export function FullLanding() {
   return (
     <CorporatePage>
-      {/* 1. Hero with Character Scene & Service Visuals */}
+      {/* 1. Hero */}
       <HeroSection />
 
       {/* 2. International Markets Strip */}
       <GlobalMarketsStrip />
 
-      {/* 3. Six Core Service Cards */}
+      {/* 3. Six Core Services */}
       <OurServicesSection />
 
       {/* 4. Why Cenexa Systems */}
-      <WhyCenexa />
+      <WhyCenexaSection />
 
-      {/* 5. Simplified Ecosystem & Product Preview ("From idea to impact") */}
-      <EcosystemSection />
-
-      {/* 6. Verified Credibility Information */}
+      {/* 5. Verified Numbers Strip */}
       <StatsStrip />
 
-      {/* 7. Industries Served */}
+      {/* 6. Industries */}
       <IndustriesStrip />
 
-      {/* 8 & 9. Selected Work (Portfolio) and Five-Step Delivery Process */}
-      <PortfolioAndProcess />
+      {/* 7. Selected Work */}
+      <SelectedWorkSection />
 
-      {/* 10, 11 & 12. Google Reviews, Video Testimonials & Consultation CTA */}
-      <ReviewsAndVideoTestimonials />
+      {/* 8. Our Process */}
+      <ProcessSection />
+
+      {/* 9. Google Reviews */}
+      <GoogleReviewsSection />
+
+      {/* 10. Video Testimonials */}
+      <VideoTestimonialsSection />
+
+      {/* 11. Final Consultation CTA */}
+      <FinalConsultationBanner />
+
+      {/* 12. Footer (rendered by CorporatePage) */}
     </CorporatePage>
   );
 }
 
-function WhyCenexa() {
+function WhyCenexaSection() {
   const points = [
     [Globe2, "Built for global growth", "Local context, international ambition and one team across 11 markets."],
     [Layers3, "One connected system", "Strategy, design, engineering and marketing working from the same brief."],
@@ -48,59 +56,40 @@ function WhyCenexa() {
   ] as const;
 
   return (
-    <section className="cx-proof cx-container" aria-labelledby="why-heading">
-      <div className="cx-proof__intro">
-        <span className="cx-section-pill">WHY CENEXA</span>
-        <h2 id="why-heading">
-          A technology partner
-          <br />
-          <span>built around momentum.</span>
-        </h2>
-        <p>
-          We combine the clarity of a focused team with the range businesses need to grow across channels, systems and
-          markets.
-        </p>
-        <Link href="/about" className="cx-text-link">
-          Meet Cenexa <ArrowRight size={14} />
-        </Link>
-      </div>
-      <div className="cx-proof__grid">
-        {points.map(([Icon, title, copy]) => (
-          <article key={title}>
-            <span className="cx-proof__icon">
-              <Icon size={19} />
-            </span>
-            <div>
-              <h3>{title}</h3>
-              <p>{copy}</p>
-            </div>
-          </article>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function EcosystemSection() {
-  return (
-    <section className="landing-intro-section" aria-labelledby="ecosystem-heading">
+    <section id="why" className="cx-proof py-16 md:py-20 bg-white" aria-labelledby="why-heading">
       <div className="cx-container">
-        <div className="landing-section-label">
-          <span className="cx-section-pill">CENEXA ECOSYSTEM</span>
-          <span>ONE CONNECTED WORKSPACE · MANY USEFUL SURFACES</span>
-        </div>
-        <div className="landing-intro-grid">
-          <div>
-            <h2 id="ecosystem-heading">
-              From idea <em>to impact.</em>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          <div className="lg:col-span-5">
+            <span className="cx-section-pill">WHY CENEXA</span>
+            <h2 id="why-heading" className="text-3xl md:text-4xl font-extrabold text-[#0d2240] tracking-tight mt-3">
+              A technology partner
+              <br />
+              <span className="text-[#175cff]">built around momentum.</span>
             </h2>
+            <p className="text-slate-600 text-base mt-3 leading-relaxed">
+              We combine the clarity of a focused team with the range businesses need to grow across channels, systems and
+              markets worldwide.
+            </p>
+            <div className="mt-6">
+              <Link href="/about" className="inline-flex items-center gap-2 text-sm font-bold text-[#175cff] hover:underline">
+                Meet the team and leadership <ArrowRight size={14} />
+              </Link>
+            </div>
           </div>
-          <p className="landing-copy-large">
-            A website, internal system, customer conversation and campaign should make sense as parts of the same
-            business. We connect the pieces around the way your team actually works.
-          </p>
+          <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {points.map(([Icon, title, copy]) => (
+              <article key={title} className="p-5 rounded-xl border border-slate-200 bg-[#f8fbff] flex items-start gap-3.5">
+                <span className="w-9 h-9 rounded-lg bg-blue-100 text-[#175cff] flex items-center justify-center shrink-0">
+                  <Icon size={18} />
+                </span>
+                <div>
+                  <h3 className="text-sm font-bold text-[#0d2240] mb-1">{title}</h3>
+                  <p className="text-xs text-slate-600 leading-relaxed">{copy}</p>
+                </div>
+              </article>
+            ))}
+          </div>
         </div>
-        <LargeDashboard />
       </div>
     </section>
   );
@@ -108,94 +97,27 @@ function EcosystemSection() {
 
 function StatsStrip() {
   return (
-    <section className="cx-stats" aria-label="Cenexa at a glance">
-      <div className="cx-container cx-stats__inner">
-        <div>
-          <strong>11</strong>
-          <span>markets in the brief</span>
-        </div>
-        <div>
-          <strong>6</strong>
-          <span>connected capabilities</span>
-        </div>
-        <div>
-          <strong>5</strong>
-          <span>steps in the process</span>
-        </div>
-        <div>
-          <strong>0</strong>
-          <span>invented proof points</span>
+    <section className="cx-stats py-10 bg-[#0d2240] text-white" aria-label="Cenexa at a glance">
+      <div className="cx-container">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-6 text-center">
+          <div className="p-4 border-r border-slate-700/50 last:border-0">
+            <strong className="block text-3xl md:text-4xl font-extrabold text-white font-mono">11</strong>
+            <span className="text-xs uppercase tracking-wider text-slate-400 mt-1 block">Markets in Brief</span>
+          </div>
+          <div className="p-4 border-r border-slate-700/50 last:border-0">
+            <strong className="block text-3xl md:text-4xl font-extrabold text-white font-mono">6</strong>
+            <span className="text-xs uppercase tracking-wider text-slate-400 mt-1 block">Core Capabilities</span>
+          </div>
+          <div className="p-4 border-r border-slate-700/50 last:border-0">
+            <strong className="block text-3xl md:text-4xl font-extrabold text-white font-mono">5</strong>
+            <span className="text-xs uppercase tracking-wider text-slate-400 mt-1 block">Step Process</span>
+          </div>
+          <div className="p-4">
+            <strong className="block text-3xl md:text-4xl font-extrabold text-[#29c7a0] font-mono">0</strong>
+            <span className="text-xs uppercase tracking-wider text-slate-400 mt-1 block">Invented Claims</span>
+          </div>
         </div>
       </div>
     </section>
-  );
-}
-
-function LargeDashboard({ variant = "overview" }: { variant?: "overview" | "application" }) {
-  return (
-    <div className={`landing-dashboard landing-dashboard--${variant}`}>
-      {/* Explicit Demonstration Label Banner */}
-      <div className="landing-dashboard__demo-banner">
-        <span className="landing-dashboard__demo-banner-tag">
-          <span className="landing-dashboard__demo-banner-dot" />
-          Product Demonstration · Illustrative Agency Workspace
-        </span>
-        <span className="landing-dashboard__demo-banner-sub">Sample Mock Figures</span>
-      </div>
-
-      <div className="landing-dashboard__chrome">
-        <span />
-        <span />
-        <span />
-        <strong>{variant === "application" ? "Operations / Overview" : "Cenexa / Workspace"}</strong>
-        <i>•••</i>
-      </div>
-      <div className="landing-dashboard__body">
-        <aside>
-          <b>CS</b>
-          <span className="is-active">Overview</span>
-          <span>Orders</span>
-          <span>Customers</span>
-          <span>Reports</span>
-        </aside>
-        <div className="landing-dashboard__content">
-          <div className="landing-dashboard__head">
-            <div>
-              <small>{variant === "application" ? "Category showcase · web application" : "Workspace"}</small>
-              <h3>{variant === "application" ? "A product people can enter and understand." : "Good morning, Maya"}</h3>
-            </div>
-            <span>Live</span>
-          </div>
-          <div className="landing-stat-grid">
-            <div>
-              <small>Orders</small>
-              <strong>1,284</strong>
-            </div>
-            <div>
-              <small>Revenue</small>
-              <strong>₹2.4L</strong>
-            </div>
-            <div>
-              <small>Open tasks</small>
-              <strong>18</strong>
-            </div>
-          </div>
-          <div className="landing-chart">
-            {[22, 34, 28, 47, 43, 62, 53, 79, 69, 88].map((height, i) => (
-              <i key={i} style={{ height: `${height}%` }} />
-            ))}
-          </div>
-          <div className="landing-dashboard__rows">
-            <span />
-            <span />
-            <span />
-            <span />
-          </div>
-        </div>
-      </div>
-      <div className="landing-dashboard__caption">
-        <Check size={14} /> Product Demonstration · Illustrative workspace showcasing connected client &amp; agency operations with mock data
-      </div>
-    </div>
   );
 }
