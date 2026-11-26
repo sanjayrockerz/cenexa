@@ -52,7 +52,12 @@ export function CenexaHeader() {
       </div>
     </nav>
     {open === "navigation" && <nav id="expanded-navigation" className="corporate-expanded-menu" aria-label="Expanded navigation">
-      <div>{mainLinks.map(navLink)}<Link href="/process" onClick={close}>Our Process</Link><Link href="/global-presence" onClick={close}>Global Presence</Link></div>
+      <div>
+        {mainLinks.map(navLink)}
+        <Link href="/process" onClick={close}>Our Process</Link>
+        <Link href="/careers" onClick={close}>Careers & Internships</Link>
+        <Link href="/global-presence" onClick={close}>Global Presence</Link>
+      </div>
       <div><Link href="/services" onClick={close}>All Services</Link>{services.map(service => <Link key={service.slug} href={`/services/${service.slug}`} onClick={close}>{service.title.replace(" for Industry", "")}</Link>)}</div>
       <Link href="/contact" onClick={close} className="cx-button cx-button--primary">Get a Free Consultation</Link>
     </nav>}

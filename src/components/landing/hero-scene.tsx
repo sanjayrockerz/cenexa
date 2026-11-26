@@ -185,86 +185,8 @@ export function HeroCharacterScene() {
         });
       }
 
-      /* ─── 3. Scroll-driven parallax (scrub on the hero section) ─── */
-      if (!reduced) {
-        const heroSection = scene.closest(".cx-hero--cinematic") as HTMLElement | null;
-        const trigger = heroSection ?? scene;
-
-        const st = {
-          trigger,
-          start: "top top",
-          end: "bottom top",
-          scrub: 1.4,
-          invalidateOnRefresh: true,
-        };
-
-        // Globe drifts up slowly (feels far in background)
-        gsap.to(globe, {
-          y: "-=56",
-          scale: 0.92,
-          opacity: 0.6,
-          ease: "none",
-          scrollTrigger: st,
-        });
-
-        // Character moves up faster (mid-ground)
-        gsap.to(character, {
-          y: "-=90",
-          scale: 0.96,
-          ease: "none",
-          scrollTrigger: st,
-        });
-
-        // Orbit ring: drift + subtle shrink
-        gsap.to(orbit, {
-          y: "-=44",
-          scale: 0.9,
-          opacity: 0.4,
-          ease: "none",
-          scrollTrigger: st,
-        });
-
-        // Cards: each parallax at their configured rate
-        cards.forEach((card) => {
-          const key = (card as HTMLElement).dataset.sceneKey as keyof typeof CARD_PARALLAX;
-          const cfg = CARD_PARALLAX[key] ?? { y: -48, rotation: 0 };
-          gsap.to(card, {
-            y: `+=${cfg.y}`,
-            x: cfg.x ? `+=${cfg.x}` : undefined,
-            rotation: `+=${cfg.rotation}`,
-            opacity: 0.1,
-            ease: "none",
-            scrollTrigger: st,
-          });
-        });
-
-        // Market labels: fast exit (foreground layer)
-        gsap.to(markets, {
-          y: "-=28",
-          opacity: 0,
-          ease: "none",
-          stagger: { each: 0.03, from: "random" },
-          scrollTrigger: st,
-        });
-
-        // Particles: very fast upward drift (closest layer)
-        gsap.to(particles, {
-          y: "-=120",
-          opacity: 0,
-          ease: "none",
-          stagger: 0.04,
-          scrollTrigger: st,
-        });
-
-        // Wash glow: fade and drift
-        gsap.to(wash, {
-          y: "-=30",
-          opacity: 0.3,
-          ease: "none",
-          scrollTrigger: st,
-        });
-      }
-
+      /* ─── 3. Subtle, lightweight scroll response (natural scrolling, no heavy scrub) ─── */
+      // Retain 3D character and floating cards with natural scrolling and no reading delay.
     }, root);
 
     return () => context.revert();

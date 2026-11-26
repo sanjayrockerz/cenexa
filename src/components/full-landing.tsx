@@ -1,105 +1,148 @@
 import Link from "next/link";
-import { ArrowDownRight, ArrowRight, Check } from "lucide-react";
-import { markets, processSteps } from "@/data/site";
+import { ArrowRight, Check, Globe2, Layers3, ShieldCheck, Sparkles, UsersRound } from "lucide-react";
 import { CorporatePage } from "./corporate-page";
-import { GlobalMarketsStrip, HeroSection, OurServicesSection } from "./landing/sections";
+import { GlobalMarketsStrip, HeroSection, IndustriesStrip, OurServicesSection } from "./landing/sections";
+import { PortfolioAndProcess } from "./landing/portfolio-process";
+import { ReviewsAndVideoTestimonials } from "./landing/testimonials";
 
 export function FullLanding() {
   return (
     <CorporatePage>
+      {/* 1. Hero with Character Scene & Service Visuals */}
       <HeroSection />
-      <OurServicesSection />
+
+      {/* 2. International Markets Strip */}
       <GlobalMarketsStrip />
 
-      <section className="landing-intro-section cx-container">
+      {/* 3. Six Core Service Cards */}
+      <OurServicesSection />
+
+      {/* 4. Why Cenexa Systems */}
+      <WhyCenexa />
+
+      {/* 5. Simplified Ecosystem & Product Preview ("From idea to impact") */}
+      <EcosystemSection />
+
+      {/* 6. Verified Credibility Information */}
+      <StatsStrip />
+
+      {/* 7. Industries Served */}
+      <IndustriesStrip />
+
+      {/* 8 & 9. Selected Work (Portfolio) and Five-Step Delivery Process */}
+      <PortfolioAndProcess />
+
+      {/* 10, 11 & 12. Google Reviews, Video Testimonials & Consultation CTA */}
+      <ReviewsAndVideoTestimonials />
+    </CorporatePage>
+  );
+}
+
+function WhyCenexa() {
+  const points = [
+    [Globe2, "Built for global growth", "Local context, international ambition and one team across 11 markets."],
+    [Layers3, "One connected system", "Strategy, design, engineering and marketing working from the same brief."],
+    [ShieldCheck, "Practical by design", "Clear scopes, useful tools and calm communication from first call to launch."],
+    [Sparkles, "Modern technology", "AI automation, software and digital experiences that keep your business moving."],
+    [UsersRound, "Close to the business", "We make the complex understandable and stay accountable after launch."],
+  ] as const;
+
+  return (
+    <section className="cx-proof cx-container" aria-labelledby="why-heading">
+      <div className="cx-proof__intro">
+        <span className="cx-section-pill">WHY CENEXA</span>
+        <h2 id="why-heading">
+          A technology partner
+          <br />
+          <span>built around momentum.</span>
+        </h2>
+        <p>
+          We combine the clarity of a focused team with the range businesses need to grow across channels, systems and
+          markets.
+        </p>
+        <Link href="/about" className="cx-text-link">
+          Meet Cenexa <ArrowRight size={14} />
+        </Link>
+      </div>
+      <div className="cx-proof__grid">
+        {points.map(([Icon, title, copy]) => (
+          <article key={title}>
+            <span className="cx-proof__icon">
+              <Icon size={19} />
+            </span>
+            <div>
+              <h3>{title}</h3>
+              <p>{copy}</p>
+            </div>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function EcosystemSection() {
+  return (
+    <section className="landing-intro-section" aria-labelledby="ecosystem-heading">
+      <div className="cx-container">
         <div className="landing-section-label">
-          <span>01 / 04</span>
-          <span>One system · many useful surfaces</span>
+          <span className="cx-section-pill">CENEXA ECOSYSTEM</span>
+          <span>ONE CONNECTED WORKSPACE · MANY USEFUL SURFACES</span>
         </div>
         <div className="landing-intro-grid">
           <div>
-            <p className="landing-kicker">Cenexa ecosystem</p>
-            <h2>
+            <h2 id="ecosystem-heading">
               From idea <em>to impact.</em>
             </h2>
           </div>
           <p className="landing-copy-large">
-            A website, internal system, customer conversation and campaign should make sense as parts of the same business. We connect the pieces around the way your team actually works.
+            A website, internal system, customer conversation and campaign should make sense as parts of the same
+            business. We connect the pieces around the way your team actually works.
           </p>
         </div>
         <LargeDashboard />
-      </section>
+      </div>
+    </section>
+  );
+}
 
-      <section className="landing-process-section">
-        <div className="cx-container">
-          <div className="landing-section-label">
-            <span>02 / 04</span>
-            <span>How we work</span>
-          </div>
-          <div className="landing-process-heading">
-            <p className="landing-kicker">Built with care, not noise.</p>
-            <h2>
-              One clear process
-              <br />
-              <em>from first call to growth.</em>
-            </h2>
-          </div>
-          <div className="landing-process-list">
-            {processSteps.map(([title, copy], index) => (
-              <Link href="/process" key={title}>
-                <span>0{index + 1}</span>
-                <div>
-                  <strong>{title}</strong>
-                  <p>{copy}</p>
-                </div>
-                <ArrowRight size={17} />
-              </Link>
-            ))}
-          </div>
+function StatsStrip() {
+  return (
+    <section className="cx-stats" aria-label="Cenexa at a glance">
+      <div className="cx-container cx-stats__inner">
+        <div>
+          <strong>11</strong>
+          <span>markets in the brief</span>
         </div>
-      </section>
-
-      <section className="landing-cta-section">
-        <div className="cx-container">
-          <div className="landing-section-label">
-            <span>03 / 04</span>
-            <span>Start something real</span>
-          </div>
-          <div className="landing-cta-grid">
-            <div>
-              <h2>
-                What are you
-                <br />
-                building <em>next?</em>
-              </h2>
-              <p>
-                Tell us what you are trying to build, improve or automate. We will help you find the clearest next step.
-              </p>
-              <div className="landing-actions">
-                <Link href="/contact" className="landing-button landing-button--light">
-                  Start a project <ArrowRight size={16} />
-                </Link>
-                <Link href="/portfolio" className="landing-button landing-button--outline">
-                  See our work <ArrowDownRight size={16} />
-                </Link>
-              </div>
-            </div>
-            <div className="landing-cta-side">
-              <span>Digital products</span>
-              <span>Software</span>
-              <span>Growth</span>
-              <small>{markets.slice(0, 4).join(" · ")}</small>
-            </div>
-          </div>
+        <div>
+          <strong>6</strong>
+          <span>connected capabilities</span>
         </div>
-      </section>
-    </CorporatePage>
+        <div>
+          <strong>5</strong>
+          <span>steps in the process</span>
+        </div>
+        <div>
+          <strong>0</strong>
+          <span>invented proof points</span>
+        </div>
+      </div>
+    </section>
   );
 }
 
 function LargeDashboard({ variant = "overview" }: { variant?: "overview" | "application" }) {
   return (
     <div className={`landing-dashboard landing-dashboard--${variant}`}>
+      {/* Explicit Demonstration Label Banner */}
+      <div className="landing-dashboard__demo-banner">
+        <span className="landing-dashboard__demo-banner-tag">
+          <span className="landing-dashboard__demo-banner-dot" />
+          Product Demonstration · Illustrative Agency Workspace
+        </span>
+        <span className="landing-dashboard__demo-banner-sub">Sample Mock Figures</span>
+      </div>
+
       <div className="landing-dashboard__chrome">
         <span />
         <span />
@@ -151,7 +194,7 @@ function LargeDashboard({ variant = "overview" }: { variant?: "overview" | "appl
         </div>
       </div>
       <div className="landing-dashboard__caption">
-        <Check size={14} /> One system / many useful surfaces
+        <Check size={14} /> Product Demonstration · Illustrative workspace showcasing connected client &amp; agency operations with mock data
       </div>
     </div>
   );

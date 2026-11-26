@@ -26,8 +26,11 @@ export function ReviewsAndVideoTestimonials() {
               </span>
               Google Reviews
             </h2>
-            <span>5.0 ★ ({publishedReviews.length} verified)</span>
+            <span className="text-xs text-slate-500 font-medium">({publishedReviews.length} published)</span>
           </div>
+          <p className="text-[11px] text-slate-500 mb-4">
+            Demonstration preview. Verified client reviews publish directly from the Admin Content Management module.
+          </p>
 
           <div className="cx-review-grid">
             {publishedReviews.length > 0 ? (
@@ -70,6 +73,9 @@ export function ReviewsAndVideoTestimonials() {
             </span>
             Video Testimonials
           </h2>
+          <p className="text-[11px] text-slate-500 mb-4">
+            Demonstration showcase. Client video stories with interactive modal playback.
+          </p>
 
           <div className="cx-video-grid">
             {publishedVideos.length > 0 ? (
