@@ -148,63 +148,86 @@ export function SelectedWorkSection() {
   );
 }
 
+const clientSteps = [
+  {
+    number: "01",
+    title: "Discover",
+    description: "Understand your goals and challenges.",
+  },
+  {
+    number: "02",
+    title: "Plan",
+    description: "Define the scope, timeline and price.",
+  },
+  {
+    number: "03",
+    title: "Design & Build",
+    description: "Create and develop your solution.",
+  },
+  {
+    number: "04",
+    title: "Launch",
+    description: "Test, deploy and train your team.",
+  },
+  {
+    number: "05",
+    title: "Grow & Support",
+    description: "Monitor, improve and support.",
+  },
+] as const;
+
 export function ProcessSection() {
   return (
-    <section id="process" className="cx-process-section py-16 md:py-20 bg-[#f8fbff] border-y border-slate-200/80" aria-labelledby="process-heading">
+    <section id="process" className="cx-process-section py-16 md:py-24 bg-[#f8fbff] border-y border-blue-100" aria-labelledby="process-heading">
       <div className="cx-container">
-        <div className="max-w-2xl mb-12">
-          <span className="cx-section-pill">OUR PROCESS</span>
-          <h2 id="process-heading" className="text-3xl md:text-4xl font-extrabold text-[#0d2240] tracking-tight mt-3">
-            Built with care, delivered with momentum.
+        {/* Centered Heading */}
+        <div className="text-center max-w-2xl mx-auto mb-16">
+          <span className="cx-section-pill">HOW WE WORK</span>
+          <h2 id="process-heading" className="text-3xl sm:text-4xl lg:text-[42px] font-extrabold text-[#0d2240] tracking-tight mt-3">
+            A simple 5-step way of working
           </h2>
-          <p className="text-slate-600 text-base mt-2 leading-relaxed">
-            A structured five-step methodology ensuring complete transparency, predictable timelines, and zero surprises.
+          <p className="text-slate-500 text-base md:text-lg mt-2 leading-relaxed">
+            From your first consultation to long-term growth.
           </p>
         </div>
 
-        {/* 5 equally sized timeline items across desktop, vertical timeline on mobile */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-6 relative">
-          {steps.map((step, idx) => {
-            const Icon = step.icon;
-            return (
-              <div
-                key={step.title}
-                className="relative flex flex-col p-6 bg-white border border-slate-200 rounded-2xl shadow-xs hover:border-[#175cff]/30 transition-all"
-              >
-                {/* Step Header: Icon & Number Badge */}
-                <div className="flex items-center justify-between mb-4">
-                  <div className="w-12 h-12 rounded-xl bg-blue-50 text-[#175cff] flex items-center justify-center font-bold">
-                    <Icon size={22} />
-                  </div>
-                  <span className="text-xs font-mono font-extrabold text-slate-400 px-2 py-0.5 rounded-md bg-slate-100">
-                    STEP {step.number}
-                  </span>
+        {/* 5 circular timeline steps */}
+        <div className="relative">
+          {/* Continuous dashed connector line running across centers on desktop */}
+          <div
+            className="absolute top-8 left-[10%] right-[10%] h-[2px] border-t-2 border-dashed border-blue-200 pointer-events-none hidden md:block"
+            aria-hidden="true"
+          />
+
+          <div className="grid grid-cols-1 md:grid-cols-5 gap-8 md:gap-4 relative z-10">
+            {clientSteps.map((step) => (
+              <div key={step.number} className="flex flex-col items-center text-center">
+                {/* Step Circle */}
+                <div className="w-16 h-16 rounded-full bg-blue-100/80 text-[#124BFF] font-extrabold text-xl flex items-center justify-center shadow-xs border-4 border-[#f8fbff] mb-4">
+                  {step.number}
                 </div>
 
-                <h3 className="text-lg font-bold text-[#0d2240] mb-2">
+                {/* Step Title */}
+                <h3 className="text-lg md:text-xl font-extrabold text-[#0d2240] mb-1.5">
                   {step.title}
                 </h3>
-                <p className="text-sm text-slate-600 leading-relaxed">
+
+                {/* Step Description */}
+                <p className="text-xs md:text-sm text-slate-500 leading-relaxed max-w-[200px]">
                   {step.description}
                 </p>
-
-                {/* Arrow indicator between steps on desktop */}
-                {idx < steps.length - 1 && (
-                  <div className="hidden lg:block absolute -right-3 top-1/2 -translate-y-1/2 z-10 w-6 h-6 rounded-full bg-white border border-slate-200 text-slate-400 flex items-center justify-center shadow-2xs">
-                    <ArrowRight size={12} />
-                  </div>
-                )}
               </div>
-            );
-          })}
+            ))}
+          </div>
         </div>
 
-        <div className="flex justify-center mt-10">
+        {/* Action link */}
+        <div className="flex justify-center mt-12">
           <Link
             href="/process"
-            className="inline-flex items-center gap-2 text-sm font-bold text-[#175cff] hover:underline"
+            className="inline-flex items-center gap-1.5 text-sm font-bold text-[#124BFF] hover:underline"
           >
-            Explore our complete delivery workflow &amp; milestones <ArrowRight size={15} />
+            Explore our process <ArrowRight size={15} />
           </Link>
         </div>
       </div>

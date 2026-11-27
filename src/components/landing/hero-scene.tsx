@@ -11,9 +11,9 @@ import { WhatsAppIcon } from "./shared";
 const interfaces = [
   { key: "website", title: "Websites", slug: "website-development", copy: "Modern, high-performing websites that convert." },
   { key: "software", title: "Custom Software", slug: "custom-software", copy: "Tailored software for your business needs." },
-  { key: "billing", title: "Billing Systems", slug: "billing-software", copy: "Smart billing & inventory for your business." },
+  { key: "billing", title: "Billing Software", slug: "billing-software", copy: "Smart billing & inventory for your business." },
   { key: "automation", title: "AI Automation", slug: "ai-automation", copy: "Save time with intelligent automation." },
-  { key: "whatsapp", title: "WhatsApp Chatbots", slug: "whatsapp-chatbot", copy: "Automate support, sales and more on WhatsApp." },
+  { key: "whatsapp", title: "WhatsApp Bot", slug: "whatsapp-chatbot", copy: "Automate support, sales and more on WhatsApp." },
   { key: "marketing", title: "Digital Marketing", slug: "digital-marketing", copy: "Grow your brand and sales with Meta advertising." },
 ] as const;
 

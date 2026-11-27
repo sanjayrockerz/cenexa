@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, Globe2, Layers3, ShieldCheck, Sparkles, UsersRound } from "lucide-react";
+import { ArrowRight, CheckSquare, Globe2, Headphones, Layers3, MessageSquare } from "lucide-react";
 import { CorporatePage } from "./corporate-page";
 import { GlobalMarketsStrip, HeroSection, IndustriesStrip, OurServicesSection } from "./landing/sections";
 import { SelectedWorkSection, ProcessSection } from "./landing/portfolio-process";
@@ -47,48 +47,88 @@ export function FullLanding() {
 }
 
 function WhyCenexaSection() {
-  const points = [
-    [Globe2, "Built for global growth", "Local context, international ambition and one team across 11 markets."],
-    [Layers3, "One connected system", "Strategy, design, engineering and marketing working from the same brief."],
-    [ShieldCheck, "Practical by design", "Clear scopes, useful tools and calm communication from first call to launch."],
-    [Sparkles, "Modern technology", "AI automation, software and digital experiences that keep your business moving."],
-    [UsersRound, "Close to the business", "We make the complex understandable and stay accountable after launch."],
+  const row1 = [
+    {
+      icon: Layers3,
+      title: "One connected partner",
+      copy: "Technology and marketing, working together under one roof.",
+    },
+    {
+      icon: Globe2,
+      title: "Global understanding",
+      copy: "International experience with an understanding of local needs.",
+    },
+    {
+      icon: CheckSquare,
+      title: "Built around your business",
+      copy: "Tailored solutions rather than one-size-fits-all templates.",
+    },
+  ] as const;
+
+  const row2 = [
+    {
+      icon: MessageSquare,
+      title: "Clear communication",
+      copy: "Honest timelines, regular updates and straightforward communication.",
+    },
+    {
+      icon: Headphones,
+      title: "Support after launch",
+      copy: "Long-term support to keep your systems and business growing.",
+    },
   ] as const;
 
   return (
-    <section id="why" className="cx-proof py-16 md:py-20 bg-white" aria-labelledby="why-heading">
+    <section id="why" className="py-16 md:py-20 bg-white" aria-labelledby="why-heading">
       <div className="cx-container">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          <div className="lg:col-span-5">
-            <span className="cx-section-pill">WHY CENEXA</span>
-            <h2 id="why-heading" className="text-3xl md:text-4xl font-extrabold text-[#0d2240] tracking-tight mt-3">
-              A technology partner
-              <br />
-              <span className="text-[#175cff]">built around momentum.</span>
-            </h2>
-            <p className="text-slate-600 text-base mt-3 leading-relaxed">
-              We combine the clarity of a focused team with the range businesses need to grow across channels, systems and
-              markets worldwide.
-            </p>
-            <div className="mt-6">
-              <Link href="/about" className="inline-flex items-center gap-2 text-sm font-bold text-[#175cff] hover:underline">
-                Meet the team and leadership <ArrowRight size={14} />
-              </Link>
-            </div>
-          </div>
-          <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {points.map(([Icon, title, copy]) => (
-              <article key={title} className="p-5 rounded-xl border border-slate-200 bg-[#f8fbff] flex items-start gap-3.5">
-                <span className="w-9 h-9 rounded-lg bg-blue-100 text-[#175cff] flex items-center justify-center shrink-0">
-                  <Icon size={18} />
-                </span>
-                <div>
-                  <h3 className="text-sm font-bold text-[#0d2240] mb-1">{title}</h3>
-                  <p className="text-xs text-slate-600 leading-relaxed">{copy}</p>
+        {/* Header */}
+        <div className="mb-10">
+          <span className="cx-section-pill">WHY CENEXA</span>
+          <h2 id="why-heading" className="text-3xl md:text-4xl lg:text-[42px] font-extrabold text-[#0d2240] tracking-tight mt-3">
+            Why businesses choose <br className="hidden sm:inline" />
+            <span className="text-[#124BFF]">Cenexa Systems.</span>
+          </h2>
+          <p className="text-slate-600 text-base md:text-lg mt-3 max-w-2xl leading-relaxed">
+            One technology and marketing partner, built around the way your business works.
+          </p>
+        </div>
+
+        {/* 3 cards top row */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          {row1.map((item) => {
+            const Icon = item.icon;
+            return (
+              <article
+                key={item.title}
+                className="p-6 md:p-7 rounded-2xl border border-blue-100 bg-white shadow-xs hover:border-[#124BFF]/30 transition-all"
+              >
+                <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#124BFF] flex items-center justify-center mb-4">
+                  <Icon size={20} />
                 </div>
+                <h3 className="text-base md:text-lg font-extrabold text-[#0d2240] mb-2">{item.title}</h3>
+                <p className="text-sm text-slate-500 leading-relaxed">{item.copy}</p>
               </article>
-            ))}
-          </div>
+            );
+          })}
+        </div>
+
+        {/* 2 cards bottom row */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6">
+          {row2.map((item) => {
+            const Icon = item.icon;
+            return (
+              <article
+                key={item.title}
+                className="p-6 md:p-7 rounded-2xl border border-blue-100 bg-white shadow-xs hover:border-[#124BFF]/30 transition-all"
+              >
+                <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#124BFF] flex items-center justify-center mb-4">
+                  <Icon size={20} />
+                </div>
+                <h3 className="text-base md:text-lg font-extrabold text-[#0d2240] mb-2">{item.title}</h3>
+                <p className="text-sm text-slate-500 leading-relaxed">{item.copy}</p>
+              </article>
+            );
+          })}
         </div>
       </div>
     </section>

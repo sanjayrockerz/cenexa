@@ -51,6 +51,70 @@ export function CinematicEcosystem() {
     if (trigger) window.scrollTo({ top: trigger.start + (trigger.end - trigger.start) * (index / (states.length - 1)), behavior: "smooth" });
   };
 
-  return <section ref={root} id="solutions" className="ecosystem-root relative bg-[#f7fbff] text-ink"><div ref={stage} className="ecosystem-stage relative min-h-screen overflow-hidden"><div className="ecosystem-grid pointer-events-none absolute inset-0" /><div className="mx-auto grid min-h-screen max-w-7xl items-center gap-8 px-5 py-20 lg:grid-cols-[.62fr_1.38fr] lg:gap-20 lg:px-10"><div className="relative z-20 self-center"><SectionLabel>CENEXA ECOSYSTEM</SectionLabel><h2 className="max-w-xl text-5xl font-extrabold leading-[.9] tracking-[-.07em] sm:text-7xl">From idea<br /><span className="text-[#8fb4ff]">to impact.</span></h2><p className="mt-7 max-w-md text-base leading-7 text-ink/60">We take ideas from concept to complete digital ecosystems that work, scale, and grow.</p><div className="mt-10 flex items-center gap-3 font-mono text-[10px] uppercase tracking-[.18em] text-ink/45"><MoveDown size={14} className="text-mint" /> Scroll to transform one system</div><div className="mt-12 hidden border-t border-ink/10 pt-4 lg:block"><span className="font-mono text-[10px] uppercase tracking-[.18em] text-ink/40">Now showing / </span><span ref={activeRef} className="font-mono text-[10px] uppercase tracking-[.18em] text-mint">01 / Website</span></div></div>
-      <div className="relative z-10 flex min-h-[560px] items-center justify-center lg:min-h-[680px]"><div className="ecosystem-orbit absolute h-[480px] w-[480px] rounded-full border border-mint/10 sm:h-[610px] sm:w-[610px]" /><div className="ecosystem-orbit ecosystem-orbit--inner absolute h-[320px] w-[320px] rounded-full border border-ink/10 sm:h-[420px] sm:w-[420px]" /><div className="ecosystem-frame relative h-[360px] w-full max-w-[680px] sm:h-[440px] lg:h-[500px]"><div className="absolute -inset-3 rounded-[28px] border border-ink/10 bg-white/70 shadow-[0_30px_100px_rgba(0,0,0,.28)]" />{states.map((item) => <div key={item.key} ref={(node) => { layers.current[item.key] = node; }} className="ecosystem-layer absolute inset-2 flex items-center justify-center rounded-[20px] bg-[#f5f7f6] p-3 sm:inset-5 sm:p-5">{item.key === "website" && <WebsiteCanvas />}{item.key === "application" && <AppCanvas />}{item.key === "software" && <BusinessCanvas />}{item.key === "billing" && <BillingCanvas />}{item.key === "analytics" && <AnalyticsCanvas />}</div>)}<div className="absolute -bottom-10 left-1/2 -translate-x-1/2 whitespace-nowrap font-mono text-[9px] uppercase tracking-[.24em] text-ink/35">one system / many useful surfaces</div></div></div></div><div className="absolute bottom-0 left-0 right-0 z-30 border-t border-ink/10 px-5 py-4 lg:px-10"><div className="mx-auto flex max-w-7xl items-center justify-between gap-4"><span className="font-mono text-[9px] uppercase tracking-[.18em] text-ink/35">01 / 05</span><div className="grid flex-1 grid-cols-5 gap-1 sm:max-w-2xl">{states.map((item, index) => <button key={item.key} type="button" onClick={() => jumpTo(index)} aria-label={`Show ${item.label} ecosystem state`} className={`ecosystem-step border-t pt-3 text-left font-mono text-[9px] uppercase tracking-[.12em] transition ${active === index ? "border-mint text-mint" : "border-ink/20 text-ink/40 hover:border-ink/50 hover:text-ink/70"}`}><span>{item.number}</span><span className="ml-1 hidden sm:inline">{item.label}</span></button>)}</div><span className="hidden items-center gap-2 font-mono text-[9px] uppercase tracking-[.18em] text-ink/35 sm:flex">Explore <ArrowRight size={12} /></span></div></div></div></section>;
+  return (
+    <section ref={root} id="solutions" className="ecosystem-root relative bg-[#f4f8fe] text-[#0d2240] py-16 md:py-20 border-b border-blue-100">
+      <div className="mx-auto max-w-7xl px-5 lg:px-8">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-6 border-b border-blue-200/60 mb-10">
+          <div>
+            <SectionLabel>CENEXA ECOSYSTEM</SectionLabel>
+            <h2 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-[#0d2240] mt-3">
+              From idea <span className="text-[#124BFF]">to impact.</span>
+            </h2>
+          </div>
+          <p className="max-w-xl text-base text-slate-600 leading-relaxed">
+            A website, internal system, customer conversation and campaign should make sense as parts of the same business.
+            We connect the pieces around the way your team actually works.
+          </p>
+        </div>
+
+        {/* Product Demonstration Label */}
+        <div className="mb-4 inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold">
+          <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+          <span>Product Demonstration · Illustrative Agency Workspace (Demonstration Data)</span>
+        </div>
+
+        {/* Dashboard Preview Frame */}
+        <div className="relative rounded-2xl border border-blue-200/80 bg-white p-4 md:p-6 shadow-sm overflow-hidden">
+          <div className="border-b border-slate-100 pb-3 mb-4 flex items-center justify-between text-xs text-slate-400">
+            <span className="font-mono">••• Cenexa / Workspace</span>
+            <span className="font-mono text-[11px] uppercase tracking-wider text-slate-500">Interactive Preview</span>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="lg:col-span-8">
+              {active === 0 && <WebsiteCanvas />}
+              {active === 1 && <AppCanvas />}
+              {active === 2 && <BusinessCanvas />}
+              {active === 3 && <BillingCanvas />}
+              {active === 4 && <AnalyticsCanvas />}
+            </div>
+
+            <div className="lg:col-span-4 flex flex-col gap-2">
+              <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-400 mb-1">
+                Ecosystem Surfaces
+              </span>
+              {states.map((item, index) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setActive(index)}
+                  className={`p-3 rounded-xl text-left border transition-all flex items-center justify-between ${
+                    active === index
+                      ? "bg-blue-50 border-[#124BFF] text-[#124BFF] font-bold shadow-xs"
+                      : "bg-slate-50/60 border-slate-200 text-slate-600 hover:bg-white"
+                  }`}
+                >
+                  <div>
+                    <span className="font-mono text-xs opacity-60 mr-2">{item.number}</span>
+                    <span className="text-sm">{item.label}</span>
+                  </div>
+                  <ArrowRight size={14} className={active === index ? "text-[#124BFF]" : "text-slate-300"} />
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
 }

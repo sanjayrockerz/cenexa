@@ -527,7 +527,8 @@
   .cx-project-card > .cx-preview { height: 88px; }
   .cx-process-steps { gap: 8px; }
   .cx-process-icon { width: 46px; height: 46px; }
-  .cx-process h3, .cx-process li p { font-size: 9px; line-height: 13px; }
+  .cx-process h3 { font-size: 15px; line-height: 20px; font-weight: 700; }
+  .cx-process li p { font-size: 13px; line-height: 18px; }
   .corporate-footer__main { grid-template-columns: 1.6fr repeat(3, .9fr) 1fr; }
   .corporate-footer__newsletter { grid-column: 1 / -1; }
 }
@@ -553,14 +554,14 @@
   .cx-project-card { min-height: 164px; }
   .cx-project-card > .cx-preview { height: 88px; }
   .cx-project-card__caption { min-height: 64px; }
-  .cx-project-card h3 { font-size: 10px; }
-  .cx-project-card p { font-size: 9px; }
+  .cx-project-card h3 { font-size: 13px; line-height: 18px; font-weight: 700; }
+  .cx-project-card p { font-size: 11px; line-height: 16px; }
   .cx-process-steps { grid-template-columns: 1fr; gap: 18px; }
   .cx-process-steps > li { display: grid; grid-template-columns: 58px 1fr; column-gap: 14px; }
   .cx-process-icon { grid-row: 1 / 3; width: 48px; height: 48px; margin: 0; }
   .cx-process-icon > .cx-process-arrow { top: calc(100% + 8px); left: 18px; transform: rotate(90deg); }
-  .cx-process h3 { align-self: end; font-size: 13px; line-height: 17px; }
-  .cx-process li p { font-size: 12px; line-height: 18px; }
+  .cx-process h3 { align-self: end; font-size: 15px; line-height: 20px; font-weight: 700; }
+  .cx-process li p { font-size: 13px; line-height: 18px; }
   .cx-testimonials { display: block; padding-bottom: var(--cx-section-space); }
   .cx-videos, .cx-consultation { margin-top: 24px; }
   .cx-review-card, .cx-video-card { min-height: 0; height: auto !important; }
@@ -972,24 +973,25 @@
 .cx-project-card h3 { font-size: 11px; line-height: 15px; }
 .cx-project-card p { font-size: 10px; line-height: 14px; }
 .cx-project-card__caption > span { right: 11px; bottom: 13px; }
-.cx-process h2 { margin-bottom: 14px; font-size: 16px; }
+/* Process, Consultation, and Footer font stabilization */
+.cx-process h2 { margin-bottom: 14px; font-size: clamp(28px, 3.5vw, 40px); font-weight: 800; color: #0d2240; }
 .cx-process-steps { gap: 14px; }
 .cx-process-icon { width: 54px; height: 54px; margin-bottom: 10px; }
 .cx-process-icon > .cx-process-arrow { left: calc(100% + 8px); }
-.cx-process h3 { font-size: 10px; line-height: 14px; white-space: normal; }
-.cx-process li p { font-size: 10px; line-height: 14px; }
-.cx-process-details { margin-top: 14px; font-size: 10px; }
+.cx-process h3 { font-size: 16px; font-weight: 800; line-height: 22px; color: #0d2240; }
+.cx-process li p { font-size: 13px; line-height: 19px; color: #526b88; }
+.cx-process-details { margin-top: 14px; font-size: 13px; }
 .cx-testimonials { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(280px, .85fr); gap: var(--cx-grid-gap); align-items: stretch; min-height: 0; padding-block: 0 var(--cx-section-space); }
 .cx-review-grid, .cx-video-grid { gap: 10px; }
 .cx-review-card, .cx-video-card { min-height: 0; height: auto !important; }
-.cx-consultation { min-height: 118px; height: 100%; border-radius: var(--cx-card-radius); padding: 20px; }
-.cx-consultation h2 { font-size: 20px; line-height: 24px; }
-.cx-consultation p { font-size: 11px; line-height: 16px; }
+.cx-consultation { min-height: 118px; height: 100%; border-radius: var(--cx-card-radius); padding: 24px; }
+.cx-consultation h2 { font-size: clamp(28px, 3.5vw, 42px); line-height: 1.15; font-weight: 800; }
+.cx-consultation p { font-size: 16px; line-height: 24px; }
 .cx-consultation > div { flex-wrap: wrap; }
-.corporate-page .corporate-footer { width: 100%; margin: 0; border-radius: 0; }
+.corporate-page .corporate-footer { width: 100%; margin: 0; border-radius: 0; background: #071529; }
 .corporate-footer__main { grid-template-columns: minmax(250px, 1.7fr) repeat(3, minmax(125px, .82fr)) minmax(150px, .9fr) minmax(220px, 1.3fr); gap: 28px; padding-block: 42px 34px; }
-.corporate-footer h2 { font-size: 12px; line-height: 16px; margin-bottom: 10px; }
-.corporate-footer p, .corporate-footer nav { font-size: 10px; line-height: 16px; }
+.corporate-footer h2 { font-size: 14px; line-height: 20px; margin-bottom: 12px; font-weight: 700; color: #fff; }
+.corporate-footer p, .corporate-footer nav { font-size: 13px; line-height: 20px; }
 .corporate-footer nav { gap: 4px; }
 .corporate-footer__socials > span { width: 30px; height: 30px; }
 .corporate-footer__bottom > div { min-height: 48px; font-size: 10px; }
@@ -1003,7 +1005,8 @@
   .cx-project-card > .cx-preview { height: 88px; }
   .cx-process-steps { gap: 8px; }
   .cx-process-icon { width: 46px; height: 46px; }
-  .cx-process h3, .cx-process li p { font-size: 9px; line-height: 13px; }
+  .cx-process h3 { font-size: 15px; line-height: 20px; font-weight: 700; }
+  .cx-process li p { font-size: 13px; line-height: 18px; }
   .corporate-footer__main { grid-template-columns: 1.6fr repeat(3, .9fr) 1fr; }
   .corporate-footer__newsletter { grid-column: 1 / -1; }
 }
@@ -1028,14 +1031,14 @@
   .cx-project-card { min-height: 164px; }
   .cx-project-card > .cx-preview { height: 88px; }
   .cx-project-card__caption { min-height: 64px; }
-  .cx-project-card h3 { font-size: 10px; }
-  .cx-project-card p { font-size: 9px; }
+  .cx-project-card h3 { font-size: 13px; line-height: 18px; font-weight: 700; }
+  .cx-project-card p { font-size: 11px; line-height: 16px; }
   .cx-process-steps { grid-template-columns: 1fr; gap: 18px; }
   .cx-process-steps > li { display: grid; grid-template-columns: 58px 1fr; column-gap: 14px; }
   .cx-process-icon { grid-row: 1 / 3; width: 48px; height: 48px; margin: 0; }
   .cx-process-icon > .cx-process-arrow { top: calc(100% + 8px); left: 18px; transform: rotate(90deg); }
-  .cx-process h3 { align-self: end; font-size: 13px; line-height: 17px; }
-  .cx-process li p { font-size: 12px; line-height: 18px; }
+  .cx-process h3 { align-self: end; font-size: 15px; line-height: 20px; font-weight: 700; }
+  .cx-process li p { font-size: 13px; line-height: 18px; }
   .cx-testimonials { display: block; padding-bottom: var(--cx-section-space); }
   .cx-videos, .cx-consultation { margin-top: 24px; }
   .cx-review-card, .cx-video-card { min-height: 0; height: auto !important; }

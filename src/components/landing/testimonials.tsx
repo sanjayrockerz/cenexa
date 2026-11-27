@@ -270,39 +270,36 @@ export function FinalConsultationBanner() {
     encodeURIComponent("Hello Cenexa Systems, I would like to schedule a free consultation.");
 
   return (
-    <section className="cx-cta-banner-section py-16 md:py-20 bg-white" aria-label="Final consultation call to action">
+    <section className="cx-cta-banner-section py-14 md:py-20 bg-white" aria-label="Final consultation call to action">
       <div className="cx-container">
-        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#1040db] via-[#144ceb] to-[#175cff] text-white p-8 md:p-12 lg:p-14 shadow-xl">
-          {/* Subtle background decoration */}
-          <div className="absolute right-0 top-0 -mt-12 -mr-12 w-96 h-96 rounded-full bg-white/5 blur-2xl pointer-events-none" />
-
+        <div className="relative overflow-hidden rounded-3xl bg-[#124BFF] text-white p-8 md:p-12 lg:p-14 shadow-xl">
           <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-8">
-            <div className="max-w-2xl">
-              <span className="inline-block px-3 py-1 rounded-full bg-white/15 text-white text-xs font-bold tracking-wider uppercase mb-3">
+            <div className="max-w-xl">
+              <span className="inline-block px-3 py-1 rounded-full bg-white/15 text-white text-[11px] font-bold tracking-wider uppercase mb-3">
                 LET US BUILD TOGETHER
               </span>
-              <h2 className="text-3xl md:text-4xl lg:text-5xl font-extrabold tracking-tight text-white leading-tight">
-                Ready to grow your business? Let us talk.
+              <h2 className="text-3xl sm:text-4xl lg:text-[42px] font-extrabold tracking-tight text-white leading-tight">
+                Ready to grow your business? <br />
+                Let us talk.
               </h2>
-              <p className="text-white/90 text-base md:text-lg mt-3 leading-relaxed max-w-xl">
-                Tell us what you are looking to build, automate or scale. We will help you identify the most practical, high-impact next step for your team.
+              <p className="text-white/90 text-sm md:text-base mt-3 leading-relaxed">
+                Tell us what you need. We will help you find the right next step.
               </p>
             </div>
 
-            <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-stretch sm:items-center gap-3.5 shrink-0">
+            <div className="flex flex-col gap-3 w-full sm:w-auto min-w-[220px] shrink-0">
               <Link
                 href="/contact"
-                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-white text-[#1040db] font-bold text-sm shadow-md hover:bg-slate-50 transition-all hover:-translate-y-0.5 text-center"
+                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-white text-[#124BFF] font-bold text-sm shadow-md hover:bg-slate-50 transition-all text-center"
               >
-                Get a Free Consultation <ArrowRight size={16} />
+                Get a Free Consultation <ArrowRight size={15} />
               </Link>
               <a
                 href={whatsappUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-[#25d366]/20 border border-white/30 text-white font-bold text-sm hover:bg-[#25d366]/30 transition-all text-center"
+                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl border border-white/40 text-white font-bold text-sm hover:bg-white/10 transition-all text-center"
               >
-                <WhatsAppIcon className="w-4 h-4 text-white" />
                 Chat on WhatsApp
               </a>
             </div>
