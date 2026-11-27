@@ -4,4 +4,5 @@ node_modules
 .gemini
 tests
 screenshots
+data
 *.log
