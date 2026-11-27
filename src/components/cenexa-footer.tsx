@@ -34,14 +34,14 @@ export function CenexaFooter() {
 
   return (
     <footer className="corporate-footer bg-[#071529] text-slate-300 border-t border-slate-800/80" data-reference-section="09">
-      <div className="cx-container py-14 lg:py-16">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10 lg:gap-8">
+      <div className="cx-container py-12 lg:py-16">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
           {/* Col 1: Brand & WhatsApp */}
           <div className="space-y-4">
             <Link className="inline-block" href="/" aria-label="Cenexa Systems home">
               <Logo invert />
             </Link>
-            <p className="text-sm text-slate-400 leading-relaxed max-w-xs">
+            <p className="text-sm text-slate-300 leading-relaxed max-w-xs">
               Websites, software, AI and digital marketing for growing businesses worldwide.
             </p>
             <div className="pt-2">
@@ -49,7 +49,7 @@ export function CenexaFooter() {
                 href={whatsappUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-sm font-medium text-slate-300 hover:text-white transition-colors"
+                className="text-sm font-medium text-slate-200 hover:text-white transition-colors"
               >
                 WhatsApp: +91 99949 81576
               </a>
@@ -58,42 +58,42 @@ export function CenexaFooter() {
 
           {/* Col 2: Services */}
           <div>
-            <h3 className="text-sm font-bold text-white mb-4">Services</h3>
-            <nav className="flex flex-col space-y-2.5" aria-label="Footer services">
+            <h3 className="text-[15px] font-semibold text-white mb-4">Services</h3>
+            <div className="flex flex-col space-y-3.5" aria-label="Footer services">
               {footerServices.map((service) => (
                 <Link
                   key={service.href}
                   href={service.href}
-                  className="text-sm text-slate-400 hover:text-white transition-colors"
+                  className="text-sm text-slate-300 hover:text-white transition-colors"
                 >
                   {service.label}
                 </Link>
               ))}
-            </nav>
+            </div>
           </div>
 
           {/* Col 3: Company */}
           <div>
-            <h3 className="text-sm font-bold text-white mb-4">Company</h3>
-            <nav className="flex flex-col space-y-2.5" aria-label="Footer company">
+            <h3 className="text-[15px] font-semibold text-white mb-4">Company</h3>
+            <div className="flex flex-col space-y-3.5" aria-label="Footer company">
               {footerCompany.map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}
-                  className="text-sm text-slate-400 hover:text-white transition-colors"
+                  className="text-sm text-slate-300 hover:text-white transition-colors"
                 >
                   {item.label}
                 </Link>
               ))}
-            </nav>
+            </div>
           </div>
 
           {/* Col 4: Global Presence */}
           <div>
-            <h3 className="text-sm font-bold text-white mb-4">Global Presence</h3>
-            <div className="space-y-2.5" aria-label="Markets served">
+            <h3 className="text-[15px] font-semibold text-white mb-4">Global Presence</h3>
+            <div className="space-y-3" aria-label="Markets served">
               {globalPresenceGroups.map((group) => (
-                <p key={group} className="text-sm text-slate-400">
+                <p key={group} className="text-sm text-slate-300">
                   {group}
                 </p>
               ))}
@@ -101,22 +101,16 @@ export function CenexaFooter() {
           </div>
         </div>
 
-        {/* Divider and Bottom Legal & Copyright Bar */}
-        <div className="mt-12 pt-8 border-t border-slate-800/80 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-slate-500">
-          <span>© 2026 Cenexa Systems. All rights reserved.</span>
-          <nav className="flex items-center gap-4 sm:gap-6" aria-label="Legal">
-            <Link href="/privacy" className="hover:text-slate-300 transition-colors">
-              Privacy Policy
-            </Link>
-            <span className="text-slate-700">·</span>
-            <Link href="/terms" className="hover:text-slate-300 transition-colors">
-              Terms of Use
-            </Link>
-            <span className="text-slate-700">·</span>
-            <Link href="/cookies" className="hover:text-slate-300 transition-colors">
-              Cookies
-            </Link>
-          </nav>
+        {/* Mandatory legal bar: Copyright on left, all 3 legal links on a single horizontal row on desktop */}
+        <div className="footer-legal mt-12">
+          <span className="footer-copyright">© 2026 Cenexa Systems. All rights reserved.</span>
+          <div className="footer-legal-links" role="navigation" aria-label="Legal">
+            <Link href="/privacy">Privacy Policy</Link>
+            <span className="footer-dot" aria-hidden="true">·</span>
+            <Link href="/terms">Terms of Use</Link>
+            <span className="footer-dot" aria-hidden="true">·</span>
+            <Link href="/cookies">Cookies</Link>
+          </div>
         </div>
       </div>
     </footer>

@@ -84,26 +84,21 @@ export function SelectedWorkSection() {
   return (
     <section id="work" className="cx-work-section py-16 md:py-20 bg-white" aria-labelledby="work-heading">
       <div className="cx-container">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10 pb-6 border-b border-slate-200">
-          <div>
-            <span className="cx-section-pill">SELECTED WORK</span>
-            <h2 id="work-heading" className="text-3xl md:text-4xl font-extrabold text-[#0d2240] tracking-tight mt-3">
-              Proven results across industries.
-            </h2>
-            <p className="text-slate-600 text-base max-w-2xl mt-2 leading-relaxed">
-              A selection of digital products, custom platforms, and growth systems engineered for ambitious businesses.
-            </p>
-          </div>
-          <Link
-            href="/portfolio"
-            className="inline-flex items-center gap-2 text-sm font-bold text-[#175cff] hover:underline shrink-0"
-          >
-            View Full Portfolio <ArrowRight size={16} />
-          </Link>
+        {/* Header with strict vertical hierarchy & spacing */}
+        <div className="max-w-2xl">
+          <span className="cx-section-pill cx-work-eyebrow">SELECTED WORK</span>
+          {/* Eyebrow to heading: 12px */}
+          <h2 id="work-heading" className="cx-work-heading text-3xl sm:text-4xl lg:text-[40px] font-extrabold text-[#0d2240] tracking-tight mt-3">
+            Proven results across industries.
+          </h2>
+          {/* Heading to description: 14px */}
+          <p className="cx-work-description text-slate-600 text-base md:text-lg mt-3.5 leading-relaxed">
+            A selection of digital products, custom platforms, and growth systems engineered for ambitious businesses.
+          </p>
         </div>
 
-        {/* 3 columns on desktop, 2 on tablet, 1 on mobile */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {/* Description to project grid: 36px (32-40px range) */}
+        <div className="cx-work-grid mt-9 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {projects.map((p) => (
             <article
               key={p.title}
@@ -143,6 +138,17 @@ export function SelectedWorkSection() {
             </article>
           ))}
         </div>
+
+        {/* Project grid to View Portfolio action: 28px (24-32px range) */}
+        <div className="cx-work-action-wrap mt-8 flex justify-center md:justify-end">
+          <Link
+            id="work-view-all"
+            href="/portfolio"
+            className="inline-flex items-center gap-2 text-sm font-bold text-[#175cff] hover:underline"
+          >
+            View Full Portfolio <ArrowRight size={16} />
+          </Link>
+        </div>
       </div>
     </section>
   );
@@ -181,9 +187,9 @@ export function ProcessSection() {
     <section id="process" className="cx-process-section py-16 md:py-24 bg-[#f8fbff] border-y border-blue-100" aria-labelledby="process-heading">
       <div className="cx-container">
         {/* Centered Heading */}
-        <div className="text-center max-w-2xl mx-auto mb-16">
+        <div className="text-center max-w-2xl mx-auto mb-10">
           <span className="cx-section-pill">HOW WE WORK</span>
-          <h2 id="process-heading" className="text-3xl sm:text-4xl lg:text-[42px] font-extrabold text-[#0d2240] tracking-tight mt-3">
+          <h2 id="process-heading" className="text-3xl sm:text-4xl lg:text-[40px] font-extrabold text-[#0d2240] tracking-tight mt-3">
             A simple 5-step way of working
           </h2>
           <p className="text-slate-500 text-base md:text-lg mt-2 leading-relaxed">
@@ -202,13 +208,13 @@ export function ProcessSection() {
           <div className="grid grid-cols-1 md:grid-cols-5 gap-8 md:gap-4 relative z-10">
             {clientSteps.map((step) => (
               <div key={step.number} className="flex flex-col items-center text-center">
-                {/* Step Circle */}
-                <div className="w-16 h-16 rounded-full bg-blue-100/80 text-[#124BFF] font-extrabold text-xl flex items-center justify-center shadow-xs border-4 border-[#f8fbff] mb-4">
+                {/* Step Circle with strictly identical dimensions */}
+                <div className="w-16 h-16 rounded-full bg-blue-100/80 text-[#124BFF] font-extrabold text-xl flex items-center justify-center shadow-xs border-4 border-[#f8fbff] mb-4 shrink-0">
                   {step.number}
                 </div>
 
-                {/* Step Title */}
-                <h3 className="text-lg md:text-xl font-extrabold text-[#0d2240] mb-1.5">
+                {/* Step Title starting at consistent horizontal baseline */}
+                <h3 className="text-lg md:text-xl font-extrabold text-[#0d2240] mb-1.5 min-h-[28px] flex items-center justify-center">
                   {step.title}
                 </h3>
 
@@ -221,8 +227,8 @@ export function ProcessSection() {
           </div>
         </div>
 
-        {/* Action link */}
-        <div className="flex justify-center mt-12">
+        {/* Action link with 40px spacing */}
+        <div className="flex justify-center mt-10">
           <Link
             href="/process"
             className="inline-flex items-center gap-1.5 text-sm font-bold text-[#124BFF] hover:underline"
