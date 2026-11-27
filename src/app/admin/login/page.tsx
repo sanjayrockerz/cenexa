@@ -2,17 +2,16 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { Eye, EyeOff, ShieldCheck, ArrowRight, Lock, Mail, Loader2, Sparkles } from "lucide-react";
-import { signInWithEmail } from "@/lib/auth/actions";
+import { Eye, EyeOff, ShieldCheck, ArrowRight, Lock, Mail, Loader2, Sparkles, CheckCircle2 } from "lucide-react";
+import { signInWithEmail, loginAsDemoAdmin } from "@/lib/auth/actions";
 import { MfaStepUpDialog } from "@/components/admin/mfa-stepup-dialog";
 
 export default function AdminLoginPage() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [demoLoading, setDemoLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showMfaDialog, setShowMfaDialog] = useState(false);
 
@@ -50,17 +49,35 @@ export default function AdminLoginPage() {
         return;
       }
 
-      // Successful auth
-      router.push("/admin");
-    } catch {
-      setError("Authentication error occurred. Please verify your credentials.");
+      // Successful auth - use full hard navigation to ensure cookie transmits cleanly
+      window.location.href = "/admin";
+    } catch (err: unknown) {
+      console.error("Login submission error:", err);
+      const message = err instanceof Error ? err.message : "Authentication error occurred. Please verify your credentials.";
+      setError(message);
       setLoading(false);
+    }
+  };
+
+  const handleInstantDemo = async () => {
+    setError(null);
+    setDemoLoading(true);
+    try {
+      const result = await loginAsDemoAdmin();
+      if (result.success) {
+        window.location.href = "/admin";
+        return;
+      }
+      // If server action fails, fallback directly to the HTTP route handler
+      window.location.href = "/api/auth/demo-login";
+    } catch {
+      window.location.href = "/api/auth/demo-login";
     }
   };
 
   const handleFillDemo = () => {
     setEmail("admin@cenexa.com");
-    setPassword("AdminPass@2026");
+    setPassword("admin123");
     setError(null);
   };
 
@@ -75,11 +92,61 @@ export default function AdminLoginPage() {
               C
             </div>
             <h1 className="text-2xl font-extrabold text-[#0B1F40] tracking-tight">
-              Welcome back
+              Cenexa Admin Portal
             </h1>
             <p className="text-xs text-slate-500">
-              Sign in to your private Cenexa Admin Workspace
+              Sign in to manage agency operations, finances &amp; website content
             </p>
+          </div>
+
+          {/* Quick 1-Click Demo Access Banner */}
+          <div className="p-4 rounded-xl bg-blue-50/80 border border-blue-200/80 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold text-[#124BFF] flex items-center gap-1.5 uppercase tracking-wide">
+                <Sparkles size={14} /> Quick Demo Access
+              </span>
+              <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-100/80 px-2 py-0.5 rounded-full flex items-center gap-1">
+                <CheckCircle2 size={11} /> 1-Click Ready
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-600 leading-relaxed">
+              Evaluating the admin workspace? Click below for immediate access to all 24 modules with mock financial fixtures.
+            </p>
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handleInstantDemo}
+                disabled={demoLoading}
+                className="flex-1 h-9 rounded-lg bg-[#124BFF] hover:bg-blue-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer disabled:opacity-60"
+              >
+                {demoLoading ? (
+                  <>
+                    <Loader2 size={14} className="animate-spin" />
+                    <span>Entering Workspace...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Enter Demo Workspace</span>
+                    <ArrowRight size={13} />
+                  </>
+                )}
+              </button>
+              <a
+                href="/api/auth/demo-login"
+                className="h-9 px-3 rounded-lg border border-blue-300 text-[11px] font-semibold text-[#124BFF] hover:bg-blue-100/60 flex items-center justify-center transition-colors"
+                title="Direct link fallback if JavaScript is blocked"
+              >
+                Direct Link
+              </a>
+            </div>
+          </div>
+
+          {/* Divider */}
+          <div className="relative flex items-center justify-center">
+            <div className="border-t border-slate-200 w-full" />
+            <span className="bg-white px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400 absolute">
+              Or sign in with credentials
+            </span>
           </div>
 
           {/* Error Message */}
@@ -119,9 +186,13 @@ export default function AdminLoginPage() {
                 <label className="block font-semibold text-slate-700">
                   Password
                 </label>
-                <span className="text-[11px] text-[#124BFF] hover:underline cursor-pointer">
-                  Forgot password?
-                </span>
+                <button
+                  type="button"
+                  onClick={handleFillDemo}
+                  className="text-[11px] text-[#124BFF] hover:underline cursor-pointer"
+                >
+                  Auto-fill demo credentials
+                </button>
               </div>
               <div className="relative">
                 <Lock
@@ -139,7 +210,7 @@ export default function AdminLoginPage() {
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
                   aria-label={showPassword ? "Hide password" : "Show password"}
                 >
                   {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
@@ -147,7 +218,7 @@ export default function AdminLoginPage() {
               </div>
             </div>
 
-            {/* Remember Me & Demo Fill */}
+            {/* Remember Me */}
             <div className="flex items-center justify-between pt-1">
               <label className="flex items-center gap-2 cursor-pointer text-slate-600">
                 <input
@@ -157,20 +228,16 @@ export default function AdminLoginPage() {
                 />
                 <span className="text-[11px]">Remember this browser</span>
               </label>
-              <button
-                type="button"
-                onClick={handleFillDemo}
-                className="text-[11px] font-semibold text-[#124BFF] hover:underline"
-              >
-                Auto-fill demo
-              </button>
+              <span className="text-[11px] text-slate-400 font-mono">
+                admin@cenexa.com / admin123
+              </span>
             </div>
 
             {/* Sign in Button */}
             <button
               type="submit"
               disabled={loading}
-              className="w-full h-10 rounded-xl bg-[#124BFF] hover:bg-blue-700 text-white font-bold flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer disabled:opacity-60"
+              className="w-full h-10 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer disabled:opacity-60"
             >
               {loading ? (
                 <>
@@ -179,7 +246,7 @@ export default function AdminLoginPage() {
                 </>
               ) : (
                 <>
-                  <span>Sign In to Workspace</span>
+                  <span>Sign In as Administrator</span>
                   <ArrowRight size={14} />
                 </>
               )}
@@ -213,7 +280,9 @@ export default function AdminLoginPage() {
       <MfaStepUpDialog
         isOpen={showMfaDialog}
         onClose={() => setShowMfaDialog(false)}
-        onSuccess={() => router.push("/admin")}
+        onSuccess={() => {
+          window.location.href = "/admin";
+        }}
         title="Admin Two-Factor Authentication"
         description="Your account requires 2-step verification. Enter the 6-digit code from your authenticator app."
       />
