@@ -31,6 +31,16 @@ const heroMarkets = [
   { name: "Australia", slot: "australia" },
 ] as const;
 
+// Orbital emergence offsets (from central globe toward final position)
+const CARD_MAP: Record<string, { startX: number; startY: number; rotate: number }> = {
+  website:    { startX: 110,  startY: 95,   rotate: -3 },
+  software:   { startX: 0,    startY: 130,  rotate: 2 },
+  billing:    { startX: -110, startY: 95,   rotate: 3 },
+  automation: { startX: 100,  startY: -20,  rotate: -2 },
+  whatsapp:   { startX: -100, startY: -15,  rotate: 2 },
+  marketing:  { startX: -80,  startY: -75,  rotate: -3 },
+};
+
 export function HeroCharacterScene() {
   const root = useRef<HTMLDivElement>(null);
 
@@ -38,145 +48,218 @@ export function HeroCharacterScene() {
     const scene = root.current;
     if (!scene) return;
 
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
     gsap.registerPlugin(ScrollTrigger);
 
     const context = gsap.context(() => {
-      const cards   = gsap.utils.toArray<HTMLElement>("[data-scene-card]", scene);
+      const cards = gsap.utils.toArray<HTMLElement>("[data-scene-card]", scene);
+      const connections = gsap.utils.toArray<SVGPathElement>("[data-scene-connection]", scene);
       const character = scene.querySelector<HTMLElement>("[data-scene-character]");
-      const globe   = scene.querySelector<HTMLElement>("[data-scene-globe]");
-      const orbit   = scene.querySelector<HTMLElement>(".cx-scene-orbit");
+      const globe = scene.querySelector<HTMLElement>("[data-scene-globe]");
+      const orbit = scene.querySelector<HTMLElement>(".cx-scene-orbit");
       const markets = gsap.utils.toArray<HTMLElement>("[data-scene-network]", scene);
-      const wash    = scene.querySelector<HTMLElement>(".cx-scene-wash");
+      const wash = scene.querySelector<HTMLElement>(".cx-scene-wash");
       const particles = gsap.utils.toArray<HTMLElement>(".cx-particle", scene);
 
-      /* ─── 1. Entry animations (play once on mount, then clear) ─── */
-      if (!reduced) {
-        gsap.from([globe, orbit, wash], {
-          opacity: 0,
-          scale: 0.94,
-          duration: 0.75,
-          stagger: 0.06,
-          ease: "power2.out",
-          clearProps: "transform,opacity",
-        });
+      const card = (key: string) => scene.querySelector<HTMLElement>(`[data-scene-key="${key}"]`);
 
-        gsap.from(character, {
-          opacity: 0,
-          y: 18,
+      const finalState = () => {
+        gsap.set([character, globe, orbit, wash], { clearProps: "all", opacity: 1 });
+        gsap.set(cards, { clearProps: "all", autoAlpha: 1, x: 0, y: 0, scale: 1, rotate: 0, filter: "none" });
+        gsap.set(connections, { clearProps: "all", opacity: 0.85, strokeDashoffset: 0 });
+        gsap.set(markets, { clearProps: "all", autoAlpha: 1, scale: 1, y: 0 });
+        gsap.set(particles, { clearProps: "all", opacity: 0.8 });
+      };
+
+      const mm = gsap.matchMedia();
+
+      // ── 1. Reduced Motion Mode ──
+      mm.add("(prefers-reduced-motion: reduce)", finalState);
+
+      // ── 2. Mobile & Tablet (< 1024px) ──
+      // Smooth viewport stagger entrance without pinning so touch scrolling remains 100% natural
+      mm.add("(max-width: 1023px) and (prefers-reduced-motion: no-preference)", () => {
+        finalState();
+        const mobileTl = gsap.from(cards, {
+          autoAlpha: 0,
+          y: 24,
+          scale: 0.95,
+          stagger: 0.08,
           duration: 0.65,
-          delay: 0.08,
-          ease: "power3.out",
-          clearProps: "transform,opacity",
-        });
-
-        gsap.from(cards, {
-          opacity: 0,
-          y: 14,
-          scale: 0.96,
-          duration: 0.55,
-          stagger: 0.055,
-          delay: 0.18,
           ease: "power2.out",
-          clearProps: "transform,opacity,scale",
+          scrollTrigger: {
+            trigger: scene,
+            start: "top 82%",
+            once: true,
+          },
         });
+        return () => mobileTl.kill();
+      });
 
-        gsap.from(markets, {
-          opacity: 0,
-          scale: 0.88,
-          duration: 0.4,
-          stagger: 0.03,
-          delay: 0.32,
-          ease: "back.out(1.6)",
-          clearProps: "transform,opacity",
-        });
+      // ── 3. Desktop (>= 1024px) ──
+      // Signature GSAP scroll-driven emergence from globe with controlled pinning
+      mm.add("(min-width: 1024px) and (prefers-reduced-motion: no-preference)", () => {
+        const hero = scene.closest<HTMLElement>(".cx-hero") || scene;
 
-        gsap.from(particles, {
-          opacity: 0,
-          scale: 0.5,
-          duration: 0.6,
-          stagger: 0.07,
-          delay: 0.5,
-          ease: "power2.out",
-          clearProps: "transform,opacity",
-        });
-      }
+        // Initial State (Matches Image 1: central 3D boy and globe composition only)
+        gsap.set(character, { opacity: 1, scale: 0.98, y: 6, transformOrigin: "50% 75%" });
+        gsap.set(globe, { opacity: 0.92, scale: 0.96, transformOrigin: "50% 50%" });
+        gsap.set(orbit, { opacity: 0.75, rotate: -6, transformOrigin: "50% 50%" });
+        gsap.set(connections, { opacity: 0, strokeDashoffset: 40 });
+        gsap.set(markets, { autoAlpha: 0.2, scale: 0.88, transformOrigin: "50% 50%" });
 
-      /* ─── 2. Idle floating micro-animations (always running, reversed by reduced) ─── */
-      if (!reduced) {
-        // Globe: gentle slow bob
-        gsap.to(globe, {
-          y: -10,
-          duration: 4.2,
-          ease: "sine.inOut",
-          yoyo: true,
-          repeat: -1,
-        });
-
-        // Orbit ring: very slow rotation
-        gsap.to(orbit, {
-          rotation: 360,
-          duration: 28,
-          ease: "none",
-          repeat: -1,
-          transformOrigin: "50% 50%",
-        });
-
-        // Character: gentle up-down float + tiny tilt
-        gsap.to(character, {
-          y: -8,
-          rotation: 0.6,
-          duration: 3.6,
-          ease: "sine.inOut",
-          yoyo: true,
-          repeat: -1,
-        });
-
-        // Cards: staggered independent float at different rhythms
-        cards.forEach((card, i) => {
-          const dir = i % 2 === 0 ? -1 : 1;
-          const dur = 3.2 + i * 0.35;
-          gsap.to(card, {
-            y: dir * 7,
-            rotation: dir * 0.4,
-            duration: dur,
-            ease: "sine.inOut",
-            yoyo: true,
-            repeat: -1,
-            delay: i * 0.22,
+        // Tucked starting position near center of globe for each card
+        cards.forEach((el) => {
+          const key = el.getAttribute("data-scene-key") || "";
+          const start = CARD_MAP[key] || { startX: 0, startY: 0, rotate: 0 };
+          gsap.set(el, {
+            autoAlpha: 0,
+            scale: 0.48,
+            x: start.startX,
+            y: start.startY,
+            rotate: start.rotate,
+            filter: "blur(3.5px)",
+            transformOrigin: "50% 50%",
           });
         });
 
-        // Market labels: gentle horizontal drift
-        markets.forEach((m, i) => {
-          gsap.to(m, {
-            x: (i % 2 === 0 ? 1 : -1) * 4,
-            duration: 2.8 + i * 0.2,
-            ease: "sine.inOut",
-            yoyo: true,
-            repeat: -1,
-            delay: i * 0.15,
-          });
+        // Coordinated GSAP ScrollTrigger timeline with scrub
+        const tl = gsap.timeline({
+          scrollTrigger: {
+            id: "cenexa-hero-ecosystem",
+            trigger: hero,
+            pin: true,
+            start: "top top",
+            end: "+=650",
+            scrub: 1.2,
+            anticipatePin: 1,
+            invalidateOnRefresh: true,
+            pinSpacing: true,
+          },
         });
 
-        // Particles: each with a unique floating path
-        particles.forEach((p, i) => {
-          gsap.to(p, {
-            y: (i % 2 === 0 ? -16 : -20),
-            x: (i % 3 === 0 ? 8 : -6),
-            rotation: i % 2 === 0 ? 15 : -12,
-            duration: 3.5 + i * 0.4,
-            ease: "sine.inOut",
-            yoyo: true,
-            repeat: -1,
-            delay: i * 0.3,
-          });
-        });
-      }
+        // Phase 1 (0 -> 0.35): Central globe & character breathe, upper cards emerge
+        tl.addLabel("start", 0)
+          .to(globe, { scale: 1.02, opacity: 1, ease: "power1.out", duration: 1.2 }, "start")
+          .to(character, { scale: 1, y: 0, ease: "power1.out", duration: 1.2 }, "start")
+          .to(orbit, { rotate: 12, opacity: 1, ease: "none", duration: 2.5 }, "start")
+          .to(
+            card("website"),
+            {
+              autoAlpha: 1,
+              x: 0,
+              y: 0,
+              scale: 1,
+              rotate: 0,
+              filter: "blur(0px)",
+              duration: 1.0,
+              ease: "power2.out",
+            },
+            "start+=0.1"
+          )
+          .to(
+            card("software"),
+            {
+              autoAlpha: 1,
+              x: 0,
+              y: 0,
+              scale: 1,
+              rotate: 0,
+              filter: "blur(0px)",
+              duration: 1.0,
+              ease: "power2.out",
+            },
+            "start+=0.2"
+          )
+          // Phase 2 (0.35 -> 0.75): Right-side and lower cards rise into orbital positions
+          .addLabel("mid", 0.7)
+          .to(
+            card("billing"),
+            {
+              autoAlpha: 1,
+              x: 0,
+              y: 0,
+              scale: 1,
+              rotate: 0,
+              filter: "blur(0px)",
+              duration: 1.0,
+              ease: "power2.out",
+            },
+            "mid"
+          )
+          .to(
+            card("automation"),
+            {
+              autoAlpha: 1,
+              x: 0,
+              y: 0,
+              scale: 1,
+              rotate: 0,
+              filter: "blur(0px)",
+              duration: 1.0,
+              ease: "power2.out",
+            },
+            "mid+=0.15"
+          )
+          .to(
+            card("whatsapp"),
+            {
+              autoAlpha: 1,
+              x: 0,
+              y: 0,
+              scale: 1,
+              rotate: 0,
+              filter: "blur(0px)",
+              duration: 1.0,
+              ease: "power2.out",
+            },
+            "mid+=0.25"
+          )
+          .to(
+            card("marketing"),
+            {
+              autoAlpha: 1,
+              x: 0,
+              y: 0,
+              scale: 1,
+              rotate: 0,
+              filter: "blur(0px)",
+              duration: 1.0,
+              ease: "power2.out",
+            },
+            "mid+=0.35"
+          )
+          // Phase 3 (0.75 -> 1.0): Network activation & crisp orbital settling (Matches Image 2)
+          .addLabel("complete", 1.4)
+          .to(
+            connections,
+            {
+              opacity: 0.85,
+              strokeDashoffset: 0,
+              duration: 0.8,
+              stagger: 0.08,
+              ease: "power1.out",
+            },
+            "complete"
+          )
+          .to(
+            markets,
+            {
+              autoAlpha: 1,
+              scale: 1,
+              duration: 0.6,
+              stagger: 0.04,
+              ease: "back.out(1.4)",
+            },
+            "complete+=0.1"
+          )
+          .to(character, { y: -2, duration: 0.4, ease: "power1.inOut" }, "complete+=0.2");
 
-      /* ─── 3. Subtle, lightweight scroll response (natural scrolling, no heavy scrub) ─── */
-      // Retain 3D character and floating cards with natural scrolling and no reading delay.
+        return () => {
+          tl.kill();
+        };
+      });
+
+      return () => mm.revert();
     }, root);
 
     return () => context.revert();
@@ -184,7 +267,7 @@ export function HeroCharacterScene() {
 
   return (
     <div className="cx-hero-scene" ref={root} aria-label="Connected technology and marketing services">
-      {/* Decorative 3-D particles — purely presentational */}
+      {/* Decorative 3-D particles */}
       <DecorativeParticles />
 
       <div className="cx-scene-stage">
@@ -194,12 +277,12 @@ export function HeroCharacterScene() {
         </div>
         <div className="cx-scene-orbit" aria-hidden="true" />
         <svg className="cx-scene-connections" viewBox="0 0 680 560" aria-hidden="true">
-          <path d="M180 140 C240 160, 275 185, 315 215" />
-          <path d="M340 135 L340 180" />
-          <path d="M510 155 C455 170, 420 190, 385 215" />
-          <path d="M175 340 C235 330, 275 315, 310 295" />
-          <path d="M515 330 C455 320, 415 305, 385 290" />
-          <path d="M495 450 C445 415, 410 385, 375 345" />
+          <path data-scene-connection d="M180 140 C240 160, 275 185, 315 215" />
+          <path data-scene-connection d="M340 135 L340 180" />
+          <path data-scene-connection d="M510 155 C455 170, 420 190, 385 215" />
+          <path data-scene-connection d="M175 340 C235 330, 275 315, 310 295" />
+          <path data-scene-connection d="M515 330 C455 320, 415 305, 385 290" />
+          <path data-scene-connection d="M495 450 C445 415, 410 385, 375 345" />
         </svg>
 
         <div className="cx-scene-character-wrap" data-scene-character>
