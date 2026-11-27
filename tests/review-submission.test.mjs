@@ -1,13 +1,14 @@
 import { chromium } from "playwright";
 
 async function testReviewSubmission() {
-  console.log("🧪 Testing Google Review submission and database persistence...");
+  const targetUrl = process.env.TEST_URL || "http://localhost:3000";
+  console.log(`🧪 Testing Google Review submission and database persistence on ${targetUrl}...`);
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
 
   try {
     // 1. Visit homepage
-    await page.goto("http://localhost:3000", { waitUntil: "networkidle" });
+    await page.goto(targetUrl, { waitUntil: "networkidle" });
 
     // 2. Locate Google Reviews section
     const reviewsSection = page.locator("#reviews");
@@ -65,7 +66,7 @@ async function testReviewSubmission() {
     console.log("✅ New review is prominently displayed in the Google Reviews grid!");
 
     // 9. Verify /api/reviews returns it
-    const apiRes = await page.request.get("http://localhost:3000/api/reviews");
+    const apiRes = await page.request.get(`${targetUrl}/api/reviews`);
     const apiJson = await apiRes.json();
     const foundInApi = apiJson.reviews?.some(
       (r) => r.customerName === "Vikramaditya Singhania"

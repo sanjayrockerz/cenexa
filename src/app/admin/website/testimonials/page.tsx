@@ -21,6 +21,11 @@ import {
   Eye,
   EyeOff,
   Clock,
+  Database,
+  Upload,
+  Copy,
+  FileVideo,
+  Loader2,
 } from "lucide-react";
 
 export default function WebsiteTestimonialsPage() {
@@ -31,6 +36,14 @@ export default function WebsiteTestimonialsPage() {
 
   // Video Player Preview Modal
   const [previewVideo, setPreviewVideo] = useState<VideoTestimonialEntity | null>(null);
+
+  // SQL Schema & Query Modal State
+  const [isSqlModalOpen, setIsSqlModalOpen] = useState(false);
+  const [sqlCopied, setSqlCopied] = useState(false);
+
+  // File Upload State
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   // Create / Edit Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -46,6 +59,38 @@ export default function WebsiteTestimonialsPage() {
     displayOrder: 1,
     status: "PUBLISHED" as WebsiteContentStatus,
   });
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setIsUploading(true);
+    setUploadError(null);
+
+    const body = new FormData();
+    body.append("file", file);
+
+    try {
+      const res = await fetch("/api/admin/upload-video", {
+        method: "POST",
+        body,
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to upload video");
+      }
+      setFormData((prev) => ({
+        ...prev,
+        videoUrl: data.videoUrl,
+      }));
+      setNotice(`Video "${file.name}" uploaded successfully!`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Error uploading video";
+      setUploadError(msg);
+    } finally {
+      setIsUploading(false);
+    }
+  };
 
   const loadData = async () => {
     const list = await getVideoTestimonials({
@@ -218,13 +263,22 @@ export default function WebsiteTestimonialsPage() {
               ))}
             </div>
           </div>
-          <button
-            onClick={handleOpenAdd}
-            className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-sm transition-colors"
-          >
-            <Plus size={15} />
-            <span>Add Video Testimonial</span>
-          </button>
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <button
+              onClick={() => setIsSqlModalOpen(true)}
+              className="flex items-center justify-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-xs font-semibold shadow-xs transition-colors"
+            >
+              <Database size={14} className="text-blue-600" />
+              <span>SQL Queries &amp; Schema</span>
+            </button>
+            <button
+              onClick={handleOpenAdd}
+              className="flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-sm transition-colors"
+            >
+              <Plus size={15} />
+              <span>Add Video Testimonial</span>
+            </button>
+          </div>
         </div>
 
         {/* Video Cards Grid */}
@@ -430,6 +484,38 @@ export default function WebsiteTestimonialsPage() {
                   />
                 </div>
 
+                {/* Video File Uploader */}
+                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                  <label className="block font-semibold text-slate-800">
+                    Upload Video File (MP4, WebM, MOV)
+                  </label>
+                  <p className="text-[11px] text-slate-500">
+                    Upload from your device. Supported up to 100MB. Automatically populates video link below.
+                  </p>
+                  <label className="flex flex-col items-center justify-center border-2 border-dashed border-blue-200 hover:border-blue-400 bg-white rounded-lg p-3.5 cursor-pointer transition-colors">
+                    <Upload size={18} className="text-blue-500 mb-1" />
+                    <span className="text-[11px] font-semibold text-blue-600">
+                      {isUploading ? "Uploading video to storage..." : "Click to select or drag video file here"}
+                    </span>
+                    <input
+                      type="file"
+                      accept="video/mp4,video/webm,video/quicktime"
+                      onChange={handleFileUpload}
+                      disabled={isUploading}
+                      className="hidden"
+                    />
+                  </label>
+                  {isUploading && (
+                    <div className="flex items-center gap-2 text-xs text-blue-600 font-medium">
+                      <Loader2 size={13} className="animate-spin" />
+                      <span>Processing and uploading video to storage bucket...</span>
+                    </div>
+                  )}
+                  {uploadError && (
+                    <div className="text-[11px] text-red-600 font-semibold">{uploadError}</div>
+                  )}
+                </div>
+
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Video Embed or Stream URL *</label>
                   <input
@@ -438,7 +524,7 @@ export default function WebsiteTestimonialsPage() {
                     value={formData.videoUrl}
                     onChange={(e) => setFormData({ ...formData, videoUrl: e.target.value })}
                     className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    placeholder="https://www.youtube.com/embed/... or CDN link"
+                    placeholder="https://... or uploaded storage CDN link"
                   />
                 </div>
 
@@ -511,6 +597,112 @@ export default function WebsiteTestimonialsPage() {
                   </button>
                 </div>
               </form>
+            </div>
+          </div>
+        )}
+        {/* SQL Queries & Migration Modal */}
+        {isSqlModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 animate-fadeIn">
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl p-6 max-h-[90vh] flex flex-col">
+              <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+                <div className="flex items-center gap-2">
+                  <Database size={18} className="text-blue-600" />
+                  <h3 className="font-extrabold text-slate-900 text-sm">
+                    Video Testimonials — SQL Schema &amp; Storage Queries
+                  </h3>
+                </div>
+                <button
+                  onClick={() => setIsSqlModalOpen(false)}
+                  className="text-slate-400 hover:text-slate-600 font-bold p-1"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="py-4 space-y-4 overflow-y-auto flex-1 text-xs">
+                <p className="text-slate-600 leading-relaxed">
+                  Below are the exact SQL commands to create the <code>video_testimonials</code> table, configure the <code>testimonials</code> storage bucket, and set up Row Level Security (RLS) in Supabase or PostgreSQL.
+                </p>
+
+                <div className="relative bg-slate-900 text-slate-200 rounded-xl p-4 font-mono text-[11px] leading-relaxed overflow-x-auto">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(`-- 1. Create Table
+CREATE TABLE IF NOT EXISTS public.video_testimonials (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    customer_name TEXT NOT NULL,
+    company_name TEXT,
+    video_title TEXT NOT NULL,
+    description TEXT,
+    video_url TEXT NOT NULL,
+    thumbnail_url TEXT,
+    video_duration_seconds INTEGER DEFAULT 120,
+    display_order INTEGER DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'PUBLISHED',
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- 2. Storage Bucket for Video Uploads
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES ('testimonials', 'testimonials', true, 104857600, ARRAY['video/mp4', 'video/webm', 'video/quicktime'])
+ON CONFLICT (id) DO UPDATE SET public = true;
+
+-- 3. RLS Policies
+ALTER TABLE public.video_testimonials ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Public website can view published testimonials"
+    ON public.video_testimonials FOR SELECT USING (status = 'PUBLISHED');
+CREATE POLICY "Authenticated admins have full access"
+    ON public.video_testimonials FOR ALL TO authenticated USING (true) WITH CHECK (true);`);
+                      setSqlCopied(true);
+                      setTimeout(() => setSqlCopied(false), 2000);
+                    }}
+                    className="absolute top-3 right-3 flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-white text-[10px] font-sans font-bold"
+                  >
+                    <Copy size={12} />
+                    <span>{sqlCopied ? "Copied!" : "Copy SQL"}</span>
+                  </button>
+
+                  <pre className="whitespace-pre">{`-- 1. Create Table
+CREATE TABLE IF NOT EXISTS public.video_testimonials (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    customer_name TEXT NOT NULL,
+    company_name TEXT,
+    video_title TEXT NOT NULL,
+    description TEXT,
+    video_url TEXT NOT NULL,
+    thumbnail_url TEXT,
+    video_duration_seconds INTEGER DEFAULT 120,
+    display_order INTEGER DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'PUBLISHED',
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- 2. Storage Bucket for Video Uploads
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES ('testimonials', 'testimonials', true, 104857600, ARRAY['video/mp4', 'video/webm', 'video/quicktime'])
+ON CONFLICT (id) DO UPDATE SET public = true;
+
+-- 3. RLS Policies
+ALTER TABLE public.video_testimonials ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Public website can view published testimonials"
+    ON public.video_testimonials FOR SELECT USING (status = 'PUBLISHED');
+CREATE POLICY "Authenticated admins have full access"
+    ON public.video_testimonials FOR ALL TO authenticated USING (true) WITH CHECK (true);`}</pre>
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-slate-100 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setIsSqlModalOpen(false)}
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold"
+                >
+                  Done
+                </button>
+              </div>
             </div>
           </div>
         )}

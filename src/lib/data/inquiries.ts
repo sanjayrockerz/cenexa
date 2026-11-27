@@ -9,6 +9,34 @@ export async function getInquiries(): Promise<InquiryEntity[]> {
   return inMemoryInquiries;
 }
 
+export async function createInquiry(input: {
+  name: string;
+  businessName?: string;
+  phone: string;
+  email: string;
+  country?: string;
+  services: string[];
+  budgetRange?: string;
+  message?: string;
+}): Promise<InquiryEntity> {
+  const newInquiry: InquiryEntity = {
+    id: `inq-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+    name: input.name,
+    businessName: input.businessName,
+    phone: input.phone,
+    email: input.email,
+    country: input.country,
+    services: input.services,
+    budgetRange: input.budgetRange,
+    message: input.message,
+    status: "NEW",
+    createdAt: new Date().toISOString(),
+  };
+
+  inMemoryInquiries.unshift(newInquiry);
+  return newInquiry;
+}
+
 export async function convertInquiryToLead(inquiryId: string): Promise<LeadEntity | null> {
   const inq = inMemoryInquiries.find((i) => i.id === inquiryId);
   if (!inq) return null;
