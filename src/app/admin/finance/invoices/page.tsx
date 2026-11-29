@@ -1,9 +1,11 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import {
   FileText,
   Printer,
+  Download,
   Plus,
   Search,
   ChevronDown,
@@ -87,13 +89,12 @@ export default function InvoicesPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setIsCreateModalOpen(true)}
+        <Link
+          href="/admin/finance/invoices/new"
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-md shadow-blue-500/10 transition-all hover:scale-[1.02]"
         >
           <Plus size={15} /> Create Invoice
-        </button>
+        </Link>
       </div>
 
       {/* KPI Stats Strip */}
@@ -302,14 +303,24 @@ export default function InvoicesPage() {
                           </span>
                         </td>
                         <td className="py-3 px-3 text-center">
-                          <button
-                            type="button"
-                            onClick={() => setPreviewInvoice(inv)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
-                            title="Print / View Invoice"
-                          >
-                            <Printer size={14} />
-                          </button>
+                          <div className="flex items-center justify-center gap-1">
+                            <a
+                              href={`/api/admin/invoices/${inv.id}/pdf`}
+                              download={`Invoice-${inv.invoiceNumber}.pdf`}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-[#124BFF] hover:bg-blue-50 transition-colors"
+                              title="Download Official A4 PDF"
+                            >
+                              <Download size={14} />
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => setPreviewInvoice(inv)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+                              title="Print / View Invoice"
+                            >
+                              <Printer size={14} />
+                            </button>
+                          </div>
                         </td>
                       </tr>
 

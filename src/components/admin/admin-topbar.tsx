@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -14,7 +14,9 @@ import {
   CheckCircle2,
   AlertTriangle,
   Info,
+  Clock,
 } from "lucide-react";
+import { getSystemAlerts, SystemAlert } from "@/lib/data/alerts";
 
 interface TopbarProps {
   onOpenMobile: () => void;
@@ -25,6 +27,21 @@ export function AdminTopbar({ onOpenMobile }: TopbarProps) {
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [alerts, setAlerts] = useState<SystemAlert[]>([]);
+  const [activeCount, setActiveCount] = useState(0);
+
+  useEffect(() => {
+    async function loadAlerts() {
+      try {
+        const res = await getSystemAlerts();
+        setAlerts(res.alerts);
+        setActiveCount(res.totalActiveCount);
+      } catch (e) {
+        console.error("Failed to load alerts:", e);
+      }
+    }
+    loadAlerts();
+  }, [pathname]);
 
   // Compute breadcrumbs from pathname
   const segments = pathname.split("/").filter(Boolean);
@@ -105,7 +122,11 @@ export function AdminTopbar({ onOpenMobile }: TopbarProps) {
             title="Notifications"
           >
             <Bell size={18} />
-            <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#124BFF] ring-2 ring-white" />
+            {activeCount > 0 && (
+              <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[9px] font-bold flex items-center justify-center ring-2 ring-white">
+                {activeCount}
+              </span>
+            )}
           </button>
 
           {showNotifications && (
@@ -116,33 +137,50 @@ export function AdminTopbar({ onOpenMobile }: TopbarProps) {
               />
               <div className="absolute right-0 mt-2 w-80 bg-white rounded-xl shadow-lg border border-slate-100 p-3 z-50 text-xs space-y-2">
                 <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                  <span className="font-bold text-[#0B1F40]">Notifications (3)</span>
-                  <span className="text-[10px] text-[#124BFF] cursor-pointer hover:underline">
-                    Mark all read
-                  </span>
+                  <span className="font-bold text-[#0B1F40]">Notifications ({activeCount})</span>
+                  <Link
+                    href="/admin/system/notifications"
+                    onClick={() => setShowNotifications(false)}
+                    className="text-[10px] text-[#124BFF] hover:underline"
+                  >
+                    Manage
+                  </Link>
                 </div>
-                <div className="space-y-2 pt-1">
-                  <div className="p-2 rounded-lg bg-red-50/70 border border-red-100 flex items-start gap-2.5">
-                    <AlertTriangle size={15} className="text-red-600 mt-0.5 flex-shrink-0" />
-                    <div>
-                      <p className="font-semibold text-red-900">Overdue Payment Alert</p>
-                      <p className="text-[11px] text-red-700">Metro Retail ₹45,000 is 18 days overdue.</p>
+                <div className="space-y-2 pt-1 max-h-72 overflow-y-auto">
+                  {alerts.length === 0 ? (
+                    <div className="py-4 text-center text-slate-400 text-xs">
+                      No active payment alarms.
                     </div>
-                  </div>
-                  <div className="p-2 rounded-lg bg-blue-50/70 border border-blue-100 flex items-start gap-2.5">
-                    <Info size={15} className="text-[#124BFF] mt-0.5 flex-shrink-0" />
-                    <div>
-                      <p className="font-semibold text-blue-900">New Website Inquiry</p>
-                      <p className="text-[11px] text-blue-700">Rohan Varma submitted an inquiry for Cloud Billing.</p>
-                    </div>
-                  </div>
-                  <div className="p-2 rounded-lg bg-emerald-50/70 border border-emerald-100 flex items-start gap-2.5">
-                    <CheckCircle2 size={15} className="text-emerald-600 mt-0.5 flex-shrink-0" />
-                    <div>
-                      <p className="font-semibold text-emerald-900">Payment Received</p>
-                      <p className="text-[11px] text-emerald-700">ABC Technologies paid ₹25,000 via UPI.</p>
-                    </div>
-                  </div>
+                  ) : (
+                    alerts.slice(0, 4).map((alt) => (
+                      <Link
+                        key={alt.id}
+                        href={alt.link}
+                        onClick={() => setShowNotifications(false)}
+                        className={`p-2 rounded-lg border block hover:opacity-90 transition-opacity ${
+                          alt.type === "OVERDUE"
+                            ? "bg-red-50/70 border-red-100 text-red-900"
+                            : alt.type === "UPCOMING_DUE"
+                            ? "bg-amber-50/70 border-amber-100 text-amber-900"
+                            : "bg-blue-50/70 border-blue-100 text-blue-900"
+                        }`}
+                      >
+                        <div className="flex items-start gap-2">
+                          {alt.type === "OVERDUE" ? (
+                            <AlertTriangle size={14} className="text-red-600 mt-0.5 flex-shrink-0" />
+                          ) : alt.type === "UPCOMING_DUE" ? (
+                            <Clock size={14} className="text-amber-600 mt-0.5 flex-shrink-0" />
+                          ) : (
+                            <Info size={14} className="text-[#124BFF] mt-0.5 flex-shrink-0" />
+                          )}
+                          <div>
+                            <p className="font-semibold text-[11px]">{alt.title}</p>
+                            <p className="text-[10px] opacity-80 line-clamp-2 mt-0.5">{alt.subtitle}</p>
+                          </div>
+                        </div>
+                      </Link>
+                    ))
+                  )}
                 </div>
                 <div className="pt-2 border-t border-slate-100 text-center">
                   <Link

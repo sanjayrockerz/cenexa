@@ -40,6 +40,11 @@ export default function WebsiteSettingsPage() {
   const [youtube, setYoutube] = useState("");
   const [reviewsVisible, setReviewsVisible] = useState(true);
   const [testimonialsVisible, setTestimonialsVisible] = useState(true);
+  const [instagramVisible, setInstagramVisible] = useState(true);
+  const [companyDescription, setCompanyDescription] = useState("Cenexa Systems. Websites, software, AI and digital marketing for growing businesses worldwide.");
+  const [mainOfficeAddress, setMainOfficeAddress] = useState("No. 24/25, Anna Street, Madhavaram, Chennai - 600060, Tamil Nadu");
+  const [secondaryOfficeAddress, setSecondaryOfficeAddress] = useState("Mahalakshmi Nagar, GNT Road, Red Hills, Naravarikuppam, Tamil Nadu - 600052");
+  const [establishedYear, setEstablishedYear] = useState("2019");
 
   useEffect(() => {
     async function load() {
@@ -53,11 +58,16 @@ export default function WebsiteSettingsPage() {
       setJobFormUrl(data.careersJobFormUrl || "");
       setInternshipFormUrl(data.careersInternshipFormUrl || "");
       setLinkedin(data.socialLinks?.linkedin || "");
-      setInstagram(data.socialLinks?.instagram || "");
+      setInstagram(data.socialLinks?.instagram || "https://www.instagram.com/cenexasystems");
       setFacebook(data.socialLinks?.facebook || "");
       setYoutube(data.socialLinks?.youtube || "");
       setReviewsVisible(data.reviewsSectionVisible !== false);
       setTestimonialsVisible(data.testimonialsSectionVisible !== false);
+      setInstagramVisible(data.instagramVisible !== false);
+      if (data.companyDescription) setCompanyDescription(data.companyDescription);
+      if (data.mainOfficeAddress) setMainOfficeAddress(data.mainOfficeAddress);
+      if (data.secondaryOfficeAddress) setSecondaryOfficeAddress(data.secondaryOfficeAddress);
+      if (data.establishedYear) setEstablishedYear(data.establishedYear);
       setLoading(false);
     }
     load();
@@ -81,9 +91,14 @@ export default function WebsiteSettingsPage() {
       },
       reviewsSectionVisible: reviewsVisible,
       testimonialsSectionVisible: testimonialsVisible,
+      instagramVisible,
+      companyDescription: companyDescription.trim(),
+      mainOfficeAddress: mainOfficeAddress.trim(),
+      secondaryOfficeAddress: secondaryOfficeAddress.trim(),
+      establishedYear: establishedYear.trim(),
     });
     setSettings(updated);
-    setSavedNotice("Website public settings and endpoints updated successfully.");
+    setSavedNotice("Website public settings, office addresses, and toggles updated successfully.");
   };
 
   const previewWhatsAppLink = buildWhatsAppLink("Hello Cenexa Systems! I am reaching out from your website.");
@@ -384,7 +399,7 @@ export default function WebsiteSettingsPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
             <label className="flex items-start gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-100/60 transition-colors">
               <input
                 type="checkbox"
@@ -410,6 +425,80 @@ export default function WebsiteSettingsPage() {
                 <p className="text-slate-500 text-[11px]">Display video case studies strip on the homepage.</p>
               </div>
             </label>
+
+            <label className="flex items-start gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-100/60 transition-colors">
+              <input
+                type="checkbox"
+                checked={instagramVisible}
+                onChange={(e) => setInstagramVisible(e.target.checked)}
+                className="mt-0.5 rounded text-blue-600 focus:ring-blue-500"
+              />
+              <div>
+                <p className="font-semibold text-slate-900">Show Instagram Channel</p>
+                <p className="text-slate-500 text-[11px]">Display official Instagram links on footer and website.</p>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        {/* 6. Company Description & Registered Presence */}
+        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+          <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
+            <div className="w-9 h-9 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
+              <FileText size={18} />
+            </div>
+            <div>
+              <h3 className="font-bold text-slate-900 text-sm">Company Description &amp; Registered Addresses</h3>
+              <p className="text-xs text-slate-500">
+                Official descriptions and headquarters rendered in About, Contact, and Footer.
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-4 text-xs">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Company Description *</label>
+              <textarea
+                rows={2}
+                value={companyDescription}
+                onChange={(e) => setCompanyDescription(e.target.value)}
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Established Year *</label>
+                <input
+                  type="text"
+                  value={establishedYear}
+                  onChange={(e) => setEstablishedYear(e.target.value)}
+                  placeholder="2019"
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block font-semibold text-slate-700 mb-1">1st / Main Office Address (Headquarters) *</label>
+                <input
+                  type="text"
+                  value={mainOfficeAddress}
+                  onChange={(e) => setMainOfficeAddress(e.target.value)}
+                  placeholder="No. 24/25, Anna Street, Madhavaram, Chennai - 600060, Tamil Nadu"
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Secondary Office Address *</label>
+              <input
+                type="text"
+                value={secondaryOfficeAddress}
+                onChange={(e) => setSecondaryOfficeAddress(e.target.value)}
+                placeholder="Mahalakshmi Nagar, GNT Road, Red Hills, Naravarikuppam, Tamil Nadu - 600052"
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
           </div>
         </div>
 

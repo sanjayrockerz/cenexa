@@ -692,6 +692,11 @@ export interface WebsitePublicSettingsEntity {
   consultationBookingUrl: string; // Booking link
   reviewsSectionVisible: boolean;
   testimonialsSectionVisible: boolean;
+  instagramVisible?: boolean;
+  companyDescription?: string;
+  mainOfficeAddress?: string;
+  secondaryOfficeAddress?: string;
+  establishedYear?: string;
   createdAt: string;
   updatedAt: string;
 }

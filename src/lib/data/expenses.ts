@@ -1,10 +1,7 @@
 import { z } from "zod";
 import { CompanyExpenseEntity } from "@/types/admin";
-import { INITIAL_EXPENSES } from "./master-data-fixtures";
 import { recordAudit } from "./audit";
-
-const inMemoryExpenses: CompanyExpenseEntity[] = [...INITIAL_EXPENSES];
-let nextExpenseCode = 5;
+import { getDb, saveDb } from "./db";
 
 export const createExpenseSchema = z.object({
   category: z.enum(["RENT", "SOFTWARE", "OWN_ADS", "TRAVEL", "UTILITIES", "SALARIES", "TOOLS", "OTHER"]),
@@ -22,9 +19,9 @@ export const createExpenseSchema = z.object({
 export type CreateExpenseInput = z.infer<typeof createExpenseSchema>;
 
 export async function getExpenses(division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT"): Promise<CompanyExpenseEntity[]> {
-  let list = [...inMemoryExpenses];
+  const db = getDb();
+  let list = [...db.expenses];
   if (division && division !== "COMBINED") {
-    // If querying single division, include that division plus SHARED
     list = list.filter((e) => e.businessDivision === division || e.businessDivision === "SHARED");
   }
   return list;
@@ -32,8 +29,9 @@ export async function getExpenses(division?: "COMBINED" | "WEB_DEV" | "DIGITAL_M
 
 export async function createExpense(input: CreateExpenseInput, actorEmail = "admin@cenexa.com"): Promise<CompanyExpenseEntity> {
   const validated = createExpenseSchema.parse(input);
+  const db = getDb();
 
-  const expCode = `EXP-${String(nextExpenseCode++).padStart(4, "0")}`;
+  const expCode = `EXP-${String(db.meta.expenseSeq++).padStart(4, "0")}`;
 
   const newExpense: CompanyExpenseEntity = {
     id: `exp-${Date.now()}`,
@@ -51,7 +49,8 @@ export async function createExpense(input: CreateExpenseInput, actorEmail = "adm
     createdAt: new Date().toISOString(),
   };
 
-  inMemoryExpenses.unshift(newExpense);
+  db.expenses.unshift(newExpense);
+  saveDb(db);
 
   await recordAudit({
     action: "CREATE_EXPENSE",

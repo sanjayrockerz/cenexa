@@ -11,3 +11,5 @@ node_modules-*
 screenshots/
 /data/
 
+.temp/
+supabase/.temp/

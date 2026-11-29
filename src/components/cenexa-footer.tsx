@@ -1,7 +1,8 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, MessageCircle } from "lucide-react";
+import { MessageCircle } from "lucide-react";
 import { Logo } from "./ui";
 
 const footerServices = [
@@ -19,20 +20,18 @@ const footerCompany = [
   { label: "Portfolio", href: "/portfolio" },
   { label: "Our Process", href: "/process" },
   { label: "Careers & Internships", href: "/careers" },
-  { label: "Global Presence", href: "/global-presence" },
-  { label: "FAQ", href: "/faq" },
   { label: "Contact", href: "/contact" },
 ];
 
-const marketsWeServe = [
+const globalPresence = [
   "Singapore · Malaysia",
   "Thailand · Sri Lanka",
   "USA · Canada",
-  "Africa · Australia",
   "UAE · Kuwait · Qatar",
+  "Africa · Australia",
 ];
 
-const SOCIAL_LINKS = [
+const BASE_SOCIAL_LINKS = [
   {
     name: "Facebook",
     url: "https://www.facebook.com/people/Cenexa-Systems/61592273705943/",
@@ -63,15 +62,26 @@ const SOCIAL_LINKS = [
 ];
 
 export function CenexaFooter() {
+  const [instagramVisible, setInstagramVisible] = useState(true);
+
+  useEffect(() => {
+    fetch("/api/public-settings")
+      .then((res) => res.json())
+      .then((data) => {
+        if (typeof data.instagramVisible === "boolean") {
+          setInstagramVisible(data.instagramVisible);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const socialLinks = BASE_SOCIAL_LINKS.filter(
+    (item) => item.name !== "Instagram" || instagramVisible
+  );
+
   const whatsappUrl =
     "https://wa.me/919994981576?text=" +
     encodeURIComponent("Hi Cenexa Systems, I would like to know more about your services.");
-
-  const openCookiePreferences = () => {
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent("open-cookie-preferences"));
-    }
-  };
 
   return (
     <footer className="corporate-footer bg-[#071529] text-slate-300 border-t border-slate-800/80" data-reference-section="09">
@@ -83,7 +93,7 @@ export function CenexaFooter() {
               <Logo invert />
             </Link>
             <p className="text-sm text-slate-300 leading-relaxed max-w-xs">
-              Cenexa Systems. Websites, software, AI and digital marketing for growing businesses worldwide.
+              Websites, software, AI and digital marketing for growing businesses worldwide.
             </p>
             <div className="pt-1">
               <a
@@ -99,25 +109,24 @@ export function CenexaFooter() {
             </div>
 
             {/* Official Social Media Links */}
-            <div className="pt-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-400 block mb-2.5">
-                Official Channels
-              </span>
-              <div className="flex items-center gap-2.5" aria-label="Social media links">
-                {SOCIAL_LINKS.map((item) => (
-                  <a
-                    key={item.name}
-                    href={item.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-9 h-9 rounded-full bg-slate-800/80 hover:bg-[#175cff] text-slate-300 hover:text-white flex items-center justify-center transition-all shadow-xs"
-                    aria-label={`Follow Cenexa Systems on ${item.name}`}
-                  >
-                    {item.icon}
-                  </a>
-                ))}
+            {socialLinks.length > 0 && (
+              <div className="pt-2">
+                <div className="flex items-center gap-2.5" aria-label="Social media links">
+                  {socialLinks.map((item) => (
+                    <a
+                      key={item.name}
+                      href={item.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-8 h-8 rounded-full bg-slate-800/80 hover:bg-[#175cff] text-slate-300 hover:text-white flex items-center justify-center transition-all shadow-xs"
+                      aria-label={`Follow Cenexa Systems on ${item.name}`}
+                    >
+                      {item.icon}
+                    </a>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
           {/* Col 2: Services */}
@@ -152,30 +161,21 @@ export function CenexaFooter() {
             </div>
           </div>
 
-          {/* Col 4: Markets We Serve & Direct Consultation */}
+          {/* Col 4: Global Presence */}
           <div>
-            <h3 className="text-[15px] font-semibold text-white mb-4">Markets we serve</h3>
-            <div className="space-y-2.5 mb-6" aria-label="Markets served">
-              {marketsWeServe.map((group) => (
+            <h3 className="text-[15px] font-semibold text-white mb-4">Global Presence</h3>
+            <div className="space-y-3.5" aria-label="Global Presence">
+              {globalPresence.map((group) => (
                 <p key={group} className="text-sm text-slate-300">
                   {group}
                 </p>
               ))}
             </div>
-
-            <div className="pt-4 border-t border-slate-800/80">
-              <Link
-                href="/contact"
-                className="inline-flex items-center gap-2 text-xs font-bold px-4 py-2 rounded-full bg-[#175cff] text-white hover:bg-[#073fd4] transition-all shadow-xs"
-              >
-                Get a Free Consultation <ArrowRight size={13} />
-              </Link>
-            </div>
           </div>
         </div>
 
-        {/* Mandatory legal bar: Copyright on left, all legal links on a single horizontal row on desktop */}
-        <div className="footer-legal mt-12">
+        {/* Mandatory legal bar: Copyright on left, all three legal links aligned on a single horizontal row on desktop */}
+        <div className="footer-legal mt-12 pt-8 border-t border-slate-800/80">
           <span className="footer-copyright">© 2026 Cenexa Systems. All rights reserved.</span>
           <div className="footer-legal-links" role="navigation" aria-label="Legal">
             <Link href="/privacy">Privacy Policy</Link>
@@ -183,14 +183,6 @@ export function CenexaFooter() {
             <Link href="/terms">Terms of Use</Link>
             <span className="footer-dot" aria-hidden="true">·</span>
             <Link href="/cookies">Cookies</Link>
-            <span className="footer-dot" aria-hidden="true">·</span>
-            <button
-              type="button"
-              onClick={openCookiePreferences}
-              className="text-slate-400 hover:text-white transition-colors focus:outline-none"
-            >
-              Cookie Settings
-            </button>
           </div>
         </div>
       </div>

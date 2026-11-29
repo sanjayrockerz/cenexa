@@ -1255,6 +1255,11 @@ export const INITIAL_WEBSITE_SETTINGS = {
   consultationBookingUrl: "/contact",
   reviewsSectionVisible: true,
   testimonialsSectionVisible: true,
+  instagramVisible: true,
+  companyDescription: "Cenexa Systems. Websites, software, AI and digital marketing for growing businesses worldwide.",
+  mainOfficeAddress: "No. 24/25, Anna Street, Madhavaram, Chennai - 600060, Tamil Nadu",
+  secondaryOfficeAddress: "Mahalakshmi Nagar, GNT Road, Red Hills, Naravarikuppam, Tamil Nadu - 600052",
+  establishedYear: "2019",
   createdAt: "2026-11-01T00:00:00Z",
   updatedAt: "2026-11-01T00:00:00Z",
 };

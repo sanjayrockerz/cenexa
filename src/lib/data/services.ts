@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ServiceEntity, ServiceTimelineOption } from "@/types/admin";
-import { INITIAL_SERVICES } from "./master-data-fixtures";
 import { recordAudit } from "./audit";
+import { getDb, saveDb } from "./db";
 
 export const serviceSchema = z.object({
   name: z.string().min(2, "Service name must be at least 2 characters."),
@@ -18,12 +18,11 @@ export const serviceSchema = z.object({
 
 export type ServiceInput = z.infer<typeof serviceSchema>;
 
-const servicesStore: ServiceEntity[] = [...INITIAL_SERVICES];
-let serviceSeq = 6;
-
 function generateNextServiceCode(): string {
-  const code = `SRV-${serviceSeq.toString().padStart(4, "0")}`;
-  serviceSeq++;
+  const db = getDb();
+  const code = `SRV-${db.meta.serviceSeq.toString().padStart(4, "0")}`;
+  db.meta.serviceSeq++;
+  saveDb(db);
   return code;
 }
 
@@ -36,7 +35,8 @@ export async function getServices(options?: {
   const division = options?.division || "COMBINED";
   const statusFilter = options?.status || "ACTIVE";
 
-  return servicesStore.filter((s) => {
+  const db = getDb();
+  return db.services.filter((s) => {
     const matchesQuery =
       !query ||
       s.name.toLowerCase().includes(query) ||
@@ -54,7 +54,8 @@ export async function getServices(options?: {
 }
 
 export async function getServiceById(id: string): Promise<ServiceEntity | null> {
-  const s = servicesStore.find((item) => item.id === id || item.code === id);
+  const db = getDb();
+  const s = db.services.find((item) => item.id === id || item.code === id);
   return s || null;
 }
 
@@ -64,8 +65,9 @@ export async function createService(input: ServiceInput): Promise<{ success: boo
     return { success: false, error: parsed.error.issues[0].message };
   }
 
+  const db = getDb();
   // Duplicate name check
-  const existing = servicesStore.find((s) => s.name.toLowerCase() === input.name.toLowerCase().trim());
+  const existing = db.services.find((s) => s.name.toLowerCase() === input.name.toLowerCase().trim());
   if (existing) {
     return { success: false, error: `Service "${input.name}" already exists (${existing.code}).` };
   }
@@ -75,9 +77,10 @@ export async function createService(input: ServiceInput): Promise<{ success: boo
     pricePaise: Math.round(alt.priceRupees * 100),
   }));
 
+  const code = generateNextServiceCode();
   const newService: ServiceEntity = {
     id: `srv-${Date.now().toString(36)}`,
-    code: generateNextServiceCode(),
+    code,
     name: input.name.trim(),
     description: input.description.trim(),
     businessDivision: input.businessDivision,
@@ -89,7 +92,9 @@ export async function createService(input: ServiceInput): Promise<{ success: boo
     updatedAt: new Date().toISOString(),
   };
 
-  servicesStore.unshift(newService);
+  const freshDb = getDb();
+  freshDb.services.unshift(newService);
+  saveDb(freshDb);
 
   await recordAudit({
     action: "SERVICE_CREATED",
@@ -102,12 +107,13 @@ export async function createService(input: ServiceInput): Promise<{ success: boo
 }
 
 export async function updateService(id: string, input: Partial<ServiceInput>): Promise<{ success: boolean; service?: ServiceEntity; error?: string }> {
-  const idx = servicesStore.findIndex((s) => s.id === id);
+  const db = getDb();
+  const idx = db.services.findIndex((s) => s.id === id || s.code === id);
   if (idx === -1) {
     return { success: false, error: "Service not found." };
   }
 
-  const existing = servicesStore[idx];
+  const existing = db.services[idx];
 
   const updated: ServiceEntity = {
     ...existing,
@@ -121,7 +127,8 @@ export async function updateService(id: string, input: Partial<ServiceInput>): P
     updatedAt: new Date().toISOString(),
   };
 
-  servicesStore[idx] = updated;
+  db.services[idx] = updated;
+  saveDb(db);
 
   await recordAudit({
     action: "SERVICE_UPDATED",

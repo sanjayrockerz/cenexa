@@ -1,13 +1,9 @@
 import { z } from "zod";
 import { InvoiceEntity, InvoiceItemEntity, SplitPaymentDetail, rupeesToPaise } from "@/types/admin";
-import { INITIAL_INVOICES, INITIAL_CUSTOMERS } from "./master-data-fixtures";
 import { isSupabaseConfigured } from "@/lib/env";
 import { getSupabaseClient } from "@/lib/supabase/client";
 import { recordAudit } from "./audit";
-
-// Global in-memory state for development / SSR
-const inMemoryInvoices: InvoiceEntity[] = [...INITIAL_INVOICES];
-let nextInvoiceNumber = 8;
+import { getDb, saveDb } from "./db";
 
 export const invoiceItemSchema = z.object({
   serviceId: z.string().optional(),
@@ -27,19 +23,21 @@ export const splitPaymentSchema = z.object({
 
 export const createInvoiceSchema = z.object({
   customerId: z.string().min(1, "Customer is required"),
-  businessDivision: z.enum(["WEB_DEV", "DIGITAL_MKT"]),
-  invoiceType: z.enum(["TAX_INVOICE", "ADVANCE_INVOICE", "CREDIT", "EMI"]),
+  businessDivision: z.enum(["WEB_DEV", "DIGITAL_MKT"]).default("WEB_DEV"),
+  invoiceType: z.enum(["TAX_INVOICE", "ADVANCE_INVOICE", "CREDIT", "EMI"]).default("TAX_INVOICE"),
   items: z.array(invoiceItemSchema).min(1, "At least one item is required"),
   discountType: z.enum(["FLAT_RUPEE", "PERCENTAGE"]).optional(),
   discountValue: z.number().min(0).optional(),
-  gstEnabled: z.boolean().default(false),
+  gstEnabled: z.boolean().optional(),
   gstType: z.enum(["INTRA_STATE", "INTER_STATE"]).optional(),
-  gstRatePercent: z.number().min(0).max(100).optional().default(18),
+  gstRatePercent: z.number().min(0).max(100).optional(),
   issueDate: z.string().min(1, "Issue date is required"),
   dueDate: z.string().min(1, "Due date is required"),
   paymentMode: z.enum(["CASH", "CARD", "UPI_QR", "BANK_TRANSFER", "CHEQUE", "CREDIT", "SPLIT"]).optional(),
   splitDetails: z.array(splitPaymentSchema).optional(),
+  advanceAppliedPaise: z.number().int().min(0).optional(),
   notes: z.string().optional(),
+  isDraft: z.boolean().optional(),
 });
 
 export type CreateInvoiceInput = z.infer<typeof createInvoiceSchema>;
@@ -70,10 +68,10 @@ export async function getInvoices(filters?: InvoiceFilters): Promise<InvoiceEnti
         if (filters?.division && filters.division !== "COMBINED") {
           query = query.eq("business_division", filters.division);
         }
-        if (filters?.status) {
+        if (filters?.status && filters.status !== "ALL") {
           query = query.eq("status", filters.status);
         }
-        if (filters?.invoiceType) {
+        if (filters?.invoiceType && filters.invoiceType !== "ALL") {
           query = query.eq("invoice_type", filters.invoiceType);
         }
         if (filters?.gstFilter === "GST") {
@@ -133,11 +131,12 @@ export async function getInvoices(filters?: InvoiceFilters): Promise<InvoiceEnti
         }
       }
     } catch {
-      // Fall through to in-memory store
+      // Fall through to database store
     }
   }
 
-  let list = [...inMemoryInvoices];
+  const db = getDb();
+  let list = [...db.invoices];
 
   if (filters?.division && filters.division !== "COMBINED") {
     list = list.filter((i) => i.businessDivision === filters.division);
@@ -173,14 +172,15 @@ export async function getInvoices(filters?: InvoiceFilters): Promise<InvoiceEnti
 }
 
 export async function getInvoiceById(id: string): Promise<InvoiceEntity | null> {
-  const all = await getInvoices();
-  return all.find((i) => i.id === id || i.invoiceNumber === id) || null;
+  const db = getDb();
+  return db.invoices.find((i) => i.id === id || i.invoiceNumber === id) || null;
 }
 
 export async function createInvoice(input: CreateInvoiceInput, actorEmail = "admin@cenexa.com"): Promise<InvoiceEntity> {
   const validated = createInvoiceSchema.parse(input);
+  const db = getDb();
 
-  // 1. Calculate item subtotals
+  // 1. Calculate item subtotals in integer paise
   const items: InvoiceItemEntity[] = validated.items.map((itm, idx) => ({
     id: `itm-new-${Date.now()}-${idx}`,
     serviceId: itm.serviceId,
@@ -206,7 +206,7 @@ export async function createInvoice(input: CreateInvoiceInput, actorEmail = "adm
 
   const discountedSubtotal = subtotalPaise - discountPaise;
 
-  // 3. Calculate GST in integer paise (Half to CGST + SGST or full to IGST)
+  // 3. Calculate GST in integer paise
   let totalTaxPaise = 0;
   let cgstPaise = 0;
   let sgstPaise = 0;
@@ -218,7 +218,6 @@ export async function createInvoice(input: CreateInvoiceInput, actorEmail = "adm
     if (validated.gstType === "INTER_STATE") {
       igstPaise = totalTaxPaise;
     } else {
-      // Intra-state splits equally 50/50
       cgstPaise = Math.floor(totalTaxPaise / 2);
       sgstPaise = totalTaxPaise - cgstPaise;
     }
@@ -228,25 +227,32 @@ export async function createInvoice(input: CreateInvoiceInput, actorEmail = "adm
 
   // 4. Payment handling based on invoice type & payment mode
   let paidPaise = 0;
-  let status: InvoiceEntity["status"] = "PENDING";
+  let status: InvoiceEntity["status"] = validated.isDraft ? "PENDING" : "PENDING";
 
-  if (validated.invoiceType === "CREDIT" || validated.paymentMode === "CREDIT") {
+  if (validated.advanceAppliedPaise && validated.advanceAppliedPaise > 0) {
+    paidPaise = Math.min(validated.advanceAppliedPaise, totalPaise);
+  }
+
+  if (validated.isDraft) {
     status = "PENDING";
-    paidPaise = 0;
+  } else if (validated.invoiceType === "CREDIT" || validated.paymentMode === "CREDIT") {
+    status = "PENDING";
   } else if (validated.paymentMode === "SPLIT" && validated.splitDetails && validated.splitDetails.length > 0) {
-    paidPaise = validated.splitDetails.reduce((sum, s) => sum + s.amountPaise, 0);
+    const splitTotal = validated.splitDetails.reduce((sum, s) => sum + s.amountPaise, 0);
+    paidPaise = Math.min(totalPaise, paidPaise + splitTotal);
     status = paidPaise >= totalPaise ? "PAID" : paidPaise > 0 ? "PART_PAID" : "PENDING";
   } else if (validated.paymentMode && validated.paymentMode !== "SPLIT") {
-    // If paid immediately on creation via cash/bank/upi
     paidPaise = totalPaise;
     status = "PAID";
+  } else {
+    status = paidPaise >= totalPaise ? "PAID" : paidPaise > 0 ? "PART_PAID" : "PENDING";
   }
 
   const balancePaise = Math.max(0, totalPaise - paidPaise);
 
   // Generate atomic invoice number
-  const invCode = `INV-${String(nextInvoiceNumber++).padStart(4, "0")}`;
-  const customer = INITIAL_CUSTOMERS.find((c) => c.id === validated.customerId);
+  const invCode = `INV-2026-${String(db.meta.invoiceSeq++).padStart(4, "0")}`;
+  const customer = db.customers.find((c) => c.id === validated.customerId || c.code === validated.customerId);
 
   const newInvoice: InvoiceEntity = {
     id: `inv-${Date.now()}`,
@@ -261,7 +267,7 @@ export async function createInvoice(input: CreateInvoiceInput, actorEmail = "adm
     discountType: validated.discountType,
     discountValue: validated.discountValue,
     discountPaise,
-    gstEnabled: validated.gstEnabled,
+    gstEnabled: Boolean(validated.gstEnabled),
     gstType: validated.gstType,
     gstRatePercent: validated.gstRatePercent,
     cgstPaise,
@@ -281,7 +287,8 @@ export async function createInvoice(input: CreateInvoiceInput, actorEmail = "adm
     updatedAt: new Date().toISOString(),
   };
 
-  inMemoryInvoices.unshift(newInvoice);
+  db.invoices.unshift(newInvoice);
+  saveDb(db);
 
   await recordAudit({
     action: "CREATE_INVOICE",
@@ -305,7 +312,8 @@ export async function recordInvoicePartPayment(
   reference?: string,
   actorEmail = "admin@cenexa.com"
 ): Promise<InvoiceEntity> {
-  const inv = inMemoryInvoices.find((i) => i.id === invoiceId || i.invoiceNumber === invoiceId);
+  const db = getDb();
+  const inv = db.invoices.find((i) => i.id === invoiceId || i.invoiceNumber === invoiceId);
   if (!inv) throw new Error("Invoice not found");
 
   const newPaid = inv.paidPaise + amountPaise;
@@ -323,6 +331,8 @@ export async function recordInvoicePartPayment(
   inv.status = newStatus;
   inv.splitDetails = [...(inv.splitDetails || []), splitDetail];
   inv.updatedAt = new Date().toISOString();
+
+  saveDb(db);
 
   await recordAudit({
     action: "RECORD_INVOICE_PART_PAYMENT",

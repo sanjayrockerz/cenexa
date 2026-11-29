@@ -3335,3 +3335,272 @@
 
 
 
+
+
+/* ==========================================================================
+   CANONICAL STANDARDIZED FLOATING ACTION BUTTONS
+   ========================================================================== */
+
+.floating-actions {
+  position: fixed !important;
+  right: 24px !important;
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  gap: 12px !important;
+  z-index: 50 !important;
+  pointer-events: auto !important;
+  transition: bottom 0.25s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+.floating-actions > a,
+.floating-actions > button,
+.floating-btn-backtop,
+.floating-btn-whatsapp {
+  width: 52px !important;
+  height: 52px !important;
+  min-width: 52px !important;
+  max-width: 52px !important;
+  min-height: 52px !important;
+  max-height: 52px !important;
+  flex-shrink: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: none !important;
+  border-radius: 50% !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  box-sizing: border-box !important;
+  cursor: pointer !important;
+  text-decoration: none !important;
+  transition: transform 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease !important;
+}
+
+.floating-btn-backtop {
+  background-color: var(--cx-blue, #175cff) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 14px rgba(23, 92, 255, 0.35) !important;
+}
+
+.floating-btn-backtop:hover {
+  background-color: #073fd4 !important;
+  transform: translateY(-2px) scale(1.04) !important;
+  box-shadow: 0 6px 18px rgba(23, 92, 255, 0.45) !important;
+}
+
+.floating-btn-whatsapp {
+  background-color: #25D366 !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 16px rgba(37, 211, 102, 0.4) !important;
+}
+
+.floating-btn-whatsapp:hover {
+  background-color: #20ba5a !important;
+  transform: translateY(-2px) scale(1.04) !important;
+  box-shadow: 0 6px 20px rgba(37, 211, 102, 0.5) !important;
+}
+
+.floating-btn-backtop:focus-visible,
+.floating-btn-whatsapp:focus-visible {
+  outline: 2px solid #ffffff !important;
+  outline-offset: 2px !important;
+}
+
+/* ==========================================================================
+   STANDARDIZED CANONICAL CTA BANNER SYSTEM
+   ========================================================================== */
+
+.cx-cta-band {
+  display: flex !important;
+  justify-content: space-between !important;
+  align-items: center !important; /* Vertically centered relative to text */
+  gap: 36px !important;
+  margin: 0 0 48px !important; /* Reduced excess surrounding whitespace */
+  padding: 44px 48px !important;
+  border-radius: 20px !important;
+  background: var(--cx-blue, #175cff) !important; /* Solid Cenexa primary blue - no dark navy gradient */
+  color: #ffffff !important;
+  box-shadow: 0 8px 24px rgba(23, 92, 255, 0.18) !important; /* Controlled subtle shadow */
+  box-sizing: border-box !important;
+  width: 100% !important;
+}
+
+.cx-cta-band__content {
+  flex: 1 1 0% !important;
+  min-width: 0 !important;
+  max-width: 660px !important;
+}
+
+.cx-cta-band__eyebrow,
+.cx-cta-band .cx-eyebrow,
+.cx-cta-band .cx-eyebrow--light {
+  display: inline-block !important;
+  color: #e0edff !important; /* High contrast light blue */
+  font-size: 11px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.1em !important;
+  text-transform: uppercase !important;
+  margin-bottom: 8px !important;
+}
+
+.cx-cta-band h2,
+.cx-cta-band__heading {
+  margin: 0 0 10px 0 !important;
+  font-family: var(--cx-heading, 'Manrope', sans-serif) !important;
+  font-size: clamp(28px, 3.4vw, 38px) !important;
+  font-weight: 800 !important;
+  line-height: 1.15 !important;
+  letter-spacing: -0.04em !important;
+  color: #ffffff !important;
+}
+
+.cx-cta-band p:last-child,
+.cx-cta-band__description {
+  margin: 0 !important;
+  font-size: clamp(15px, 1.4vw, 17px) !important;
+  line-height: 1.6 !important;
+  color: #dbeafe !important; /* High contrast light blue text */
+  max-width: 580px !important;
+}
+
+.cx-cta-band__actions {
+  display: flex !important;
+  flex-direction: column !important; /* Stacked buttons as per reference */
+  gap: 12px !important;
+  flex-shrink: 0 !important;
+  width: 100% !important;
+  max-width: 250px !important;
+  align-items: stretch !important;
+  justify-content: center !important;
+}
+
+.cx-cta-band__actions a,
+.cx-cta-band__actions .cx-button,
+.cx-cta-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 8px !important;
+  height: 48px !important; /* Consistent 44-48px height */
+  min-height: 48px !important;
+  padding: 0 24px !important;
+  border-radius: 12px !important;
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  line-height: 1 !important;
+  white-space: nowrap !important;
+  text-decoration: none !important;
+  transition: all 0.18s ease !important;
+  box-sizing: border-box !important;
+  width: 100% !important;
+}
+
+.cx-cta-btn--primary,
+.cx-cta-band__actions .cx-button--light {
+  background: #ffffff !important;
+  color: var(--cx-blue, #175cff) !important;
+  border: 1px solid transparent !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08) !important;
+}
+
+.cx-cta-btn--primary:hover,
+.cx-cta-band__actions .cx-button--light:hover {
+  background: #f8fafc !important;
+  transform: translateY(-1px) !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12) !important;
+}
+
+.cx-cta-btn--secondary,
+.cx-cta-band__actions .cx-button--outline-light {
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 255, 255, 0.45) !important;
+}
+
+.cx-cta-btn--secondary:hover,
+.cx-cta-band__actions .cx-button--outline-light:hover {
+  background: rgba(255, 255, 255, 0.18) !important;
+  border-color: rgba(255, 255, 255, 0.75) !important;
+  transform: translateY(-1px) !important;
+}
+
+@media (max-width: 900px) {
+  .cx-cta-band {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    padding: 34px 28px !important;
+    gap: 24px !important;
+  }
+  .cx-cta-band__actions {
+    max-width: 100% !important;
+  }
+}
+
+/* ==========================================================================
+   STRAIGHT ALIGNMENT: RELATED ROUTES (See industries, How we work, Read FAQs)
+   ========================================================================== */
+
+.cx-related {
+  display: grid !important;
+  grid-template-columns: 1.1fr 0.9fr !important;
+  gap: 48px !important;
+  align-items: center !important;
+  box-sizing: border-box !important;
+}
+
+.cx-related-links {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 12px !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+.cx-related-links a {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  width: 100% !important;
+  min-height: 52px !important;
+  padding: 14px 22px !important;
+  border: 1.5px solid var(--cx-border, #e2e8f0) !important;
+  border-radius: 12px !important;
+  background: #ffffff !important;
+  color: var(--cx-navy, #0b1f40) !important;
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  text-decoration: none !important;
+  transition: all 0.18s ease !important;
+  box-sizing: border-box !important;
+}
+
+.cx-related-links a span {
+  display: inline-block !important;
+  color: inherit !important;
+}
+
+.cx-related-links a svg {
+  color: var(--cx-blue, #175cff) !important;
+  flex-shrink: 0 !important;
+  transition: transform 0.18s ease !important;
+}
+
+.cx-related-links a:hover {
+  border-color: var(--cx-blue, #175cff) !important;
+  color: var(--cx-blue, #175cff) !important;
+  box-shadow: 0 4px 14px rgba(23, 92, 255, 0.08) !important;
+  transform: translateX(4px) !important;
+}
+
+.cx-related-links a:hover svg {
+  transform: translateX(3px) !important;
+}
+
+@media (max-width: 768px) {
+  .cx-related {
+    grid-template-columns: 1fr !important;
+    gap: 28px !important;
+  }
+}

@@ -1,10 +1,7 @@
 import { z } from "zod";
 import { PaymentEntity } from "@/types/admin";
-import { INITIAL_PAYMENTS, INITIAL_CUSTOMERS } from "./master-data-fixtures";
 import { recordAudit } from "./audit";
-
-const inMemoryPayments: PaymentEntity[] = [...INITIAL_PAYMENTS];
-let nextPaymentCode = 7;
+import { getDb, saveDb } from "./db";
 
 export const recordPaymentSchema = z.object({
   invoiceId: z.string().optional(),
@@ -26,7 +23,8 @@ export const recordPaymentSchema = z.object({
 export type RecordPaymentInput = z.infer<typeof recordPaymentSchema>;
 
 export async function getPayments(division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT"): Promise<PaymentEntity[]> {
-  let list = [...inMemoryPayments];
+  const db = getDb();
+  let list = [...db.payments];
   if (division && division !== "COMBINED") {
     list = list.filter((p) => p.businessDivision === division);
   }
@@ -35,9 +33,10 @@ export async function getPayments(division?: "COMBINED" | "WEB_DEV" | "DIGITAL_M
 
 export async function recordPayment(input: RecordPaymentInput, actorEmail = "admin@cenexa.com"): Promise<PaymentEntity> {
   const validated = recordPaymentSchema.parse(input);
+  const db = getDb();
 
-  const customer = INITIAL_CUSTOMERS.find((c) => c.id === validated.customerId);
-  const payCode = `PAY-${String(nextPaymentCode++).padStart(4, "0")}`;
+  const customer = db.customers.find((c) => c.id === validated.customerId || c.code === validated.customerId);
+  const payCode = `PAY-${String(db.meta.paymentSeq++).padStart(4, "0")}`;
 
   const newPayment: PaymentEntity = {
     id: `pay-${Date.now()}`,
@@ -54,7 +53,28 @@ export async function recordPayment(input: RecordPaymentInput, actorEmail = "adm
     createdAt: new Date().toISOString(),
   };
 
-  inMemoryPayments.unshift(newPayment);
+  db.payments.unshift(newPayment);
+
+  // If allocated to an invoice, atomically update invoice balance & status
+  if (validated.invoiceId) {
+    const inv = db.invoices.find((i) => i.id === validated.invoiceId || i.invoiceNumber === validated.invoiceId);
+    if (inv) {
+      inv.paidPaise += validated.amountPaise;
+      inv.balancePaise = Math.max(0, inv.totalPaise - inv.paidPaise);
+      inv.status = inv.balancePaise === 0 ? "PAID" : "PART_PAID";
+      inv.splitDetails = [
+        ...(inv.splitDetails || []),
+        {
+          mode: validated.paymentMode,
+          amountPaise: validated.amountPaise,
+          reference: validated.referenceNote,
+        },
+      ];
+      inv.updatedAt = new Date().toISOString();
+    }
+  }
+
+  saveDb(db);
 
   await recordAudit({
     action: "RECORD_PAYMENT",
@@ -65,6 +85,7 @@ export async function recordPayment(input: RecordPaymentInput, actorEmail = "adm
       amountPaise: newPayment.amountPaise,
       paymentMode: newPayment.paymentMode,
       allocationType: newPayment.allocationType,
+      invoiceId: newPayment.invoiceId,
     },
   });
 

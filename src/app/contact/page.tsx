@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Mail, Phone, MessageSquare } from "lucide-react";
+import { Mail, Phone, MessageSquare, MapPin, Building2 } from "lucide-react";
 import { CorporatePage } from "@/components/corporate-page";
 import { ConsultationForm } from "@/components/consultation-form";
 
@@ -99,6 +99,33 @@ export default function ContactPage() {
                       </span>
                     </div>
                   </a>
+
+                  {/* Office Locations Box */}
+                  <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-2xs space-y-3">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                      <span className="text-[11px] font-bold text-[#0B1F40] uppercase tracking-wider flex items-center gap-1.5">
+                        <Building2 size={13} className="text-[#124BFF]" /> Registered Offices
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-400">Est. 2019</span>
+                    </div>
+                    
+                    <div className="space-y-2 text-xs">
+                      <div className="flex items-start gap-2">
+                        <MapPin size={14} className="text-[#124BFF] shrink-0 mt-0.5" />
+                        <div>
+                          <strong className="text-slate-800 block text-[11px]">1st / Main Office (Headquarters):</strong>
+                          <p className="text-slate-600 text-[11px]">No. 24/25, Anna Street, Madhavaram, Chennai - 600060, Tamil Nadu</p>
+                        </div>
+                      </div>
+                      <div className="flex items-start gap-2 pt-1 border-t border-slate-50">
+                        <MapPin size={14} className="text-slate-400 shrink-0 mt-0.5" />
+                        <div>
+                          <strong className="text-slate-700 block text-[11px]">Secondary Office:</strong>
+                          <p className="text-slate-500 text-[11px]">Mahalakshmi Nagar, GNT Road, Red Hills, Naravarikuppam, Tamil Nadu - 600052</p>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
 

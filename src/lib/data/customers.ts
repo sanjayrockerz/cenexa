@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { CustomerEntity } from "@/types/admin";
-import { INITIAL_CUSTOMERS } from "./master-data-fixtures";
 import { recordAudit } from "./audit";
 import { getSupabaseClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/env";
+import { getDb, saveDb } from "./db";
 
 export const customerSchema = z.object({
   companyName: z.string().min(2, "Company name must be at least 2 characters."),
@@ -19,13 +19,11 @@ export const customerSchema = z.object({
 
 export type CustomerInput = z.infer<typeof customerSchema>;
 
-// In-memory store initialized with realistic master data fixtures
-const customersStore: CustomerEntity[] = [...INITIAL_CUSTOMERS];
-let customerSeq = 6;
-
 function generateNextCustomerCode(): string {
-  const code = `CUS-${customerSeq.toString().padStart(4, "0")}`;
-  customerSeq++;
+  const db = getDb();
+  const code = `CUS-${db.meta.customerSeq.toString().padStart(4, "0")}`;
+  db.meta.customerSeq++;
+  saveDb(db);
   return code;
 }
 
@@ -75,12 +73,12 @@ export async function getCustomers(options?: {
         }
       }
     } catch {
-      // Fall through to memory store if database is offline
+      // Fall through to local database
     }
   }
 
-  // Memory store filtering
-  const result = customersStore.filter((c) => {
+  const db = getDb();
+  const result = db.customers.filter((c) => {
     const matchesQuery =
       !query ||
       c.companyName.toLowerCase().includes(query) ||
@@ -119,19 +117,21 @@ export async function getCustomers(options?: {
 }
 
 export async function getCustomerById(id: string): Promise<CustomerEntity | null> {
-  const customer = customersStore.find((c) => c.id === id || c.code === id);
+  const db = getDb();
+  const customer = db.customers.find((c) => c.id === id || c.code === id);
   return customer || null;
 }
 
 export async function checkCustomerDuplicate(companyName: string, email: string, excludeId?: string): Promise<{ isDuplicate: boolean; reason?: string }> {
-  const nameMatch = customersStore.find(
+  const db = getDb();
+  const nameMatch = db.customers.find(
     (c) => c.companyName.toLowerCase() === companyName.toLowerCase().trim() && c.id !== excludeId
   );
   if (nameMatch) {
     return { isDuplicate: true, reason: `Company name "${companyName}" is already registered (${nameMatch.code}).` };
   }
 
-  const emailMatch = customersStore.find(
+  const emailMatch = db.customers.find(
     (c) => c.email.toLowerCase() === email.toLowerCase().trim() && c.id !== excludeId
   );
   if (emailMatch) {
@@ -152,9 +152,10 @@ export async function createCustomer(input: CustomerInput): Promise<{ success: b
     return { success: false, error: dup.reason };
   }
 
+  const code = generateNextCustomerCode();
   const newCustomer: CustomerEntity = {
     id: `cus-${Date.now().toString(36)}`,
-    code: generateNextCustomerCode(),
+    code,
     companyName: input.companyName.trim(),
     contactPerson: input.contactPerson.trim(),
     phone: input.phone.trim(),
@@ -168,7 +169,9 @@ export async function createCustomer(input: CustomerInput): Promise<{ success: b
     updatedAt: new Date().toISOString(),
   };
 
-  customersStore.unshift(newCustomer);
+  const db = getDb();
+  db.customers.unshift(newCustomer);
+  saveDb(db);
 
   await recordAudit({
     action: "CUSTOMER_CREATED",
@@ -181,15 +184,16 @@ export async function createCustomer(input: CustomerInput): Promise<{ success: b
 }
 
 export async function updateCustomer(id: string, input: Partial<CustomerInput>): Promise<{ success: boolean; customer?: CustomerEntity; error?: string }> {
-  const idx = customersStore.findIndex((c) => c.id === id);
+  const db = getDb();
+  const idx = db.customers.findIndex((c) => c.id === id || c.code === id);
   if (idx === -1) {
     return { success: false, error: "Customer not found." };
   }
 
   if (input.companyName || input.email) {
     const dup = await checkCustomerDuplicate(
-      input.companyName || customersStore[idx].companyName,
-      input.email || customersStore[idx].email,
+      input.companyName || db.customers[idx].companyName,
+      input.email || db.customers[idx].email,
       id
     );
     if (dup.isDuplicate) {
@@ -197,14 +201,15 @@ export async function updateCustomer(id: string, input: Partial<CustomerInput>):
     }
   }
 
-  const existing = customersStore[idx];
+  const existing = db.customers[idx];
   const updated: CustomerEntity = {
     ...existing,
     ...input,
     updatedAt: new Date().toISOString(),
   };
 
-  customersStore[idx] = updated;
+  db.customers[idx] = updated;
+  saveDb(db);
 
   await recordAudit({
     action: "CUSTOMER_UPDATED",
@@ -223,4 +228,3 @@ export async function archiveCustomer(id: string): Promise<{ success: boolean; e
 export async function restoreCustomer(id: string): Promise<{ success: boolean; error?: string }> {
   return updateCustomer(id, { status: "ACTIVE" });
 }
-

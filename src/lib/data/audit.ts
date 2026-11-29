@@ -1,26 +1,27 @@
 import { getSupabaseClient } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/env";
+import { getDb, saveDb } from "./db";
 
 export interface AuditEntry {
   action: string;
   entityType:
-    | "CUSTOMER"
-    | "SERVICE"
-    | "PROJECT"
-    | "WORKER"
-    | "SECURITY"
-    | "INVOICE"
-    | "ADVANCE_ORDER"
-    | "EMI_PLAN"
-    | "PAYMENT"
-    | "REFUND"
-    | "EXPENSE"
-    | "LEAD"
-    | "EVENT"
-    | "FINANCE"
-    | "REFERRAL"
-    | "WEBSITE"
-    | "SETTINGS";
+  | "CUSTOMER"
+  | "SERVICE"
+  | "PROJECT"
+  | "WORKER"
+  | "SECURITY"
+  | "INVOICE"
+  | "ADVANCE_ORDER"
+  | "EMI_PLAN"
+  | "PAYMENT"
+  | "REFUND"
+  | "EXPENSE"
+  | "LEAD"
+  | "EVENT"
+  | "FINANCE"
+  | "REFERRAL"
+  | "WEBSITE"
+  | "SETTINGS";
   entityId?: string;
   metadata?: Record<string, unknown>;
 }
@@ -29,6 +30,8 @@ export const MEMORY_AUDIT_LOGS: Array<AuditEntry & { id: string; actorEmail: str
 
 export async function recordAudit(entry: AuditEntry): Promise<void> {
   const actorEmail = "admin@cenexa.com";
+  const timestamp = new Date().toISOString();
+  const id = "aud-" + Math.random().toString(36).substring(2, 9);
 
   if (isSupabaseConfigured()) {
     try {
@@ -48,15 +51,30 @@ export async function recordAudit(entry: AuditEntry): Promise<void> {
     }
   }
 
-  // In-memory audit persistence for demo / offline mode
-  MEMORY_AUDIT_LOGS.unshift({
-    id: "aud-" + Math.random().toString(36).substring(2, 9),
-    actorEmail,
-    action: entry.action,
-    entityType: entry.entityType,
-    entityId: entry.entityId,
-    metadata: entry.metadata,
-    timestamp: new Date().toISOString(),
-  });
+  // Persistent local audit logging
+  try {
+    const db = getDb();
+    const record = {
+      id,
+      actorEmail,
+      action: entry.action,
+      entityType: entry.entityType,
+      entityId: entry.entityId,
+      metadata: entry.metadata,
+      timestamp,
+    };
+    db.audit_logs.unshift(record);
+    saveDb(db);
+    MEMORY_AUDIT_LOGS.unshift(record);
+  } catch (err) {
+    MEMORY_AUDIT_LOGS.unshift({
+      id,
+      actorEmail,
+      action: entry.action,
+      entityType: entry.entityType,
+      entityId: entry.entityId,
+      metadata: entry.metadata,
+      timestamp,
+    });
+  }
 }
-

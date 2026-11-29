@@ -1,12 +1,9 @@
 import { z } from "zod";
 import { AdvanceOrderEntity, AdvanceInstalmentEntity } from "@/types/admin";
-import { INITIAL_ADVANCES, INITIAL_CUSTOMERS } from "./master-data-fixtures";
 import { isSupabaseConfigured } from "@/lib/env";
 import { getSupabaseClient } from "@/lib/supabase/client";
 import { recordAudit } from "./audit";
-
-const inMemoryAdvances: AdvanceOrderEntity[] = [...INITIAL_ADVANCES];
-let nextAdvanceCode = 3;
+import { getDb, saveDb } from "./db";
 
 export const advanceInstalmentInputSchema = z.object({
   amountPaise: z.number().int().min(1, "Amount must be greater than zero"),
@@ -70,11 +67,12 @@ export async function getAdvanceOrders(division?: "COMBINED" | "WEB_DEV" | "DIGI
         }
       }
     } catch {
-      // Fall through to in-memory store
+      // Fall through to database store
     }
   }
 
-  let list = [...inMemoryAdvances];
+  const db = getDb();
+  let list = [...db.advances];
   if (division && division !== "COMBINED") {
     list = list.filter((a) => a.businessDivision === division);
   }
@@ -82,8 +80,8 @@ export async function getAdvanceOrders(division?: "COMBINED" | "WEB_DEV" | "DIGI
 }
 
 export async function getAdvanceOrderById(id: string): Promise<AdvanceOrderEntity | null> {
-  const all = await getAdvanceOrders();
-  return all.find((a) => a.id === id || a.advanceNumber === id) || null;
+  const db = getDb();
+  return db.advances.find((a) => a.id === id || a.advanceNumber === id) || null;
 }
 
 export async function createAdvanceOrder(
@@ -91,9 +89,10 @@ export async function createAdvanceOrder(
   actorEmail = "admin@cenexa.com"
 ): Promise<AdvanceOrderEntity> {
   const validated = createAdvanceOrderSchema.parse(input);
+  const db = getDb();
 
-  const customer = INITIAL_CUSTOMERS.find((c) => c.id === validated.customerId);
-  const advCode = `ADV-${String(nextAdvanceCode++).padStart(4, "0")}`;
+  const customer = db.customers.find((c) => c.id === validated.customerId || c.code === validated.customerId);
+  const advCode = `ADV-${String(db.meta.advanceSeq++).padStart(4, "0")}`;
 
   let totalReceived = 0;
   const instalments: AdvanceInstalmentEntity[] = validated.instalments.map((inst, idx) => {
@@ -134,7 +133,8 @@ export async function createAdvanceOrder(
     updatedAt: new Date().toISOString(),
   };
 
-  inMemoryAdvances.unshift(newAdvance);
+  db.advances.unshift(newAdvance);
+  saveDb(db);
 
   await recordAudit({
     action: "CREATE_ADVANCE_ORDER",
@@ -156,7 +156,8 @@ export async function markAdvanceInstalmentPaid(
   paymentMode: string,
   actorEmail = "admin@cenexa.com"
 ): Promise<AdvanceOrderEntity> {
-  const adv = inMemoryAdvances.find((a) => a.id === advanceId || a.advanceNumber === advanceId);
+  const db = getDb();
+  const adv = db.advances.find((a) => a.id === advanceId || a.advanceNumber === advanceId);
   if (!adv) throw new Error("Advance order not found");
 
   const inst = adv.instalments.find((i) => i.id === instalmentId);
@@ -173,6 +174,24 @@ export async function markAdvanceInstalmentPaid(
   const nextPending = adv.instalments.find((i) => i.status !== "PAID");
   adv.nextDueDate = nextPending?.dueDate;
   adv.updatedAt = new Date().toISOString();
+
+  // Also record payment entry
+  const payCode = `PAY-${String(db.meta.paymentSeq++).padStart(4, "0")}`;
+  db.payments.unshift({
+    id: `pay-${Date.now()}`,
+    paymentNumber: payCode,
+    customerId: adv.customerId,
+    customerName: adv.customerName,
+    businessDivision: adv.businessDivision,
+    amountPaise: inst.amountPaise,
+    paymentMode: (paymentMode as "CASH" | "CARD" | "UPI_QR" | "BANK_TRANSFER" | "CHEQUE") || "UPI_QR",
+    paymentDate: inst.paidDate,
+    referenceNote: `Advance instalment payment for ${adv.advanceNumber}`,
+    allocationType: "ADVANCE_DEPOSIT",
+    createdAt: new Date().toISOString(),
+  });
+
+  saveDb(db);
 
   await recordAudit({
     action: "RECORD_ADVANCE_INSTALMENT_PAYMENT",

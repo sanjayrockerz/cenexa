@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { ProjectEntity, ProjectServiceAssignment, ProjectWorkerAssignment, ProjectMilestoneItem } from "@/types/admin";
-import { INITIAL_PROJECTS } from "./master-data-fixtures";
 import { recordAudit } from "./audit";
 import { getCustomerById } from "./customers";
+import { getDb, saveDb } from "./db";
 
 export const projectServiceInputSchema = z.object({
   serviceId: z.string().min(1, "Service ID is required."),
@@ -36,12 +36,11 @@ export const projectSchema = z.object({
 
 export type ProjectInput = z.infer<typeof projectSchema>;
 
-const projectsStore: ProjectEntity[] = [...INITIAL_PROJECTS];
-let projectSeq = 5;
-
 function generateNextProjectCode(): string {
-  const code = `PRJ-${projectSeq.toString().padStart(4, "0")}`;
-  projectSeq++;
+  const db = getDb();
+  const code = `PRJ-${db.meta.projectSeq.toString().padStart(4, "0")}`;
+  db.meta.projectSeq++;
+  saveDb(db);
   return code;
 }
 
@@ -58,7 +57,8 @@ export async function getProjects(options?: {
   const customerId = options?.customerId;
   const workerId = options?.workerId;
 
-  return projectsStore.filter((p) => {
+  const db = getDb();
+  return db.projects.filter((p) => {
     const matchesQuery =
       !query ||
       p.name.toLowerCase().includes(query) ||
@@ -83,7 +83,8 @@ export async function getProjects(options?: {
 }
 
 export async function getProjectById(id: string): Promise<ProjectEntity | null> {
-  const p = projectsStore.find((item) => item.id === id || item.code === id);
+  const db = getDb();
+  const p = db.projects.find((item) => item.id === id || item.code === id);
   return p || null;
 }
 
@@ -129,9 +130,10 @@ export async function createProject(input: ProjectInput): Promise<{ success: boo
     status: m.status,
   }));
 
+  const code = generateNextProjectCode();
   const newProject: ProjectEntity = {
     id: `prj-${Date.now().toString(36)}`,
-    code: generateNextProjectCode(),
+    code,
     name: input.name.trim(),
     customerId: customer.id,
     customerName: customer.companyName,
@@ -149,7 +151,9 @@ export async function createProject(input: ProjectInput): Promise<{ success: boo
     updatedAt: new Date().toISOString(),
   };
 
-  projectsStore.unshift(newProject);
+  const freshDb = getDb();
+  freshDb.projects.unshift(newProject);
+  saveDb(freshDb);
 
   await recordAudit({
     action: "PROJECT_CREATED",
@@ -167,12 +171,13 @@ export async function createProject(input: ProjectInput): Promise<{ success: boo
 }
 
 export async function updateProjectStatus(id: string, newStatus: ProjectEntity["status"]): Promise<{ success: boolean; project?: ProjectEntity; error?: string }> {
-  const idx = projectsStore.findIndex((p) => p.id === id);
+  const db = getDb();
+  const idx = db.projects.findIndex((p) => p.id === id || p.code === id);
   if (idx === -1) {
     return { success: false, error: "Project not found." };
   }
 
-  const existing = projectsStore[idx];
+  const existing = db.projects[idx];
   const updated: ProjectEntity = {
     ...existing,
     status: newStatus,
@@ -180,7 +185,8 @@ export async function updateProjectStatus(id: string, newStatus: ProjectEntity["
     updatedAt: new Date().toISOString(),
   };
 
-  projectsStore[idx] = updated;
+  db.projects[idx] = updated;
+  saveDb(db);
 
   await recordAudit({
     action: "PROJECT_STATUS_UPDATED",
@@ -193,12 +199,13 @@ export async function updateProjectStatus(id: string, newStatus: ProjectEntity["
 }
 
 export async function updateProject(id: string, input: Partial<ProjectInput>): Promise<{ success: boolean; project?: ProjectEntity; error?: string }> {
-  const idx = projectsStore.findIndex((p) => p.id === id);
+  const db = getDb();
+  const idx = db.projects.findIndex((p) => p.id === id || p.code === id);
   if (idx === -1) {
     return { success: false, error: "Project not found." };
   }
 
-  const existing = projectsStore[idx];
+  const existing = db.projects[idx];
   let totalAgreedValue = existing.agreedValuePaise;
   let services = existing.services;
 
@@ -232,7 +239,8 @@ export async function updateProject(id: string, input: Partial<ProjectInput>): P
     updatedAt: new Date().toISOString(),
   };
 
-  projectsStore[idx] = updated;
+  db.projects[idx] = updated;
+  saveDb(db);
 
   await recordAudit({
     action: "PROJECT_UPDATED",

@@ -6,5 +6,78 @@ import { CorporatePage } from "./corporate-page";
 
 export function ServicePage({ slug }: { slug: ServiceSlug }) {
   const service = serviceDetails[slug];
-  return <CorporatePage><PageHero eyebrow={service.eyebrow} title={service.title} description={service.description}><Link href="/contact" className="cx-button cx-button--light">Talk about your project <ArrowRight size={15} /></Link><Link href="/services" className="cx-button cx-button--outline-light">All services</Link></PageHero><section className="cx-content-section cx-container"><div className="cx-two-column"><div><p className="cx-eyebrow">Why it matters</p><h2 className="cx-display-title">{service.benefit}</h2></div><TrustNote>Built around your business, with clear scope and regular reviews.</TrustNote></div><div className="cx-section-divider" /><SectionHeading eyebrow="What we can build" title="Capabilities that support the real work." description="The exact scope is shaped around your goals, team and existing tools."/><ServiceFeatureGrid features={[...service.features]} /></section><section className="cx-content-section cx-content-section--soft"><div className="cx-container"><SectionHeading eyebrow="Delivery approach" title="A calm path from first conversation to useful launch."/><div className="cx-process-grid">{service.process.map((step, index) => <article key={step}><span>0{index + 1}</span><CheckCircle2 size={18} /><h3>{step}</h3></article>)}</div></div></section><section className="cx-content-section cx-container"><div className="cx-related"><div><p className="cx-eyebrow">Related routes</p><h2 className="cx-display-title">Connect the next piece.</h2></div><div className="cx-related-links"><Link href="/industries">See industries <ArrowRight size={14} /></Link><Link href="/process">How we work <ArrowRight size={14} /></Link><Link href="/faq">Read FAQs <ArrowRight size={14} /></Link></div></div></section><div className="cx-container"><ConsultationCta title={`Let’s shape your ${service.title.toLowerCase()} project.`} /></div></CorporatePage>;
+  return (
+    <CorporatePage>
+      <PageHero eyebrow={service.eyebrow} title={service.title} description={service.description}>
+        <Link href="/contact" className="cx-button cx-button--light">
+          Talk about your project <ArrowRight size={15} />
+        </Link>
+        <Link href="/services" className="cx-button cx-button--outline-light">
+          All services
+        </Link>
+      </PageHero>
+
+      <section className="cx-content-section cx-container">
+        <div className="cx-two-column">
+          <div>
+            <p className="cx-eyebrow">Why it matters</p>
+            <h2 className="cx-display-title">{service.benefit}</h2>
+          </div>
+          <TrustNote>Built around your business, with clear scope and regular reviews.</TrustNote>
+        </div>
+        <div className="cx-section-divider" />
+        <SectionHeading
+          eyebrow="What we can build"
+          title="Capabilities that support the real work."
+          description="The exact scope is shaped around your goals, team and existing tools."
+        />
+        <ServiceFeatureGrid features={[...service.features]} />
+      </section>
+
+      <section className="cx-content-section cx-content-section--soft">
+        <div className="cx-container">
+          <SectionHeading
+            eyebrow="Delivery approach"
+            title="A calm path from first conversation to useful launch."
+          />
+          <div className="cx-process-grid">
+            {service.process.map((step, index) => (
+              <article key={step}>
+                <span>0{index + 1}</span>
+                <CheckCircle2 size={18} />
+                <h3>{step}</h3>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="cx-content-section cx-container">
+        <div className="cx-related">
+          <div>
+            <p className="cx-eyebrow">Related routes</p>
+            <h2 className="cx-display-title">Connect the next piece.</h2>
+          </div>
+          <div className="cx-related-links">
+            <Link href="/industries">
+              <span>See industries</span>
+              <ArrowRight size={16} />
+            </Link>
+            <Link href="/process">
+              <span>How we work</span>
+              <ArrowRight size={16} />
+            </Link>
+            <Link href="/faq">
+              <span>Read FAQs</span>
+              <ArrowRight size={16} />
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      <div className="cx-container">
+        <ConsultationCta title={`Let’s shape your ${service.title.toLowerCase()} project.`} />
+      </div>
+    </CorporatePage>
+  );
 }

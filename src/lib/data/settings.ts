@@ -1,19 +1,31 @@
 import { AgencySettingsEntity } from "@/types/admin";
-import { DEFAULT_AGENCY_SETTINGS } from "./master-data-fixtures";
-
-let currentSettings: AgencySettingsEntity = { ...DEFAULT_AGENCY_SETTINGS };
+import { getDb, saveDb } from "./db";
+import { recordAudit } from "./audit";
 
 export async function getAgencySettings(): Promise<AgencySettingsEntity> {
-  return currentSettings;
+  const db = getDb();
+  return db.settings;
 }
 
 export async function updateAgencySettings(
-  input: Partial<AgencySettingsEntity>
+  input: Partial<AgencySettingsEntity>,
+  actorEmail = "admin@cenexa.com"
 ): Promise<AgencySettingsEntity> {
-  currentSettings = {
-    ...currentSettings,
+  const db = getDb();
+  db.settings = {
+    ...db.settings,
     ...input,
   };
+  saveDb(db);
 
-  return currentSettings;
+  await recordAudit({
+    action: "UPDATE_AGENCY_SETTINGS",
+    entityType: "SETTINGS",
+    metadata: {
+      updatedFields: Object.keys(input),
+      companyName: db.settings.companyName,
+    },
+  });
+
+  return db.settings;
 }

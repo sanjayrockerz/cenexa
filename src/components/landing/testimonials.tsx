@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { ArrowRight, Check, Play, Video, X, Star, Sparkles, Loader2 } from "lucide-react";
 import { INITIAL_WEBSITE_REVIEWS, INITIAL_VIDEO_TESTIMONIALS } from "@/lib/data/master-data-fixtures";
-import { WebsiteReviewEntity } from "@/types/admin";
+import { WebsiteReviewEntity, VideoTestimonialEntity } from "@/types/admin";
 
 export function GoogleReviewsSection() {
   const [reviews, setReviews] = useState<WebsiteReviewEntity[]>(
@@ -409,8 +409,34 @@ export function GoogleReviewsSection() {
 }
 
 export function VideoTestimonialsSection() {
-  const publishedVideos = INITIAL_VIDEO_TESTIMONIALS.filter((v) => v.status === "PUBLISHED");
+  const [visible, setVisible] = useState(true);
+  const [publishedVideos, setPublishedVideos] = useState<VideoTestimonialEntity[]>(
+    INITIAL_VIDEO_TESTIMONIALS.filter((v) => v.status === "PUBLISHED") as VideoTestimonialEntity[]
+  );
   const [activeVideo, setActiveVideo] = useState<{ title: string; url: string; customer: string } | null>(null);
+
+  useEffect(() => {
+    async function syncSettings() {
+      try {
+        const { getWebsitePublicSettings, getVideoTestimonials } = await import("@/lib/data/website-content");
+        const [s, vids] = await Promise.all([
+          getWebsitePublicSettings(),
+          getVideoTestimonials({ status: "PUBLISHED" }),
+        ]);
+        if (s.testimonialsSectionVisible === false) {
+          setVisible(false);
+        } else {
+          setVisible(true);
+        }
+        if (vids && vids.length > 0) {
+          setPublishedVideos(vids);
+        }
+      } catch {}
+    }
+    syncSettings();
+  }, []);
+
+  if (!visible) return null;
 
   return (
     <section id="testimonials" className="cx-videos-section py-16 md:py-20 bg-[#f8fbff] border-t border-slate-200/80" aria-labelledby="videos-heading">
@@ -476,7 +502,7 @@ export function VideoTestimonialsSection() {
                   </button>
 
                   <span className="absolute bottom-3 right-3 z-10 px-2 py-0.5 rounded-md bg-black/70 text-white text-[11px] font-mono">
-                    {Math.floor(video.videoDurationSeconds / 60)}:{(video.videoDurationSeconds % 60).toString().padStart(2, "0")}
+                    {Math.floor((video.videoDurationSeconds || 0) / 60)}:{((video.videoDurationSeconds || 0) % 60).toString().padStart(2, "0")}
                   </span>
                 </div>
 
@@ -554,44 +580,36 @@ export function VideoTestimonialsSection() {
 }
 
 export function FinalConsultationBanner() {
-  const whatsappUrl =
-    "https://wa.me/919994981576?text=" +
-    encodeURIComponent("Hello Cenexa Systems, I would like to schedule a free consultation.");
-
   return (
-    <section className="cx-cta-banner-section py-14 md:py-20 bg-white" aria-label="Final consultation call to action">
+    <section className="cx-cta-banner-section py-8 md:py-12 bg-white" aria-label="Final consultation call to action">
       <div className="cx-container">
-        <div className="relative overflow-hidden rounded-3xl bg-[#124BFF] text-white p-8 md:p-12 lg:p-14 shadow-xl">
-          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-8">
-            <div className="max-w-xl">
-              <span className="inline-block px-3 py-1 rounded-full bg-white/15 text-white text-[11px] font-bold tracking-wider uppercase mb-3">
-                LET US BUILD TOGETHER
-              </span>
-              <h2 className="text-3xl sm:text-4xl lg:text-[42px] font-extrabold tracking-tight text-white leading-tight">
-                Ready to grow your business? <br />
-                Let us talk.
-              </h2>
-              <p className="text-white/90 text-sm md:text-base mt-3 leading-relaxed">
-                Tell us what you need. We will help you find the right next step.
-              </p>
-            </div>
+        <div className="cx-cta-band">
+          <div className="cx-cta-band__content">
+            <span className="cx-cta-band__eyebrow">
+              START A CONVERSATION
+            </span>
+            <h2 className="cx-cta-band__heading">
+              Have a project in mind? <br />
+              Let&apos;s build it together.
+            </h2>
+            <p className="cx-cta-band__description">
+              Tell us what you&apos;re building, improving or automating. We&apos;ll help you find the right next step.
+            </p>
+          </div>
 
-            <div className="flex flex-col gap-3 w-full sm:w-auto min-w-[220px] shrink-0">
-              <Link
-                href="/contact"
-                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-white text-[#124BFF] font-bold text-sm shadow-md hover:bg-slate-50 transition-all text-center"
-              >
-                Get a Free Consultation <ArrowRight size={15} />
-              </Link>
-              <a
-                href={whatsappUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl border border-white/40 text-white font-bold text-sm hover:bg-white/10 transition-all text-center"
-              >
-                Chat on WhatsApp
-              </a>
-            </div>
+          <div className="cx-cta-band__actions">
+            <Link
+              href="/contact"
+              className="cx-cta-btn cx-cta-btn--primary"
+            >
+              Get a Free Consultation <ArrowRight size={15} />
+            </Link>
+            <Link
+              href="/services"
+              className="cx-cta-btn cx-cta-btn--secondary"
+            >
+              Explore services
+            </Link>
           </div>
         </div>
       </div>

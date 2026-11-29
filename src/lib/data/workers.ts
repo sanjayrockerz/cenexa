@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { WorkerEntity, WorkerCompensation } from "@/types/admin";
-import { INITIAL_WORKERS } from "./master-data-fixtures";
 import { recordAudit } from "./audit";
 import { isMfaStepUpActive } from "@/lib/auth/mfa";
+import { getDb, saveDb } from "./db";
 
 export const workerCompensationSchema = z.object({
   monthlySalaryRupees: z.number().min(0).default(0),
@@ -28,12 +28,11 @@ export const workerSchema = z.object({
 
 export type WorkerInput = z.infer<typeof workerSchema>;
 
-const workersStore: WorkerEntity[] = [...INITIAL_WORKERS];
-let workerSeq = 4;
-
 function generateNextWorkerCode(): string {
-  const code = `WRK-${workerSeq.toString().padStart(4, "0")}`;
-  workerSeq++;
+  const db = getDb();
+  const code = `WRK-${db.meta.workerSeq.toString().padStart(4, "0")}`;
+  db.meta.workerSeq++;
+  saveDb(db);
   return code;
 }
 
@@ -51,7 +50,8 @@ export async function getWorkers(options?: {
   const stepUpActive = await isMfaStepUpActive();
   const allowCompensation = Boolean(options?.includeCompensation && stepUpActive);
 
-  return workersStore
+  const db = getDb();
+  return db.workers
     .filter((w) => {
       const matchesQuery =
         !query ||
@@ -80,7 +80,8 @@ export async function getWorkers(options?: {
 }
 
 export async function getWorkerById(id: string, includeCompensation = false): Promise<WorkerEntity | null> {
-  const w = workersStore.find((item) => item.id === id || item.code === id);
+  const db = getDb();
+  const w = db.workers.find((item) => item.id === id || item.code === id);
   if (!w) return null;
 
   const stepUpActive = await isMfaStepUpActive();
@@ -99,8 +100,9 @@ export async function createWorker(input: WorkerInput): Promise<{ success: boole
     return { success: false, error: parsed.error.issues[0].message };
   }
 
+  const db = getDb();
   // Duplicate email check
-  const existing = workersStore.find((w) => w.email.toLowerCase() === input.email.toLowerCase().trim());
+  const existing = db.workers.find((w) => w.email.toLowerCase() === input.email.toLowerCase().trim());
   if (existing) {
     return { success: false, error: `Worker with email "${input.email}" already exists (${existing.code}).` };
   }
@@ -122,9 +124,10 @@ export async function createWorker(input: WorkerInput): Promise<{ success: boole
     compensation.workerId = newId;
   }
 
+  const code = generateNextWorkerCode();
   const newWorker: WorkerEntity = {
     id: newId,
-    code: generateNextWorkerCode(),
+    code,
     fullName: input.fullName.trim(),
     phone: input.phone.trim(),
     email: input.email.toLowerCase().trim(),
@@ -140,7 +143,9 @@ export async function createWorker(input: WorkerInput): Promise<{ success: boole
     updatedAt: new Date().toISOString(),
   };
 
-  workersStore.unshift(newWorker);
+  const freshDb = getDb();
+  freshDb.workers.unshift(newWorker);
+  saveDb(freshDb);
 
   await recordAudit({
     action: "WORKER_CREATED",
@@ -153,12 +158,13 @@ export async function createWorker(input: WorkerInput): Promise<{ success: boole
 }
 
 export async function updateWorker(id: string, input: Partial<WorkerInput>): Promise<{ success: boolean; worker?: WorkerEntity; error?: string }> {
-  const idx = workersStore.findIndex((w) => w.id === id);
+  const db = getDb();
+  const idx = db.workers.findIndex((w) => w.id === id || w.code === id);
   if (idx === -1) {
     return { success: false, error: "Worker not found." };
   }
 
-  const existing = workersStore[idx];
+  const existing = db.workers[idx];
 
   let compensation = existing.compensation;
   if (input.compensation) {
@@ -186,7 +192,8 @@ export async function updateWorker(id: string, input: Partial<WorkerInput>): Pro
     updatedAt: new Date().toISOString(),
   };
 
-  workersStore[idx] = updated;
+  db.workers[idx] = updated;
+  saveDb(db);
 
   await recordAudit({
     action: "WORKER_UPDATED",

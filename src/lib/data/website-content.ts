@@ -10,6 +10,7 @@ import {
   INITIAL_WEBSITE_SETTINGS,
 } from "./master-data-fixtures";
 import { recordAudit } from "./audit";
+import { getDb, saveDb } from "./db";
 
 // In-memory data stores for client admin & demo execution
 const inMemoryReviews: WebsiteReviewEntity[] = [...INITIAL_WEBSITE_REVIEWS];
@@ -260,6 +261,12 @@ export async function deleteVideoTestimonial(id: string): Promise<boolean> {
 // ==============================================================================
 
 export async function getWebsitePublicSettings(): Promise<WebsitePublicSettingsEntity> {
+  try {
+    const db = getDb();
+    if ((db as any).website_settings) {
+      return { ...inMemorySettings, ...(db as any).website_settings };
+    }
+  } catch {}
   return { ...inMemorySettings };
 }
 
@@ -275,6 +282,12 @@ export async function updateWebsitePublicSettings(
     },
     updatedAt: new Date().toISOString(),
   };
+
+  try {
+    const db = getDb();
+    (db as any).website_settings = inMemorySettings;
+    saveDb(db);
+  } catch {}
 
   await recordAudit({
     action: "UPDATE_WEBSITE_PUBLIC_SETTINGS",

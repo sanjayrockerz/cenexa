@@ -1,0 +1,733 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  ArrowLeft,
+  Plus,
+  Trash2,
+  Receipt,
+  FileCheck,
+  Printer,
+  Download,
+  AlertCircle,
+  Loader2,
+} from "lucide-react";
+import { CustomerEntity, ServiceEntity, ProjectEntity } from "@/types/admin";
+import { getCustomers } from "@/lib/data/customers";
+import { getServices } from "@/lib/data/services";
+import { getProjects } from "@/lib/data/projects";
+import { createInvoice } from "@/lib/data/invoices";
+import { numberToIndianRupeesWords, formatIndianRupees } from "@/lib/utils/currency";
+
+export default function NewInvoiceWorkspacePage() {
+  const router = useRouter();
+
+  const [customers, setCustomers] = useState<CustomerEntity[]>([]);
+  const [services, setServices] = useState<ServiceEntity[]>([]);
+  const [projects, setProjects] = useState<ProjectEntity[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  // Invoice Form State
+  const [invoiceType, setInvoiceType] = useState<"TAX_INVOICE" | "ADVANCE_INVOICE" | "CREDIT">("TAX_INVOICE");
+  const [selectedCustomerId, setSelectedCustomerId] = useState("");
+  const [selectedProjectId, setSelectedProjectId] = useState("");
+  const [issueDate, setIssueDate] = useState(() => new Date().toISOString().split("T")[0]);
+  const [dueDate, setDueDate] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 30);
+    return d.toISOString().split("T")[0];
+  });
+
+  // Line items
+  const [items, setItems] = useState<
+    {
+      id: string;
+      serviceId?: string;
+      description: string;
+      timeline: "One-time" | "Weekly" | "Monthly" | "Yearly";
+      quantity: number;
+      rate: number;
+    }[]
+  >([
+    {
+      id: "item-1",
+      description: "Website development",
+      timeline: "One-time",
+      quantity: 1,
+      rate: 50000,
+    },
+    {
+      id: "item-2",
+      description: "Hosting and domain",
+      timeline: "Yearly",
+      quantity: 1,
+      rate: 5000,
+    },
+    {
+      id: "item-3",
+      description: "UI/UX design",
+      timeline: "One-time",
+      quantity: 1,
+      rate: 5000,
+    },
+  ]);
+
+  // Discounts & Tax
+  const [discountType, setDiscountType] = useState<"NONE" | "FLAT" | "PERCENT">("NONE");
+  const [discountValue, setDiscountValue] = useState<number>(0);
+  const [gstMode, setGstMode] = useState<"NONE" | "INTRA_STATE" | "INTER_STATE">("NONE");
+  const [advanceAppliedRupees, setAdvanceAppliedRupees] = useState<number>(20000);
+  const [notes, setNotes] = useState("Payment due within 14 days of invoice date.");
+
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    async function loadMasterData() {
+      try {
+        const [cusRes, srvRes, prjRes] = await Promise.all([
+          getCustomers(),
+          getServices(),
+          getProjects(),
+        ]);
+        setCustomers(cusRes.customers);
+        setServices(srvRes);
+        setProjects(prjRes);
+
+        if (cusRes.customers.length > 0) {
+          setSelectedCustomerId(cusRes.customers[0].id);
+        }
+      } finally {
+        setLoading(false);
+      }
+    }
+    loadMasterData();
+  }, []);
+
+  const selectedCustomer = customers.find((c) => c.id === selectedCustomerId) || customers[0];
+  const customerProjects = projects.filter((p) => p.customerId === selectedCustomer?.id);
+  const selectedProject = projects.find((p) => p.id === selectedProjectId);
+
+  // Line Items Manipulation
+  const handleAddItem = () => {
+    setItems((prev) => [
+      ...prev,
+      {
+        id: `item-${Date.now()}`,
+        description: "Custom service line item",
+        timeline: "One-time",
+        quantity: 1,
+        rate: 10000,
+      },
+    ]);
+  };
+
+  const handleRemoveItem = (id: string) => {
+    if (items.length <= 1) return;
+    setItems((prev) => prev.filter((i) => i.id !== id));
+  };
+
+  const handleItemChange = (id: string, field: string, value: unknown) => {
+    setItems((prev) =>
+      prev.map((itm) => (itm.id === id ? { ...itm, [field]: value } : itm))
+    );
+  };
+
+  const handleSelectServicePreset = (id: string, serviceId: string) => {
+    const srv = services.find((s) => s.id === serviceId);
+    if (!srv) return;
+    const timelineLabel =
+      srv.defaultTimeline === "ONE_TIME"
+        ? "One-time"
+        : srv.defaultTimeline === "MONTHLY"
+        ? "Monthly"
+        : srv.defaultTimeline === "YEARLY"
+        ? "Yearly"
+        : "Weekly";
+
+    setItems((prev) =>
+      prev.map((itm) =>
+        itm.id === id
+          ? {
+              ...itm,
+              serviceId: srv.id,
+              description: srv.name,
+              rate: srv.defaultPricePaise / 100,
+              timeline: timelineLabel as "One-time" | "Weekly" | "Monthly" | "Yearly",
+            }
+          : itm
+      )
+    );
+  };
+
+  // Financial Calculations
+  const subtotal = items.reduce((sum, itm) => sum + (itm.rate || 0) * (itm.quantity || 1), 0);
+
+  let discount = 0;
+  if (discountType === "FLAT") {
+    discount = discountValue;
+  } else if (discountType === "PERCENT") {
+    discount = Math.round((subtotal * discountValue) / 100);
+  }
+  discount = Math.min(discount, subtotal);
+  const discountedSubtotal = subtotal - discount;
+
+  let gstAmount = 0;
+  if (gstMode !== "NONE") {
+    gstAmount = Math.round((discountedSubtotal * 18) / 100);
+  }
+
+  const invoiceTotal = discountedSubtotal + gstAmount;
+  const advanceApplied = Math.min(advanceAppliedRupees || 0, invoiceTotal);
+  const balancePayable = Math.max(0, invoiceTotal - advanceApplied);
+
+  const handleSave = async (status: "DRAFT" | "ISSUED") => {
+    setErrorMessage(null);
+    if (!selectedCustomerId) {
+      setErrorMessage("Please select a customer for this invoice.");
+      return;
+    }
+    if (items.length === 0) {
+      setErrorMessage("At least one line item is required.");
+      return;
+    }
+
+    setIsSubmitting(true);
+
+    try {
+      const division = selectedCustomer?.businessDivisions?.[0] || "WEB_DEV";
+
+      const created = await createInvoice({
+        customerId: selectedCustomerId,
+        businessDivision: division,
+        invoiceType: invoiceType === "CREDIT" ? "CREDIT" : invoiceType === "ADVANCE_INVOICE" ? "ADVANCE_INVOICE" : "TAX_INVOICE",
+        items: items.map((i) => ({
+          serviceId: i.serviceId,
+          description: i.description,
+          ratePaise: Math.round(i.rate * 100),
+          quantity: i.quantity,
+          billingTimeline: i.timeline === "One-time" ? "ONE_TIME" : i.timeline === "Monthly" ? "MONTHLY" : i.timeline === "Yearly" ? "YEARLY" : "WEEKLY",
+        })),
+        discountType: discountType === "FLAT" ? "FLAT_RUPEE" : discountType === "PERCENT" ? "PERCENTAGE" : undefined,
+        discountValue: discountType !== "NONE" ? discountValue : undefined,
+        gstEnabled: gstMode !== "NONE",
+        gstType: gstMode === "INTER_STATE" ? "INTER_STATE" : "INTRA_STATE",
+        gstRatePercent: gstMode !== "NONE" ? 18 : 0,
+        issueDate,
+        dueDate,
+        paymentMode: invoiceType === "CREDIT" ? "CREDIT" : undefined,
+        advanceAppliedPaise: advanceApplied * 100,
+        isDraft: status === "DRAFT",
+        notes,
+      });
+
+      if (created) {
+        router.push("/admin/finance/invoices");
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to save invoice.";
+      setErrorMessage(msg);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6 max-w-7xl mx-auto pb-16">
+      {/* Top Header & Breadcrumb Bar matching Reference Wireframe */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+        <div className="flex items-center gap-3">
+          <Link
+            href="/admin/finance/invoices"
+            className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+            title="Back to invoices"
+          >
+            <ArrowLeft size={18} />
+          </Link>
+          <div>
+            <div className="text-xs text-slate-400 font-medium">
+              Finance / Billing / <span className="font-bold text-slate-800">New Invoice</span>
+            </div>
+            <h1 className="text-xl font-black text-[#0B1F40] tracking-tight">Invoice Workspace</h1>
+          </div>
+        </div>
+
+        {/* Action Buttons: Save draft & Issue invoice */}
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            disabled={isSubmitting}
+            onClick={() => handleSave("DRAFT")}
+            className="px-4 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-xs transition-all shadow-xs cursor-pointer disabled:opacity-60"
+          >
+            Save draft
+          </button>
+          <button
+            type="button"
+            disabled={isSubmitting}
+            onClick={() => handleSave("ISSUED")}
+            className="px-5 py-2.5 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-md shadow-blue-500/10 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-60"
+          >
+            {isSubmitting ? (
+              <>
+                <Loader2 size={14} className="animate-spin" />
+                <span>Processing...</span>
+              </>
+            ) : (
+              <>
+                <FileCheck size={14} />
+                <span>Issue invoice</span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {errorMessage && (
+        <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
+          <AlertCircle size={16} className="text-rose-600 shrink-0" />
+          <span>{errorMessage}</span>
+        </div>
+      )}
+
+      {/* Main Two-Column Layout matching media_1795795175743_0e392926.png */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        {/* Left Column: Form & Line Items (approx 55%) */}
+        <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 p-6 sm:p-7 shadow-xs space-y-6">
+          <div>
+            <h2 className="text-xl font-black text-[#0B1F40] tracking-tight mb-4">
+              Create invoice
+            </h2>
+
+            {/* Billing Type Selector Pills */}
+            <div className="grid grid-cols-3 gap-2 p-1 bg-slate-100/80 rounded-xl">
+              <button
+                type="button"
+                onClick={() => setInvoiceType("TAX_INVOICE")}
+                className={`py-2 text-xs font-bold rounded-lg transition-all ${
+                  invoiceType === "TAX_INVOICE"
+                    ? "bg-white text-[#124BFF] shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Tax Invoice
+              </button>
+              <button
+                type="button"
+                onClick={() => setInvoiceType("ADVANCE_INVOICE")}
+                className={`py-2 text-xs font-bold rounded-lg transition-all ${
+                  invoiceType === "ADVANCE_INVOICE"
+                    ? "bg-white text-[#124BFF] shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Advance Invoice
+              </button>
+              <button
+                type="button"
+                onClick={() => setInvoiceType("CREDIT")}
+                className={`py-2 text-xs font-bold rounded-lg transition-all ${
+                  invoiceType === "CREDIT"
+                    ? "bg-white text-[#124BFF] shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Credit Invoice
+              </button>
+            </div>
+          </div>
+
+          {/* Customer & Project */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold text-slate-700">
+                Customer *
+              </label>
+              <select
+                value={selectedCustomerId}
+                onChange={(e) => setSelectedCustomerId(e.target.value)}
+                className="w-full h-11 px-3.5 rounded-xl border border-slate-200 text-xs text-slate-800 bg-white focus:outline-none focus:border-[#124BFF] focus:ring-2 focus:ring-[#124BFF]/20 transition-all cursor-pointer font-medium"
+              >
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.companyName} ({c.code})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold text-slate-700">
+                Project
+              </label>
+              <select
+                value={selectedProjectId}
+                onChange={(e) => setSelectedProjectId(e.target.value)}
+                className="w-full h-11 px-3.5 rounded-xl border border-slate-200 text-xs text-slate-800 bg-white focus:outline-none focus:border-[#124BFF] focus:ring-2 focus:ring-[#124BFF]/20 transition-all cursor-pointer"
+              >
+                <option value="">E-commerce Website (Default)</option>
+                {customerProjects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.code})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Invoice Date & Due Date */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold text-slate-700">
+                Invoice date *
+              </label>
+              <input
+                type="date"
+                value={issueDate}
+                onChange={(e) => setIssueDate(e.target.value)}
+                className="w-full h-11 px-3.5 rounded-xl border border-slate-200 text-xs text-slate-800 bg-white focus:outline-none focus:border-[#124BFF] focus:ring-2 focus:ring-[#124BFF]/20 transition-all font-medium"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold text-slate-700">
+                Due date *
+              </label>
+              <input
+                type="date"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+                className="w-full h-11 px-3.5 rounded-xl border border-slate-200 text-xs text-slate-800 bg-white focus:outline-none focus:border-[#124BFF] focus:ring-2 focus:ring-[#124BFF]/20 transition-all font-medium"
+              />
+            </div>
+          </div>
+
+          {/* Services & Line Items Table */}
+          <div className="space-y-3 pt-2">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                Services and line items
+              </h3>
+            </div>
+
+            <div className="border border-slate-200/90 rounded-xl overflow-hidden">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold">
+                  <tr>
+                    <th className="py-2.5 px-3">Service</th>
+                    <th className="py-2.5 px-2 w-24">Timeline</th>
+                    <th className="py-2.5 px-2 w-14">Qty</th>
+                    <th className="py-2.5 px-2 w-24">Rate (₹)</th>
+                    <th className="py-2.5 px-3 w-24 text-right">Amount</th>
+                    <th className="py-2.5 px-2 w-8"></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {items.map((item) => (
+                    <tr key={item.id} className="hover:bg-slate-50/50">
+                      <td className="p-2">
+                        <input
+                          type="text"
+                          value={item.description}
+                          onChange={(e) =>
+                            handleItemChange(item.id, "description", e.target.value)
+                          }
+                          className="w-full h-8 px-2 rounded-lg border border-slate-200 text-xs text-slate-800 font-medium focus:outline-none focus:border-[#124BFF]"
+                        />
+                      </td>
+                      <td className="p-2">
+                        <select
+                          value={item.timeline}
+                          onChange={(e) =>
+                            handleItemChange(item.id, "timeline", e.target.value)
+                          }
+                          className="w-full h-8 px-1.5 rounded-lg border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-[#124BFF]"
+                        >
+                          <option>One-time</option>
+                          <option>Weekly</option>
+                          <option>Monthly</option>
+                          <option>Yearly</option>
+                        </select>
+                      </td>
+                      <td className="p-2">
+                        <input
+                          type="number"
+                          min="1"
+                          value={item.quantity}
+                          onChange={(e) =>
+                            handleItemChange(item.id, "quantity", parseInt(e.target.value) || 1)
+                          }
+                          className="w-full h-8 px-2 text-center rounded-lg border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-[#124BFF]"
+                        />
+                      </td>
+                      <td className="p-2">
+                        <input
+                          type="number"
+                          min="0"
+                          value={item.rate}
+                          onChange={(e) =>
+                            handleItemChange(item.id, "rate", parseFloat(e.target.value) || 0)
+                          }
+                          className="w-full h-8 px-2 rounded-lg border border-slate-200 text-xs text-slate-800 font-mono text-right focus:outline-none focus:border-[#124BFF]"
+                        />
+                      </td>
+                      <td className="p-2 text-right font-mono font-bold text-slate-800">
+                        ₹{(item.rate * item.quantity).toLocaleString("en-IN")}
+                      </td>
+                      <td className="p-2 text-center">
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveItem(item.id)}
+                          className="text-slate-300 hover:text-rose-500 transition-colors p-1"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleAddItem}
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-[#124BFF] hover:underline cursor-pointer pt-1"
+            >
+              <Plus size={14} /> Add service or custom line item
+            </button>
+          </div>
+
+          {/* Summary Breakdown Inputs */}
+          <div className="pt-4 border-t border-slate-100 space-y-3 text-xs">
+            <div className="flex justify-between items-center text-slate-600">
+              <span>Subtotal</span>
+              <span className="font-mono font-bold text-slate-800">
+                ₹{subtotal.toLocaleString("en-IN")}
+              </span>
+            </div>
+
+            <div className="flex justify-between items-center gap-4">
+              <span className="text-slate-600">Discount</span>
+              <div className="flex items-center gap-2">
+                <select
+                  value={discountType}
+                  onChange={(e) => setDiscountType(e.target.value as "NONE" | "FLAT" | "PERCENT")}
+                  className="h-8 px-2 rounded-lg border border-slate-200 text-xs text-slate-700 bg-white"
+                >
+                  <option value="NONE">No discount</option>
+                  <option value="FLAT">Flat ₹</option>
+                  <option value="PERCENT">Percent %</option>
+                </select>
+                {discountType !== "NONE" && (
+                  <input
+                    type="number"
+                    min="0"
+                    value={discountValue}
+                    onChange={(e) => setDiscountValue(parseFloat(e.target.value) || 0)}
+                    placeholder="Value"
+                    className="w-20 h-8 px-2 rounded-lg border border-slate-200 text-xs text-right font-mono"
+                  />
+                )}
+                <span className="font-mono font-bold text-slate-800 w-24 text-right">
+                  -₹{discount.toLocaleString("en-IN")}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex justify-between items-center gap-4">
+              <span className="text-slate-600">GST (18%)</span>
+              <div className="flex items-center gap-2">
+                <select
+                  value={gstMode}
+                  onChange={(e) => setGstMode(e.target.value as "NONE" | "INTRA_STATE" | "INTER_STATE")}
+                  className="h-8 px-2 rounded-lg border border-slate-200 text-xs text-slate-700 bg-white"
+                >
+                  <option value="NONE">Not applied</option>
+                  <option value="INTRA_STATE">Intra-state (CGST 9% + SGST 9%)</option>
+                  <option value="INTER_STATE">Inter-state (IGST 18%)</option>
+                </select>
+                <span className="font-mono font-bold text-slate-800 w-24 text-right">
+                  {gstMode === "NONE" ? "₹0" : `+₹${gstAmount.toLocaleString("en-IN")}`}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex justify-between items-center text-slate-800 font-bold border-t border-slate-100 pt-2">
+              <span>Total</span>
+              <span className="font-mono text-sm">
+                ₹{invoiceTotal.toLocaleString("en-IN")}
+              </span>
+            </div>
+
+            <div className="flex justify-between items-center gap-4">
+              <span className="text-slate-600">Advance applied</span>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min="0"
+                  value={advanceAppliedRupees}
+                  onChange={(e) => setAdvanceAppliedRupees(parseFloat(e.target.value) || 0)}
+                  className="w-28 h-8 px-2 rounded-lg border border-slate-200 text-xs text-right font-mono"
+                />
+                <span className="font-mono font-bold text-emerald-600 w-24 text-right">
+                  -₹{advanceApplied.toLocaleString("en-IN")}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex justify-between items-center text-slate-900 font-black text-sm border-t border-slate-200 pt-2">
+              <span>Balance payable</span>
+              <span className="font-mono text-base text-[#124BFF]">
+                ₹{balancePayable.toLocaleString("en-IN")}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Right Column: Real-Time Live Invoice Preview matching media_1795795168921_0427baed.png */}
+        <div className="lg:col-span-5 space-y-3">
+          <div className="text-xs font-bold text-slate-500 uppercase tracking-wider pl-1">
+            Live invoice preview
+          </div>
+
+          {/* High-Fidelity A4 Document Card */}
+          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-md p-6 sm:p-8 space-y-6 text-slate-800 font-sans text-xs">
+            {/* Header */}
+            <div className="flex items-start justify-between pb-4 border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-[#124BFF] text-white font-extrabold flex items-center justify-center text-sm shadow-xs">
+                  C
+                </div>
+                <div>
+                  <strong className="block text-sm font-extrabold text-[#0B1F40] tracking-tight">
+                    CENEXA
+                  </strong>
+                  <span className="block text-[8px] tracking-widest text-slate-400 font-bold -mt-0.5">
+                    SYSTEMS
+                  </span>
+                </div>
+              </div>
+
+              <div className="text-right">
+                <h3 className="text-xl font-black text-[#0B1F40] tracking-tight">INVOICE</h3>
+                <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">
+                  Draft preview
+                </span>
+              </div>
+            </div>
+
+            {/* Bill To & Meta Details */}
+            <div className="grid grid-cols-2 gap-4 text-[11px]">
+              <div>
+                <span className="text-[9px] uppercase font-bold text-slate-400 block mb-1">
+                  BILL TO
+                </span>
+                <strong className="text-xs font-bold text-slate-900 block">
+                  {selectedCustomer?.companyName || "ABC Retail Pvt. Ltd."}
+                </strong>
+                <span className="text-slate-500 block">
+                  Customer code: {selectedCustomer?.code || "CUS-0001"}
+                </span>
+                <span className="text-slate-500 block truncate">
+                  {selectedCustomer?.billingAddress || "Customer billing address"}
+                </span>
+              </div>
+
+              <div className="space-y-1 text-right">
+                <div className="flex justify-between sm:justify-end gap-2">
+                  <span className="text-slate-400">Date:</span>
+                  <span className="font-semibold text-slate-700">{issueDate}</span>
+                </div>
+                <div className="flex justify-between sm:justify-end gap-2">
+                  <span className="text-slate-400">Due:</span>
+                  <span className="font-semibold text-slate-700">{dueDate}</span>
+                </div>
+                <div className="flex justify-between sm:justify-end gap-2">
+                  <span className="text-slate-400">Project:</span>
+                  <span className="font-semibold text-slate-700">
+                    {selectedProject?.code || "PRJ-0001"}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Line Items Table with Dark Navy Header */}
+            <div className="rounded-xl overflow-hidden border border-slate-100">
+              <table className="w-full text-[11px] text-left">
+                <thead className="bg-[#0B1F40] text-white font-semibold">
+                  <tr>
+                    <th className="py-2 px-3">Description</th>
+                    <th className="py-2 px-2 text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {items.map((item, idx) => (
+                    <tr key={idx} className="hover:bg-slate-50/50">
+                      <td className="py-2 px-3 text-slate-700">
+                        <span className="font-medium">{item.description}</span>
+                        <span className="text-[10px] text-slate-400 block">
+                          {item.timeline} · Qty {item.quantity}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono font-bold text-slate-800">
+                        ₹{(item.rate * item.quantity).toLocaleString("en-IN")}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Summary Block */}
+            <div className="space-y-1.5 text-[11px] pt-1 border-t border-slate-100">
+              <div className="flex justify-between text-slate-500">
+                <span>Invoice total</span>
+                <span className="font-mono font-bold text-slate-800">
+                  ₹{invoiceTotal.toLocaleString("en-IN")}
+                </span>
+              </div>
+              {advanceApplied > 0 && (
+                <div className="flex justify-between text-slate-500">
+                  <span>Advance applied</span>
+                  <span className="font-mono font-bold text-emerald-600">
+                    -₹{advanceApplied.toLocaleString("en-IN")}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Balance Payable Highlight Box matching reference */}
+            <div className="bg-[#EEF4FF] rounded-xl p-4 flex items-center justify-between border border-blue-100/70">
+              <div>
+                <strong className="block text-xs font-bold text-[#124BFF] uppercase tracking-wider">
+                  Balance payable
+                </strong>
+                <span className="text-[10px] text-slate-500 block mt-0.5">
+                  {numberToIndianRupeesWords(balancePayable)}
+                </span>
+              </div>
+              <div className="text-xl sm:text-2xl font-black font-mono text-[#124BFF]">
+                ₹{balancePayable.toLocaleString("en-IN")}
+              </div>
+            </div>
+
+            {/* Payment Details & Signatory */}
+            <div className="pt-2 border-t border-slate-100 text-[10px] text-slate-500 space-y-1">
+              <strong className="text-slate-800 block text-[11px]">Payment details</strong>
+              <p>Bank: HDFC Bank Ltd. · A/C: 50200012345678 · IFSC: HDFC0000123</p>
+              <p>UPI VPA: cenexa@hdfcbank</p>
+            </div>
+
+            {/* Footer */}
+            <div className="pt-3 border-t border-slate-100 text-center text-[10px] text-slate-400">
+              Thank you for choosing Cenexa Systems.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
