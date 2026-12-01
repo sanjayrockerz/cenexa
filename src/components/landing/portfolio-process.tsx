@@ -1,51 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, Search, FileText, ClipboardList, Rocket, ChartNoAxesColumnIncreasing } from "lucide-react";
-import { BrowserPreview } from "./shared";
-
-const projects = [
-  {
-    title: "Restaurant Digital Platform",
-    category: "Web Development & Online Ordering",
-    type: "restaurant",
-    description: "High-speed digital menu, table reservation engine, and localized WhatsApp ordering.",
-    tag: "F&B / Hospitality",
-  },
-  {
-    title: "Apex Clinic Management",
-    category: "Custom Healthcare Software",
-    type: "software",
-    description: "Automated patient appointments, digital medical records, and WhatsApp visit reminders.",
-    tag: "Healthcare / Clinics",
-  },
-  {
-    title: "Retail Flow POS & Inventory",
-    category: "Billing & Invoicing System",
-    type: "billing",
-    description: "Multi-counter GST invoicing, barcode scanning, stock tracking, and supplier reconciliations.",
-    tag: "Retail & Wholesale",
-  },
-  {
-    title: "Skyline Real Estate Portal",
-    category: "Web Development & Lead Capture",
-    type: "estate",
-    description: "Interactive property catalog, virtual tour integration, and instant inquiry routing.",
-    tag: "Real Estate & Properties",
-  },
-  {
-    title: "OmniChannel Growth Engine",
-    category: "Digital Marketing & Meta Ads",
-    type: "marketing",
-    description: "Creative shoot scripting, high-converting Meta ad creatives, and lead generation funnels.",
-    tag: "E-Commerce & Brands",
-  },
-  {
-    title: "Global Logistics Fleet Portal",
-    category: "Custom Operations Platform",
-    type: "software",
-    description: "Cross-border consignment tracking, warehouse milestone updates, and client portal.",
-    tag: "Logistics & Transport",
-  },
-] as const;
+import { WEBSITE_PORTFOLIO_PROJECTS } from "@/data/portfolio-projects";
+import { WebsiteProjectCard } from "@/components/portfolio/website-project-card";
 
 const steps = [
   {
@@ -98,44 +54,9 @@ export function SelectedWorkSection() {
         </div>
 
         {/* Description to project grid: 36px (32-40px range) */}
-        <div className="cx-work-grid mt-9 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {projects.map((p) => (
-            <article
-              key={p.title}
-              className="cx-work-card group flex flex-col bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs hover:shadow-md hover:border-[#175cff]/40 transition-all duration-200"
-            >
-              {/* 16:10 aspect ratio thumbnail */}
-              <div className="relative aspect-[16/10] w-full bg-slate-100 overflow-hidden border-b border-slate-100">
-                <BrowserPreview type={p.type} />
-                <span className="absolute top-3 right-3 px-2.5 py-1 text-[10px] font-bold tracking-wider uppercase rounded-full bg-slate-900/80 text-white backdrop-blur-xs z-10">
-                  {p.tag}
-                </span>
-              </div>
-
-              {/* Card Content with 20-24px padding */}
-              <div className="flex flex-col flex-1 p-5 md:p-6">
-                <span className="text-xs font-bold text-[#175cff] tracking-wide uppercase mb-1">
-                  {p.category}
-                </span>
-                <h3 className="text-lg md:text-xl font-extrabold text-[#0d2240] group-hover:text-[#175cff] transition-colors">
-                  {p.title}
-                </h3>
-                <p className="text-sm text-slate-600 leading-relaxed mt-2 flex-1">
-                  {p.description}
-                </p>
-                <div className="flex items-center justify-between pt-4 mt-4 border-t border-slate-100 text-xs">
-                  <span className="text-slate-400 font-mono text-[11px]">
-                    Demonstration prototype
-                  </span>
-                  <Link
-                    href={`/portfolio`}
-                    className="inline-flex items-center gap-1 font-bold text-[#175cff] group-hover:translate-x-0.5 transition-transform"
-                  >
-                    View details <ArrowRight size={13} />
-                  </Link>
-                </div>
-              </div>
-            </article>
+        <div className="cx-work-grid mt-9 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
+          {WEBSITE_PORTFOLIO_PROJECTS.map((project) => (
+            <WebsiteProjectCard key={project.id} project={project} />
           ))}
         </div>
 

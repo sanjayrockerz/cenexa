@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
 import { serviceDetails, type ServiceSlug } from "@/data/website-content";
+import { WEBSITE_PORTFOLIO_PROJECTS } from "@/data/portfolio-projects";
+import { WebsiteProjectCard } from "./portfolio/website-project-card";
 import { ConsultationCta, PageHero, SectionHeading, ServiceFeatureGrid, TrustNote } from "./site-primitives";
 import { CorporatePage } from "./corporate-page";
 
@@ -74,6 +76,23 @@ export function ServicePage({ slug }: { slug: ServiceSlug }) {
           </div>
         </div>
       </section>
+
+      {slug === "website-development" && (
+        <section className="cx-content-section cx-content-section--soft" aria-labelledby="website-projects-heading">
+          <div className="cx-container">
+            <SectionHeading
+              eyebrow="Selected websites"
+              title="Our Website Projects"
+              description="Live websites engineered by Cenexa Systems for growing businesses across beauty, fashion, bakery, and hospitality."
+            />
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
+              {WEBSITE_PORTFOLIO_PROJECTS.map((project) => (
+                <WebsiteProjectCard key={project.id} project={project} />
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       <div className="cx-container">
         <ConsultationCta title={`Let’s shape your ${service.title.toLowerCase()} project.`} />
