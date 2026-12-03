@@ -99,7 +99,7 @@ export function MfaStepUpDialog({
               />
             </div>
             <p className="text-[11px] text-slate-400">
-              For local demo preview, enter <strong className="text-slate-700 font-mono">123456</strong>.
+              Open your TOTP authenticator app and enter the current 6-digit verification code.
             </p>
           </div>
 

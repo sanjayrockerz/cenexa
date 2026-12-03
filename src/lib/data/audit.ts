@@ -1,80 +1,78 @@
-import { getSupabaseClient } from "@/lib/supabase/client";
-import { isSupabaseConfigured } from "@/lib/env";
-import { getDb, saveDb } from "./db";
+"use server";
+
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getAdminSession } from "@/lib/auth/actions";
 
 export interface AuditEntry {
   action: string;
   entityType:
-  | "CUSTOMER"
-  | "SERVICE"
-  | "PROJECT"
-  | "WORKER"
-  | "SECURITY"
-  | "INVOICE"
-  | "ADVANCE_ORDER"
-  | "EMI_PLAN"
-  | "PAYMENT"
-  | "REFUND"
-  | "EXPENSE"
-  | "LEAD"
-  | "EVENT"
-  | "FINANCE"
-  | "REFERRAL"
-  | "WEBSITE"
-  | "SETTINGS";
+    | "CUSTOMER"
+    | "SERVICE"
+    | "PROJECT"
+    | "WORKER"
+    | "SECURITY"
+    | "INVOICE"
+    | "ADVANCE_ORDER"
+    | "EMI_PLAN"
+    | "PAYMENT"
+    | "REFUND"
+    | "EXPENSE"
+    | "LEAD"
+    | "EVENT"
+    | "FINANCE"
+    | "REFERRAL"
+    | "WEBSITE"
+    | "SETTINGS"
+    | "NOTIFICATION"
+    | "RECRUITMENT";
   entityId?: string;
   metadata?: Record<string, unknown>;
 }
 
-export const MEMORY_AUDIT_LOGS: Array<AuditEntry & { id: string; actorEmail: string; timestamp: string }> = [];
-
 export async function recordAudit(entry: AuditEntry): Promise<void> {
-  const actorEmail = "admin@cenexa.com";
-  const timestamp = new Date().toISOString();
-  const id = "aud-" + Math.random().toString(36).substring(2, 9);
-
-  if (isSupabaseConfigured()) {
-    try {
-      const supabase = getSupabaseClient();
-      if (supabase) {
-        await (supabase.from("audit_logs") as unknown as { insert: (row: Record<string, unknown>) => Promise<unknown> }).insert({
-          actor_email: actorEmail,
-          action: entry.action,
-          entity_type: entry.entityType,
-          entity_id: entry.entityId,
-          metadata: entry.metadata,
-        });
-        return;
-      }
-    } catch (err) {
-      console.error("Failed to record database audit log:", err);
-    }
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Database unavailable: cannot record audit log.");
   }
 
-  // Persistent local audit logging
-  try {
-    const db = getDb();
-    const record = {
-      id,
-      actorEmail,
-      action: entry.action,
-      entityType: entry.entityType,
-      entityId: entry.entityId,
-      metadata: entry.metadata,
-      timestamp,
-    };
-    db.audit_logs.unshift(record);
-    saveDb(db);
-    MEMORY_AUDIT_LOGS.unshift(record);
-  } catch (err) {
-    MEMORY_AUDIT_LOGS.unshift({
-      id,
-      actorEmail,
-      action: entry.action,
-      entityType: entry.entityType,
-      entityId: entry.entityId,
-      metadata: entry.metadata,
-      timestamp,
-    });
+  const session = await getAdminSession().catch(() => null);
+  const actorEmail = session?.profile?.email || "system@cenexasystems.com";
+  const actorId = session?.profile?.id || null;
+
+  const { error } = await supabase.from("audit_logs").insert({
+    actor_id: actorId,
+    actor_email: actorEmail,
+    action: entry.action,
+    entity_type: entry.entityType,
+    entity_id: entry.entityId || null,
+    metadata: entry.metadata || {},
+  } as never);
+
+  if (error) {
+    console.error("Failed to record database audit log:", error.message);
   }
+}
+
+export async function getAuditLogs(limit = 100) {
+  const session = await getAdminSession();
+  if (!session) {
+    throw new Error("Unauthorized: Administrator authentication required.");
+  }
+
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  const { data, error } = await supabase
+    .from("audit_logs")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+
+  if (error) {
+    throw new Error(`Failed to fetch audit logs: ${error.message}`);
+  }
+
+  return data || [];
 }

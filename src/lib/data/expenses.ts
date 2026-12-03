@@ -1,15 +1,27 @@
-import { z } from "zod";
-import { CompanyExpenseEntity } from "@/types/admin";
-import { recordAudit } from "./audit";
-import { getDb, saveDb } from "./db";
+"use server";
 
-export const createExpenseSchema = z.object({
-  category: z.enum(["RENT", "SOFTWARE", "OWN_ADS", "TRAVEL", "UTILITIES", "SALARIES", "TOOLS", "OTHER"]),
+import { z } from "zod";
+import type { CompanyExpenseEntity } from "@/types/admin";
+import { requireAdminSession } from "@/lib/auth/require-admin";
+import { recordAudit } from "./audit";
+import { generateNextCode } from "./code-seq";
+
+const createExpenseSchema = z.object({
+  category: z.enum([
+    "RENT",
+    "SOFTWARE",
+    "OWN_ADS",
+    "TRAVEL",
+    "UTILITIES",
+    "SALARIES",
+    "TOOLS",
+    "OTHER",
+  ]),
   businessDivision: z.enum(["WEB_DEV", "DIGITAL_MKT", "SHARED"]),
-  vendorName: z.string().min(2, "Vendor name is required"),
-  amountPaise: z.number().int().min(1, "Amount must be positive"),
+  vendorName: z.string().min(1, "Vendor or payee name is required"),
+  amountPaise: z.number().int().positive("Amount must be positive"),
   paymentMode: z.enum(["CASH", "CARD", "UPI_QR", "BANK_TRANSFER", "CHEQUE"]),
-  expenseDate: z.string().min(1, "Date is required"),
+  expenseDate: z.string().min(1),
   isRecurring: z.boolean().default(false),
   recurringFrequency: z.enum(["MONTHLY", "YEARLY"]).optional(),
   billUrl: z.string().optional(),
@@ -18,51 +30,78 @@ export const createExpenseSchema = z.object({
 
 export type CreateExpenseInput = z.infer<typeof createExpenseSchema>;
 
-export async function getExpenses(division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT"): Promise<CompanyExpenseEntity[]> {
-  const db = getDb();
-  let list = [...db.expenses];
+export async function getExpenses(
+  division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT"
+): Promise<CompanyExpenseEntity[]> {
+  const { supabase } = await requireAdminSession();
+
+  let query = supabase
+    .from("company_expenses")
+    .select("*")
+    .order("expense_date", { ascending: false });
+
   if (division && division !== "COMBINED") {
-    list = list.filter((e) => e.businessDivision === division || e.businessDivision === "SHARED");
+    query = query.eq("business_division", division);
   }
-  return list;
+
+  const { data, error } = await query;
+  if (error) throw new Error(`Failed to fetch expenses: ${error.message}`);
+
+  return ((data || []) as Record<string, unknown>[]).map((r) => ({
+    id: String(r.id),
+    expenseNumber: String(r.expense_number),
+    category: String(r.category) as CompanyExpenseEntity["category"],
+    businessDivision: String(r.business_division) as CompanyExpenseEntity["businessDivision"],
+    vendorName: String(r.vendor_name),
+    amountPaise: Number(r.amount_paise || 0),
+    paymentMode: String(r.payment_mode) as CompanyExpenseEntity["paymentMode"],
+    expenseDate: String(r.expense_date),
+    isRecurring: Boolean(r.is_recurring),
+    recurringFrequency: r.recurring_frequency
+      ? (String(r.recurring_frequency) as CompanyExpenseEntity["recurringFrequency"])
+      : undefined,
+    billUrl: r.bill_url ? String(r.bill_url) : undefined,
+    notes: r.notes ? String(r.notes) : undefined,
+    createdAt: String(r.created_at),
+  }));
 }
 
-export async function createExpense(input: CreateExpenseInput, actorEmail = "admin@cenexa.com"): Promise<CompanyExpenseEntity> {
-  const validated = createExpenseSchema.parse(input);
-  const db = getDb();
+export async function createExpense(
+  input: CreateExpenseInput
+): Promise<CompanyExpenseEntity> {
+  const parsed = createExpenseSchema.parse(input);
+  const { supabase } = await requireAdminSession();
 
-  const expCode = `EXP-${String(db.meta.expenseSeq++).padStart(4, "0")}`;
+  const expenseNumber = await generateNextCode(supabase, "company_expenses", "expense_number", "EXP-");
 
-  const newExpense: CompanyExpenseEntity = {
-    id: `exp-${Date.now()}`,
-    expenseNumber: expCode,
-    category: validated.category,
-    businessDivision: validated.businessDivision,
-    vendorName: validated.vendorName,
-    amountPaise: validated.amountPaise,
-    paymentMode: validated.paymentMode,
-    expenseDate: validated.expenseDate,
-    isRecurring: validated.isRecurring,
-    recurringFrequency: validated.recurringFrequency,
-    billUrl: validated.billUrl,
-    notes: validated.notes,
-    createdAt: new Date().toISOString(),
-  };
+  const { data, error } = await supabase
+    .from("company_expenses")
+    .insert({
+      expense_number: expenseNumber,
+      category: parsed.category,
+      business_division: parsed.businessDivision,
+      vendor_name: parsed.vendorName,
+      amount_paise: parsed.amountPaise,
+      payment_mode: parsed.paymentMode,
+      expense_date: parsed.expenseDate,
+      is_recurring: parsed.isRecurring,
+      recurring_frequency: parsed.recurringFrequency || null,
+      bill_url: parsed.billUrl || null,
+      notes: parsed.notes || null,
+    } as never)
+    .select("*")
+    .single();
 
-  db.expenses.unshift(newExpense);
-  saveDb(db);
+  if (error || !data) throw new Error(error?.message || "Failed to record expense.");
 
+  const id = String((data as { id: string }).id);
   await recordAudit({
-    action: "CREATE_EXPENSE",
+    action: "RECORD_EXPENSE",
     entityType: "EXPENSE",
-    entityId: newExpense.id,
-    metadata: {
-      expenseNumber: newExpense.expenseNumber,
-      category: newExpense.category,
-      amountPaise: newExpense.amountPaise,
-      vendor: newExpense.vendorName,
-    },
+    entityId: id,
+    metadata: { expenseNumber, amountPaise: parsed.amountPaise },
   });
 
-  return newExpense;
+  const all = await getExpenses();
+  return all.find((e) => e.id === id)!;
 }

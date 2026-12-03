@@ -2,15 +2,53 @@
 
 import { cookies } from "next/headers";
 import { createClient as createServerSupabase } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { isSupabaseConfigured } from "@/lib/env";
 import { getAdminSession } from "@/lib/auth/actions";
 
 const MFA_STEP_UP_COOKIE = "cenexa_admin_mfa_step_up";
-export const CONFIDENTIAL_WINDOW_MS = 15 * 60 * 1000; // 15-minute sliding window
+const CONFIDENTIAL_WINDOW_MS = 15 * 60 * 1000;
+
+export interface MfaFactorSummary {
+  id: string;
+  friendlyName: string;
+  status: string;
+}
+
+export interface MfaStatusSummary {
+  enrolled: boolean;
+  factors: MfaFactorSummary[];
+  stepUpActive: boolean;
+  email: string;
+  role: string;
+  mfaEnabledFlag: boolean;
+}
+
+async function writeMfaAudit(
+  actorId: string,
+  actorEmail: string,
+  action: string,
+  metadata?: Record<string, unknown>
+) {
+  try {
+    const adminDb = createAdminClient();
+    if (!adminDb) return;
+    await adminDb.from("audit_logs").insert({
+      actor_id: actorId,
+      actor_email: actorEmail,
+      action,
+      entity_type: "MFA",
+      entity_id: actorId,
+      metadata: metadata || {},
+    } as never);
+  } catch {
+    // Non-blocking audit insert
+  }
+}
 
 /**
  * Check whether the current admin session has completed MFA step-up verification
- * within the last 15 minutes. Verification is cryptographically bound to user session ID.
+ * within the last 15 minutes. Bound to the authenticated user ID.
  */
 export async function isMfaStepUpActive(): Promise<boolean> {
   const session = await getAdminSession();
@@ -18,36 +56,58 @@ export async function isMfaStepUpActive(): Promise<boolean> {
 
   const cookieStore = await cookies();
   const stepUpCookie = cookieStore.get(MFA_STEP_UP_COOKIE)?.value;
+  if (!stepUpCookie) return false;
 
-  if (!stepUpCookie) {
-    return false;
-  }
-
-  // Token format: `${userId}:${timestamp}`
   const parts = stepUpCookie.split(":");
-  if (parts.length !== 2) {
-    return false;
-  }
+  if (parts.length !== 2) return false;
 
   const [cookieUserId, timestampStr] = parts;
-
-  // Session binding check: token must match current authenticated user
-  if (cookieUserId !== session.user.id) {
-    return false;
-  }
+  if (cookieUserId !== session.user.id) return false;
 
   const timestamp = parseInt(timestampStr, 10);
-  if (isNaN(timestamp)) {
-    return false;
-  }
+  if (isNaN(timestamp)) return false;
 
   const elapsed = Date.now() - timestamp;
   return elapsed >= 0 && elapsed <= CONFIDENTIAL_WINDOW_MS;
 }
 
 /**
+ * Server-side guard for confidential financial operations when MFA is enrolled.
+ */
+export async function requireMfaStepUpIfEnrolled(): Promise<{
+  allowed: boolean;
+  reason?: string;
+}> {
+  const session = await getAdminSession();
+  if (!session) {
+    return { allowed: false, reason: "Unauthorized: Administrator authentication required." };
+  }
+
+  const supabase = await createServerSupabase();
+  if (!supabase) {
+    return { allowed: false, reason: "Authentication service unavailable." };
+  }
+
+  const { data: factors } = await supabase.auth.mfa.listFactors();
+  const hasVerifiedTotp = Boolean(factors?.totp?.some((f) => f.status === "verified"));
+
+  if (!hasVerifiedTotp && !session.profile.mfa_enabled) {
+    return { allowed: true };
+  }
+
+  const active = await isMfaStepUpActive();
+  if (!active) {
+    return {
+      allowed: false,
+      reason: "MFA step-up verification required for confidential financial access.",
+    };
+  }
+
+  return { allowed: true };
+}
+
+/**
  * Record a successful MFA step-up verification timestamp bound to the current session.
- * Ordinary page navigation does not extend or refresh this fixed 15-minute expiry.
  */
 export async function recordMfaStepUp(): Promise<boolean> {
   const session = await getAdminSession();
@@ -60,68 +120,216 @@ export async function recordMfaStepUp(): Promise<boolean> {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
-    maxAge: 15 * 60, // 15 minutes
+    maxAge: 15 * 60,
     path: "/",
   });
 
   return true;
 }
 
+export async function invalidateMfaStepUp(): Promise<void> {
+  const cookieStore = await cookies();
+  cookieStore.delete(MFA_STEP_UP_COOKIE);
+}
+
 /**
- * Verify 6-digit TOTP code for MFA step-up verification.
- * In demo mode or if Supabase is unconfigured, validates "123456" for demonstration.
+ * Fetch current administrator's real TOTP MFA status and step-up state.
  */
-export async function verifyTotpCode(code: string): Promise<{ success: boolean; error?: string }> {
-  if (!code || code.trim().length !== 6) {
+export async function getMfaStatus(): Promise<MfaStatusSummary | null> {
+  const session = await getAdminSession();
+  if (!session) return null;
+
+  const supabase = await createServerSupabase();
+  if (!supabase) return null;
+
+  const { data: factors } = await supabase.auth.mfa.listFactors();
+  const totpList = (factors?.totp || []).map((f) => ({
+    id: f.id,
+    friendlyName: f.friendly_name || "Authenticator App",
+    status: f.status,
+  }));
+
+  const stepUpActive = await isMfaStepUpActive();
+
+  return {
+    enrolled: totpList.some((f) => f.status === "verified"),
+    factors: totpList,
+    stepUpActive,
+    email: session.profile.email,
+    role: session.profile.role,
+    mfaEnabledFlag: session.profile.mfa_enabled,
+  };
+}
+
+/**
+ * Enroll a new TOTP factor for the authenticated administrator.
+ */
+export async function enrollTotpFactor(): Promise<{
+  success: boolean;
+  factorId?: string;
+  qrCode?: string;
+  uri?: string;
+  error?: string;
+}> {
+  const session = await getAdminSession();
+  if (!session) {
+    return { success: false, error: "Unauthorized: Administrator authentication required." };
+  }
+
+  const supabase = await createServerSupabase();
+  if (!supabase) {
+    return { success: false, error: "Authentication service unavailable." };
+  }
+
+  try {
+    // Clean up any stale unverified TOTP factors before enrolling a new one
+    const { data: existing } = await supabase.auth.mfa.listFactors();
+    for (const f of existing?.totp || []) {
+      if (f.status !== "verified") {
+        await supabase.auth.mfa.unenroll({ factorId: f.id });
+      }
+    }
+
+    const { data, error } = await supabase.auth.mfa.enroll({
+      factorType: "totp",
+      friendlyName: "Cenexa Admin Authenticator",
+    });
+
+    if (error || !data) {
+      return { success: false, error: error?.message || "Failed to initiate MFA enrolment." };
+    }
+
+    return {
+      success: true,
+      factorId: data.id,
+      qrCode: data.totp.qr_code,
+      uri: data.totp.uri,
+    };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to enroll MFA factor.",
+    };
+  }
+}
+
+/**
+ * Verify a freshly enrolled TOTP factor and enable MFA on admin_profiles.
+ */
+export async function verifyTotpEnrollment(
+  factorId: string,
+  code: string
+): Promise<{ success: boolean; error?: string }> {
+  const session = await getAdminSession();
+  if (!session) {
+    return { success: false, error: "Unauthorized: Administrator authentication required." };
+  }
+
+  if (!code || !/^\d{6}$/.test(code.trim())) {
     return { success: false, error: "Please enter a valid 6-digit authenticator code." };
   }
 
-  if (isSupabaseConfigured()) {
-    const supabase = await createServerSupabase();
-    if (!supabase) {
-      return { success: false, error: "Authentication service unavailable." };
-    }
-
-    // Call Supabase MFA challenge verification
-    // Factors are fetched and verified using supabase.auth.mfa
-    try {
-      const { data: factors, error: factorsError } = await supabase.auth.mfa.listFactors();
-      if (factorsError || !factors.totp.length) {
-        return { success: false, error: "No enrolled TOTP factor found for this admin." };
-      }
-
-      const totpFactor = factors.totp[0];
-      const { data: challenge, error: challengeError } = await supabase.auth.mfa.challenge({
-        factorId: totpFactor.id,
-      });
-
-      if (challengeError || !challenge) {
-        return { success: false, error: "Failed to create TOTP challenge." };
-      }
-
-      const { data: verifyData, error: verifyError } = await supabase.auth.mfa.verify({
-        factorId: totpFactor.id,
-        challengeId: challenge.id,
-        code,
-      });
-
-      if (verifyError || !verifyData) {
-        return { success: false, error: "Invalid authenticator code. Please check your app." };
-      }
-
-      await recordMfaStepUp();
-      return { success: true };
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "MFA verification failed.";
-      return { success: false, error: msg };
-    }
+  const supabase = await createServerSupabase();
+  if (!supabase) {
+    return { success: false, error: "Authentication service unavailable." };
   }
 
-  // Demonstration verification code
-  if (code.trim() === "123456") {
+  try {
+    const { data: challenge, error: challengeErr } = await supabase.auth.mfa.challenge({
+      factorId,
+    });
+    if (challengeErr || !challenge) {
+      return { success: false, error: challengeErr?.message || "Failed to create MFA challenge." };
+    }
+
+    const { error: verifyErr } = await supabase.auth.mfa.verify({
+      factorId,
+      challengeId: challenge.id,
+      code: code.trim(),
+    });
+    if (verifyErr) {
+      await writeMfaAudit(session.user.id, session.profile.email, "MFA_ENROLL_FAILED", {
+        factorId,
+      });
+      return { success: false, error: "Invalid verification code. Please check your authenticator app." };
+    }
+
+    const adminDb = createAdminClient();
+    if (adminDb) {
+      await adminDb
+        .from("admin_profiles")
+        .update({ mfa_enabled: true } as never)
+        .eq("id", session.user.id);
+    }
+
     await recordMfaStepUp();
+    await writeMfaAudit(session.user.id, session.profile.email, "MFA_ENROLLED", { factorId });
     return { success: true };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "MFA enrolment verification failed.",
+    };
+  }
+}
+
+/**
+ * Verify 6-digit TOTP code for MFA step-up verification using Supabase Auth MFA.
+ */
+export async function verifyTotpCode(code: string): Promise<{ success: boolean; error?: string }> {
+  const trimmed = code?.trim() || "";
+  if (!/^\d{6}$/.test(trimmed)) {
+    return { success: false, error: "Please enter a valid 6-digit authenticator code." };
   }
 
-  return { success: false, error: "Invalid authenticator code. (For demo preview, enter 123456)" };
+  if (!isSupabaseConfigured()) {
+    return { success: false, error: "Authentication service is not configured." };
+  }
+
+  const session = await getAdminSession();
+  if (!session) {
+    return { success: false, error: "Administrator session expired. Please sign in again." };
+  }
+
+  const supabase = await createServerSupabase();
+  if (!supabase) {
+    return { success: false, error: "Authentication service unavailable." };
+  }
+
+  try {
+    const { data: factors, error: factorsError } = await supabase.auth.mfa.listFactors();
+    const verifiedTotp = factors?.totp?.find((f) => f.status === "verified");
+    if (factorsError || !verifiedTotp) {
+      return {
+        success: false,
+        error: "No verified TOTP authenticator is enrolled. Please enroll MFA in System > Security first.",
+      };
+    }
+
+    const { data: challenge, error: challengeError } = await supabase.auth.mfa.challenge({
+      factorId: verifiedTotp.id,
+    });
+
+    if (challengeError || !challenge) {
+      return { success: false, error: "Failed to create TOTP challenge." };
+    }
+
+    const { data: verifyData, error: verifyError } = await supabase.auth.mfa.verify({
+      factorId: verifiedTotp.id,
+      challengeId: challenge.id,
+      code: trimmed,
+    });
+
+    if (verifyError || !verifyData) {
+      await writeMfaAudit(session.user.id, session.profile.email, "MFA_STEP_UP_FAILED");
+      return { success: false, error: "Invalid authenticator code. Please check your app." };
+    }
+
+    await recordMfaStepUp();
+    await writeMfaAudit(session.user.id, session.profile.email, "MFA_STEP_UP_VERIFIED");
+    return { success: true };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "MFA verification failed.";
+    return { success: false, error: msg };
+  }
 }

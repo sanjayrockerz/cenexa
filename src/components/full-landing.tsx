@@ -3,6 +3,7 @@ import { ArrowRight, CheckSquare, Globe2, Headphones, Layers3, MessageSquare } f
 import { CorporatePage } from "./corporate-page";
 import { GlobalMarketsStrip, HeroSection, IndustriesStrip, OurServicesSection } from "./landing/sections";
 import { SelectedWorkSection, ProcessSection } from "./landing/portfolio-process";
+import { InstagramReelsSection } from "./landing/instagram-reels";
 import { GoogleReviewsSection, VideoTestimonialsSection, FinalConsultationBanner } from "./landing/testimonials";
 
 export function FullLanding() {
@@ -32,16 +33,19 @@ export function FullLanding() {
       {/* 8. Our Process */}
       <ProcessSection />
 
-      {/* 9. Google Reviews */}
+      {/* 9. Instagram Reels Showcase */}
+      <InstagramReelsSection />
+
+      {/* 10. Google Reviews */}
       <GoogleReviewsSection />
 
-      {/* 10. Video Testimonials */}
+      {/* 11. Video Testimonials */}
       <VideoTestimonialsSection />
 
-      {/* 11. Final Consultation CTA */}
+      {/* 12. Final Consultation CTA */}
       <FinalConsultationBanner />
 
-      {/* 12. Footer (rendered by CorporatePage) */}
+      {/* 13. Footer (rendered by CorporatePage) */}
     </CorporatePage>
   );
 }

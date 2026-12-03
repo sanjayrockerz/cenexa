@@ -2,16 +2,19 @@ import type { Metadata } from "next";
 import { ArrowRight, BriefcaseBusiness, GraduationCap, Mail, MessageCircle } from "lucide-react";
 import { CorporatePage } from "@/components/corporate-page";
 import { ConsultationCta, PageHero } from "@/components/site-primitives";
-import { INITIAL_WEBSITE_SETTINGS } from "@/lib/data/master-data-fixtures";
+import { getWebsitePublicSettings } from "@/lib/data/website-content";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Careers & Internships | Cenexa Systems",
   description: "Job openings and internship applications at Cenexa Systems.",
 };
 
-export default function CareersPage() {
-  const jobFormUrl = INITIAL_WEBSITE_SETTINGS.careersJobFormUrl;
-  const internshipFormUrl = INITIAL_WEBSITE_SETTINGS.careersInternshipFormUrl;
+export default async function CareersPage() {
+  const settings = await getWebsitePublicSettings();
+  const jobFormUrl = settings.careersJobFormUrl;
+  const internshipFormUrl = settings.careersInternshipFormUrl;
   const whatsappUrl =
     "https://wa.me/919994981576?text=" +
     encodeURIComponent("Hi Cenexa Systems, I am interested in exploring career/internship opportunities.");

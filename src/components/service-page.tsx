@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
 import { serviceDetails, type ServiceSlug } from "@/data/website-content";
+import { serviceHeroVisuals } from "@/data/visual-assets";
 import { WEBSITE_PORTFOLIO_PROJECTS } from "@/data/portfolio-projects";
 import { WebsiteProjectCard } from "./portfolio/website-project-card";
 import { ConsultationCta, PageHero, SectionHeading, ServiceFeatureGrid, TrustNote } from "./site-primitives";
@@ -10,7 +11,12 @@ export function ServicePage({ slug }: { slug: ServiceSlug }) {
   const service = serviceDetails[slug];
   return (
     <CorporatePage>
-      <PageHero eyebrow={service.eyebrow} title={service.title} description={service.description}>
+      <PageHero
+        eyebrow={service.eyebrow}
+        title={service.title}
+        description={service.description}
+        visual={serviceHeroVisuals[slug]}
+      >
         <Link href="/contact" className="cx-button cx-button--light">
           Talk about your project <ArrowRight size={15} />
         </Link>

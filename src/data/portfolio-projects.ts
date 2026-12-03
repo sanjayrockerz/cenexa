@@ -21,6 +21,8 @@ export interface SolutionPortfolioProject {
   description: string;
   tags: string[];
   artClass: string;
+  imageSrc: string;
+  imageAlt: string;
 }
 
 export type PortfolioProject = WebsitePortfolioProject | SolutionPortfolioProject;
@@ -91,6 +93,8 @@ export const SOLUTION_PORTFOLIO_PROJECTS: SolutionPortfolioProject[] = [
       "Real-time GST billing software featuring barcode scanning, thermal printing, warehouse stock tracking, and supplier ledgers.",
     tags: ["Custom Software", "GST Invoicing", "Inventory"],
     artClass: "cx-portfolio-art--2",
+    imageSrc: "/images/illustrations/selected-work/retail-pos-inventory.webp",
+    imageAlt: "3D retail point-of-sale workspace with barcode scanner, inventory grid and invoice cards",
   },
   {
     id: "healthcare-clinic-management",
@@ -102,6 +106,8 @@ export const SOLUTION_PORTFOLIO_PROJECTS: SolutionPortfolioProject[] = [
       "Streamlined patient scheduling system, automated WhatsApp appointment reminders, and digital consultation records.",
     tags: ["Web Application", "Appointment Booking", "Database"],
     artClass: "cx-portfolio-art--3",
+    imageSrc: "/images/illustrations/selected-work/apex-clinic-management.webp",
+    imageAlt: "3D healthcare dashboard with appointment planning, patient records and medical workflow panels",
   },
   {
     id: "omnichannel-whatsapp-marketing",
@@ -113,6 +119,8 @@ export const SOLUTION_PORTFOLIO_PROJECTS: SolutionPortfolioProject[] = [
       "Automated customer inquiry routing, WhatsApp catalog checkout, customer support ticketing, and campaign performance analytics.",
     tags: ["WhatsApp API", "AI Automation", "Lead Generation"],
     artClass: "cx-portfolio-art--4",
+    imageSrc: "/images/illustrations/selected-work/ecommerce-brands.webp",
+    imageAlt: "3D e-commerce storefront with product cards, shopping bag and checkout interface",
   },
 ];
 

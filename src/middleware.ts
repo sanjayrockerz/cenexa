@@ -1,16 +1,20 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { env, isSupabaseConfigured } from "@/lib/env";
+import { isAllowedAdminEmail } from "@/lib/auth/constants";
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Only protect /admin routes, excluding /admin/login
-  if (!pathname.startsWith("/admin") || pathname === "/admin/login") {
+  // Only protect /admin routes, excluding /admin/login and /admin/reset-password
+  if (
+    !pathname.startsWith("/admin") ||
+    pathname === "/admin/login" ||
+    pathname === "/admin/reset-password"
+  ) {
     return NextResponse.next();
   }
 
-  // Security headers applied to all administrative responses
   const applyAdminSecurityHeaders = (res: NextResponse) => {
     res.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
     res.headers.set("Pragma", "no-cache");
@@ -21,14 +25,6 @@ export async function middleware(request: NextRequest) {
     return res;
   };
 
-  // 1. Allow demo session cookie if present (ensures seamless demo & evaluation mode)
-  const demoCookie = request.cookies.get("cenexa_admin_demo_session")?.value;
-  if (demoCookie === "authenticated_admin") {
-    const response = NextResponse.next();
-    return applyAdminSecurityHeaders(response);
-  }
-
-  // 2. If Supabase is configured in environment, enforce real Supabase session verification
   if (isSupabaseConfigured()) {
     try {
       let response = NextResponse.next({
@@ -71,18 +67,31 @@ export async function middleware(request: NextRequest) {
         data: { user },
       } = await supabase.auth.getUser();
 
-      if (user) {
-        return applyAdminSecurityHeaders(response);
+      if (user && isAllowedAdminEmail(user.email) && user.email_confirmed_at) {
+        const { data: profile } = await supabase
+          .from("admin_profiles")
+          .select("id, role, is_active")
+          .eq("id", user.id)
+          .single();
+
+        if (
+          profile &&
+          (profile as { is_active: boolean; role: string }).is_active &&
+          (profile as { is_active: boolean; role: string }).role === "SUPER_ADMIN"
+        ) {
+          return applyAdminSecurityHeaders(response);
+        }
       }
     } catch {
-      // Supabase verification failed, fall through to redirect
+      // Fall through to login redirect
     }
   }
 
-  // Default Deny: If unauthenticated in any mode, redirect to admin login
   const loginUrl = new URL("/admin/login", request.url);
   loginUrl.searchParams.set("redirect", pathname);
-  return applyAdminSecurityHeaders(NextResponse.redirect(loginUrl));
+  const redirectRes = NextResponse.redirect(loginUrl);
+  redirectRes.cookies.delete("cenexa_admin_demo_session");
+  return applyAdminSecurityHeaders(redirectRes);
 }
 
 export const config = {

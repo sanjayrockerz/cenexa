@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { ArrowRight } from "lucide-react";
 import {
   WEBSITE_PORTFOLIO_PROJECTS,
@@ -77,8 +78,14 @@ export function PortfolioShowcase() {
                 key={project.id}
                 className="flex flex-col p-4 bg-white border border-slate-200 rounded-2xl shadow-xs hover:shadow-md hover:border-[#175cff]/40 transition-all duration-200 min-w-0"
               >
-                <div className={`cx-portfolio-art ${project.artClass}`}>
-                  <span className="font-bold tracking-wider">{project.serviceCategory}</span>
+                <div className={`cx-portfolio-art relative overflow-hidden ${project.artClass}`}>
+                  <Image
+                    src={project.imageSrc}
+                    alt={project.imageAlt}
+                    fill
+                    sizes="(max-width: 767px) 100vw, (max-width: 1023px) 50vw, 33vw"
+                    className="object-cover transition-transform duration-500 hover:scale-[1.03]"
+                  />
                 </div>
                 <p className="cx-eyebrow">
                   {project.industry} / 0{index + 1}

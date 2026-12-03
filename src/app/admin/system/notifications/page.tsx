@@ -4,21 +4,25 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
 import { AlertTriangle, Info, CheckCircle2, Calendar, Clock, ExternalLink, Check, Volume2, RefreshCw } from "lucide-react";
-import { getSystemAlerts, SystemAlert } from "@/lib/data/alerts";
+import { getSystemAlerts, updateNotificationState, SystemAlert } from "@/lib/data/alerts";
 
 export default function NotificationsPage() {
   const [alerts, setAlerts] = useState<SystemAlert[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [overdueCount, setOverdueCount] = useState(0);
   const [upcomingCount, setUpcomingCount] = useState(0);
 
   const loadData = async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await getSystemAlerts();
       setAlerts(res.alerts);
       setOverdueCount(res.overdueCount);
       setUpcomingCount(res.upcomingCount);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load alerts.");
     } finally {
       setLoading(false);
     }
@@ -28,12 +32,22 @@ export default function NotificationsPage() {
     loadData();
   }, []);
 
-  const handleResolve = (id: string) => {
-    setAlerts((prev) => prev.map((a) => (a.id === id ? { ...a, resolved: true } : a)));
+  const handleResolve = async (id: string) => {
+    try {
+      await updateNotificationState(id, "RESOLVED");
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to resolve alert.");
+    }
   };
 
-  const handleSnooze = (id: string) => {
-    setAlerts((prev) => prev.filter((a) => a.id !== id));
+  const handleSnooze = async (id: string) => {
+    try {
+      await updateNotificationState(id, "SNOOZED");
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to snooze alert.");
+    }
   };
 
   const activeAlerts = alerts.filter((a) => !a.resolved);
@@ -54,6 +68,11 @@ export default function NotificationsPage() {
       ]}
     >
       <div className="space-y-4">
+        {error && (
+          <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-xs">
+            {error}
+          </div>
+        )}
         {/* Info banner per Section 9 */}
         <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl flex items-center justify-between text-blue-900 text-xs">
           <span>

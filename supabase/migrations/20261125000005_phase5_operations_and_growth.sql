@@ -147,7 +147,7 @@ CREATE POLICY "Admin only access to leads"
         EXISTS (
             SELECT 1 FROM public.admin_profiles
             WHERE id = auth.uid()
-            AND role IN ('SUPER_ADMIN', 'OPERATIONS_ADMIN')
+            AND role IN ('SUPER_ADMIN', 'OPS_ADMIN')
         )
     );
 
@@ -168,7 +168,7 @@ CREATE POLICY "Admin access to inquiries"
         EXISTS (
             SELECT 1 FROM public.admin_profiles
             WHERE id = auth.uid()
-            AND role IN ('SUPER_ADMIN', 'OPERATIONS_ADMIN')
+            AND role IN ('SUPER_ADMIN', 'OPS_ADMIN')
         )
     );
 
@@ -179,7 +179,7 @@ CREATE POLICY "Admin access to referral partners"
         EXISTS (
             SELECT 1 FROM public.admin_profiles
             WHERE id = auth.uid()
-            AND role IN ('SUPER_ADMIN', 'FINANCE_ADMIN', 'OPERATIONS_ADMIN')
+            AND role IN ('SUPER_ADMIN', 'FINANCE_ADMIN', 'OPS_ADMIN')
         )
     );
 
@@ -201,7 +201,7 @@ CREATE POLICY "Admin access to client spends"
         EXISTS (
             SELECT 1 FROM public.admin_profiles
             WHERE id = auth.uid()
-            AND role IN ('SUPER_ADMIN', 'FINANCE_ADMIN', 'OPERATIONS_ADMIN')
+            AND role IN ('SUPER_ADMIN', 'FINANCE_ADMIN', 'OPS_ADMIN')
         )
     );
 
@@ -212,6 +212,6 @@ CREATE POLICY "Admin access to agency settings"
         EXISTS (
             SELECT 1 FROM public.admin_profiles
             WHERE id = auth.uid()
-            AND role IN ('SUPER_ADMIN', 'OPERATIONS_ADMIN')
+            AND role IN ('SUPER_ADMIN', 'OPS_ADMIN')
         )
     );

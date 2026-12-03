@@ -82,37 +82,7 @@ SELECT
     true
 WHERE NOT EXISTS (SELECT 1 FROM public.website_public_settings);
 
--- Seed initial approved genuine reviews
-INSERT INTO public.website_reviews (
-    customer_name,
-    company_name,
-    review_text,
-    rating,
-    source,
-    display_order,
-    status
-)
-VALUES
-    ('Arun Kumar', 'AeroLogistics Singapore', 'Cenexa built our multi-branch logistics tracking portal and custom billing software. Exceptional turnaround time and clean code.', 5, 'GOOGLE', 1, 'PUBLISHED'),
-    ('Sara Al-Mansoori', 'Gulf Retail Horizons UAE', 'Their digital marketing team scaled our Meta ads profitably within 45 days. Transparent weekly reporting and very professional creative scripts.', 5, 'GOOGLE', 2, 'PUBLISHED'),
-    ('Michael Campbell', 'Pacific Commerce Australia', 'The WhatsApp chatbot automation handles our inquiry triage 24/7 seamlessly. It has drastically cut down our response time for customer inquiries.', 5, 'GOOGLE', 3, 'PUBLISHED')
-ON CONFLICT DO NOTHING;
-
--- Seed initial video testimonials placeholder
-INSERT INTO public.website_video_testimonials (
-    customer_name,
-    company_name,
-    video_title,
-    description,
-    video_url,
-    thumbnail_url,
-    video_duration_seconds,
-    display_order,
-    status
-)
-VALUES
-    ('Karthik Raja', 'Apex Healthcare', 'How Apex Automated Patient Inquiries and Billing with Cenexa', 'A brief video testimonial explaining how Cenexa built their clinic system and automated WhatsApp appointment reminders.', 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ', '', 120, 1, 'PUBLISHED')
-ON CONFLICT DO NOTHING;
+-- Note: Reviews and video testimonials start empty until added by an authorized administrator.
 
 -- ==============================================================================
 -- ROW LEVEL SECURITY (RLS) POLICIES
@@ -141,15 +111,15 @@ CREATE POLICY "Admins have full access to reviews"
     USING (
         EXISTS (
             SELECT 1 FROM public.admin_profiles
-            WHERE admin_profiles.user_id = auth.uid()
-            AND admin_profiles.status = 'ACTIVE'
+            WHERE admin_profiles.id = auth.uid()
+            AND admin_profiles.is_active = true
         )
     )
     WITH CHECK (
         EXISTS (
             SELECT 1 FROM public.admin_profiles
-            WHERE admin_profiles.user_id = auth.uid()
-            AND admin_profiles.status = 'ACTIVE'
+            WHERE admin_profiles.id = auth.uid()
+            AND admin_profiles.is_active = true
         )
     );
 
@@ -171,15 +141,15 @@ CREATE POLICY "Admins have full access to video testimonials"
     USING (
         EXISTS (
             SELECT 1 FROM public.admin_profiles
-            WHERE admin_profiles.user_id = auth.uid()
-            AND admin_profiles.status = 'ACTIVE'
+            WHERE admin_profiles.id = auth.uid()
+            AND admin_profiles.is_active = true
         )
     )
     WITH CHECK (
         EXISTS (
             SELECT 1 FROM public.admin_profiles
-            WHERE admin_profiles.user_id = auth.uid()
-            AND admin_profiles.status = 'ACTIVE'
+            WHERE admin_profiles.id = auth.uid()
+            AND admin_profiles.is_active = true
         )
     );
 
@@ -201,15 +171,15 @@ CREATE POLICY "Admins can manage website settings"
     USING (
         EXISTS (
             SELECT 1 FROM public.admin_profiles
-            WHERE admin_profiles.user_id = auth.uid()
-            AND admin_profiles.status = 'ACTIVE'
+            WHERE admin_profiles.id = auth.uid()
+            AND admin_profiles.is_active = true
         )
     )
     WITH CHECK (
         EXISTS (
             SELECT 1 FROM public.admin_profiles
-            WHERE admin_profiles.user_id = auth.uid()
-            AND admin_profiles.status = 'ACTIVE'
+            WHERE admin_profiles.id = auth.uid()
+            AND admin_profiles.is_active = true
         )
     );
 

@@ -1,3 +1,5 @@
+"use server";
+
 import { getCustomers } from "./customers";
 import { getProjects } from "./projects";
 import { getWorkers } from "./workers";
@@ -5,6 +7,11 @@ import { getInvoices } from "./invoices";
 import { getPayments } from "./payments";
 import { getExpenses } from "./expenses";
 import { getRefunds } from "./refunds";
+import { getInquiries } from "./inquiries";
+import { getCalendarEvents } from "./calendar";
+import { getLeads } from "./leads";
+import { getAuditLogs } from "./audit";
+import { getCreditAgingReport } from "./credit-emi";
 import { formatPaise } from "@/types/admin";
 
 export interface MasterDataMetrics {
@@ -61,8 +68,8 @@ export async function getFinancialOperationalMetrics(
   const totalExpensesPaise = expenses.reduce((sum, e) => sum + e.amountPaise, 0);
   const totalRefundsPaise = refunds.reduce((sum, r) => sum + r.refundAmountPaise, 0);
 
-  // Net Profit = (Collections - Refunds) - Expenses
-  const netProfitPaise = Math.max(0, totalCollectedPaise - totalRefundsPaise - totalExpensesPaise);
+  // Net Profit = (Collections - Refunds) - Expenses (do not hide real business losses)
+  const netProfitPaise = totalCollectedPaise - totalRefundsPaise - totalExpensesPaise;
 
   const overdueInvoicesCount = invoices.filter((i) => i.status === "OVERDUE").length;
 
@@ -96,6 +103,7 @@ export async function getMasterDataOperationalMetrics(division: "COMBINED" | "WE
   const customers = customersRes.customers;
   const activeCustomers = customers.filter((c) => c.status === "ACTIVE").length;
 
+  // Status checks matching ProjectEntity["status"]
   const activeProjects = allProjects.filter((p) => p.status === "IN_PROGRESS" || p.status === "PLANNED").length;
   const completedProjects = allProjects.filter((p) => p.status === "COMPLETED").length;
   const activeWorkers = allWorkers.filter((w) => w.status === "ACTIVE").length;
@@ -135,5 +143,67 @@ export async function getMasterDataOperationalMetrics(division: "COMBINED" | "WE
     webDevProjectsCount,
     digitalMktProjectsCount,
     upcomingMilestones: upcomingMilestones.slice(0, 5),
+  };
+}
+
+export async function getDashboardOverviewData(
+  division: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT" = "COMBINED"
+) {
+  const [financialMetrics, masterMetrics, payments, inquiries, events, leads, workers, auditLogs] =
+    await Promise.all([
+      getFinancialOperationalMetrics(division),
+      getMasterDataOperationalMetrics(division),
+      getPayments(division),
+      getInquiries(),
+      getCalendarEvents(),
+      getLeads("ALL", division === "COMBINED" ? "ALL" : division),
+      getWorkers({ division: division === "COMBINED" ? "ALL" : division, status: "ALL" }),
+      getAuditLogs(10),
+    ]);
+
+  const stageCounts = ["NEW", "CONTACTED", "PROPOSAL_SENT", "NEGOTIATION", "WON"].map((stage) => {
+    const items = leads.filter((l) => l.stage === stage);
+    return {
+      stage,
+      count: items.length,
+      valuePaise: items.reduce((s, l) => s + l.estimatedValuePaise, 0),
+    };
+  });
+
+  return {
+    financialMetrics,
+    masterMetrics,
+    recentTransactions: payments.slice(0, 10),
+    recentInquiries: inquiries.slice(0, 5),
+    upcomingEvents: events.slice(0, 5),
+    leadFunnel: stageCounts,
+    workers: workers.slice(0, 8),
+    recentActivities: auditLogs,
+  };
+}
+
+export async function getFinancialReportsData(
+  division: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT" = "COMBINED"
+) {
+  const { requireMfaStepUpIfEnrolled } = await import("@/lib/auth/mfa");
+  const mfaCheck = await requireMfaStepUpIfEnrolled();
+  if (!mfaCheck.allowed) {
+    throw new Error("MFA_STEP_UP_REQUIRED");
+  }
+
+  const [financial, aging, webDev, digitalMkt] = await Promise.all([
+    getFinancialOperationalMetrics(division),
+    getCreditAgingReport(division),
+    getFinancialOperationalMetrics("WEB_DEV"),
+    getFinancialOperationalMetrics("DIGITAL_MKT"),
+  ]);
+
+  return {
+    financial,
+    aging,
+    divisionComparison: {
+      webDev,
+      digitalMkt,
+    },
   };
 }

@@ -1,146 +1,185 @@
+"use server";
+
 import { z } from "zod";
-import { EmiPlanEntity, EmiInstalmentEntity, rupeesToPaise } from "@/types/admin";
-import { INITIAL_EMI_PLANS, INITIAL_CUSTOMERS } from "./master-data-fixtures";
-import { getInvoices } from "./invoices";
+import type { EmiPlanEntity, EmiInstalmentEntity } from "@/types/admin";
+import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
+import { generateNextCode } from "./code-seq";
+import { getInvoices } from "./invoices";
 
-const inMemoryEmiPlans: EmiPlanEntity[] = [...INITIAL_EMI_PLANS];
-let nextEmiCode = 2;
-
-export const createEmiPlanSchema = z.object({
-  customerId: z.string().min(1, "Customer is required"),
+const createEmiPlanSchema = z.object({
+  customerId: z.string().min(1),
+  invoiceId: z.string().optional(),
   businessDivision: z.enum(["WEB_DEV", "DIGITAL_MKT"]),
-  totalPrincipalPaise: z.number().int().min(1, "Principal must be positive"),
-  downPaymentPaise: z.number().int().min(0).default(0),
-  chargeType: z.enum(["FLAT_RUPEE", "PERCENTAGE"]).default("PERCENTAGE"),
-  chargeValue: z.number().min(0).default(0),
-  durationMonths: z.number().int().min(1).max(36),
-  startDate: z.string().min(1, "Start date is required"),
+  totalPrincipalPaise: z.number().int().positive(),
+  downPaymentPaise: z.number().int().nonnegative().default(0),
+  chargeType: z.enum(["FLAT_RUPEE", "PERCENTAGE"]).optional(),
+  chargeValue: z.number().nonnegative().optional(),
+  durationMonths: z.number().int().min(2).max(36),
+  startDate: z.string().min(1),
 });
 
 export type CreateEmiPlanInput = z.infer<typeof createEmiPlanSchema>;
 
-export async function getEmiPlans(division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT"): Promise<EmiPlanEntity[]> {
-  let list = [...inMemoryEmiPlans];
-  if (division && division !== "COMBINED") {
-    list = list.filter((e) => e.businessDivision === division);
-  }
-  return list;
-}
-
-export async function createEmiPlan(input: CreateEmiPlanInput, actorEmail = "admin@cenexa.com"): Promise<EmiPlanEntity> {
-  const validated = createEmiPlanSchema.parse(input);
-
-  const financedPrincipal = Math.max(0, validated.totalPrincipalPaise - validated.downPaymentPaise);
-
-  let chargePaise = 0;
-  if (validated.chargeType === "FLAT_RUPEE") {
-    chargePaise = rupeesToPaise(validated.chargeValue);
-  } else if (validated.chargeType === "PERCENTAGE") {
-    chargePaise = Math.round((financedPrincipal * validated.chargeValue) / 100);
-  }
-
-  const totalPayablePaise = financedPrincipal + chargePaise;
-  const monthlyInstalmentPaise = Math.round(totalPayablePaise / validated.durationMonths);
-
-  const emiCode = `EMI-${String(nextEmiCode++).padStart(4, "0")}`;
-  const customer = INITIAL_CUSTOMERS.find((c) => c.id === validated.customerId);
-
-  // Generate monthly instalments
-  const instalments: EmiInstalmentEntity[] = [];
-  const start = new Date(validated.startDate);
-
-  for (let i = 1; i <= validated.durationMonths; i++) {
-    const dueDate = new Date(start);
-    dueDate.setMonth(start.getMonth() + i);
-    instalments.push({
-      id: `emi-inst-${Date.now()}-${i}`,
-      instalmentNumber: i,
-      dueDate: dueDate.toISOString().split("T")[0],
-      amountPaise: monthlyInstalmentPaise,
-      status: "PENDING",
-    });
-  }
-
-  const newPlan: EmiPlanEntity = {
-    id: `emi-${Date.now()}`,
-    emiNumber: emiCode,
-    customerId: validated.customerId,
-    customerName: customer?.companyName || "Client Business",
-    businessDivision: validated.businessDivision,
-    totalPrincipalPaise: validated.totalPrincipalPaise,
-    downPaymentPaise: validated.downPaymentPaise,
-    chargeType: validated.chargeType,
-    chargeValue: validated.chargeValue,
-    chargePaise,
-    totalPayablePaise,
-    durationMonths: validated.durationMonths,
-    monthlyInstalmentPaise,
-    status: "ACTIVE",
-    startDate: validated.startDate,
-    instalments,
-    createdAt: new Date().toISOString(),
-  };
-
-  inMemoryEmiPlans.unshift(newPlan);
-
-  await recordAudit({
-    action: "CREATE_EMI_PLAN",
-    entityType: "EMI_PLAN",
-    entityId: newPlan.id,
-    metadata: {
-      emiNumber: newPlan.emiNumber,
-      totalPayablePaise: newPlan.totalPayablePaise,
-      durationMonths: newPlan.durationMonths,
-      customer: newPlan.customerName,
-    },
-  });
-
-  return newPlan;
-}
-
 export interface CreditAgingReport {
+  totalOutstandingPaise: number;
   bucket0to30Paise: number;
   bucket31to60Paise: number;
   bucket61to90Paise: number;
   bucket90PlusPaise: number;
-  totalCreditOutstandingPaise: number;
-  invoicesCount: number;
 }
 
-export async function getCreditAgingReport(division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT"): Promise<CreditAgingReport> {
-  const invoices = await getInvoices({ division });
-  const creditInvoices = invoices.filter((i) => i.balancePaise > 0);
+export async function getEmiPlans(
+  division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT"
+): Promise<EmiPlanEntity[]> {
+  const { supabase } = await requireAdminSession();
 
-  const now = new Date().getTime();
-  let b0_30 = 0;
-  let b31_60 = 0;
-  let b61_90 = 0;
-  let b90_plus = 0;
-
-  for (const inv of creditInvoices) {
-    const dueTime = new Date(inv.dueDate).getTime();
-    const ageDays = Math.max(0, Math.floor((now - dueTime) / (1000 * 60 * 60 * 24)));
-
-    if (ageDays <= 30) {
-      b0_30 += inv.balancePaise;
-    } else if (ageDays <= 60) {
-      b31_60 += inv.balancePaise;
-    } else if (ageDays <= 90) {
-      b61_90 += inv.balancePaise;
-    } else {
-      b90_plus += inv.balancePaise;
-    }
+  let query = supabase.from("emi_plans").select("*").order("created_at", { ascending: false });
+  if (division && division !== "COMBINED") {
+    query = query.eq("business_division", division);
   }
 
-  const total = b0_30 + b31_60 + b61_90 + b90_plus;
+  const [{ data: rows, error }, { data: cusRows }, { data: instRows }] = await Promise.all([
+    query,
+    supabase.from("customers").select("id, company_name"),
+    supabase.from("emi_instalments").select("*").order("instalment_number", { ascending: true }),
+  ]);
+
+  if (error) throw new Error(`Failed to fetch EMI plans: ${error.message}`);
+
+  const cusMap = new Map<string, string>(
+    ((cusRows || []) as { id: string; company_name: string }[]).map((c) => [c.id, c.company_name])
+  );
+
+  const instMap = new Map<string, EmiInstalmentEntity[]>();
+  for (const r of (instRows || []) as Record<string, unknown>[]) {
+    const planId = String(r.emi_plan_id);
+    const arr = instMap.get(planId) || [];
+    arr.push({
+      id: String(r.id),
+      emiId: planId,
+      instalmentNumber: Number(r.instalment_number || 1),
+      amountPaise: Number(r.amount_paise || 0),
+      dueDate: String(r.due_date),
+      status: String(r.status) as EmiInstalmentEntity["status"],
+      paidDate: r.paid_date ? String(r.paid_date) : undefined,
+    });
+    instMap.set(planId, arr);
+  }
+
+  return ((rows || []) as Record<string, unknown>[]).map((r) => {
+    const id = String(r.id);
+    return {
+      id,
+      emiNumber: String(r.plan_number || r.emi_number || ""),
+      customerId: String(r.customer_id),
+      customerName: cusMap.get(String(r.customer_id)) || "Unknown Customer",
+      invoiceId: r.invoice_id ? String(r.invoice_id) : undefined,
+      businessDivision: String(r.business_division) as EmiPlanEntity["businessDivision"],
+      totalPrincipalPaise: Number(r.principal_paise || 0),
+      downPaymentPaise: Number(r.down_payment_paise || 0),
+      chargePaise: 0,
+      totalPayablePaise: Number(r.financed_paise || 0),
+      durationMonths: Number(r.tenure_months || 1),
+      monthlyInstalmentPaise: Number(r.instalment_amount_paise || 0),
+      startDate: String(r.start_date),
+      status: String(r.status) as EmiPlanEntity["status"],
+      instalments: instMap.get(id) || [],
+      createdAt: String(r.created_at),
+    };
+  });
+}
+
+export async function createEmiPlan(input: CreateEmiPlanInput): Promise<EmiPlanEntity> {
+  const parsed = createEmiPlanSchema.parse(input);
+  const { supabase } = await requireAdminSession();
+
+  const planNumber = await generateNextCode(supabase, "emi_plans", "plan_number", "EMI-");
+  let chargePaise = 0;
+  if (parsed.chargeType === "FLAT_RUPEE" && parsed.chargeValue) {
+    chargePaise = Math.round(parsed.chargeValue * 100);
+  } else if (parsed.chargeType === "PERCENTAGE" && parsed.chargeValue) {
+    chargePaise = Math.round((parsed.totalPrincipalPaise * parsed.chargeValue) / 100);
+  }
+  const financedPaise = Math.max(0, parsed.totalPrincipalPaise - parsed.downPaymentPaise + chargePaise);
+  const instalmentAmountPaise = Math.ceil(financedPaise / parsed.durationMonths);
+
+  const { data, error } = await supabase
+    .from("emi_plans")
+    .insert({
+      plan_number: planNumber,
+      customer_id: parsed.customerId,
+      invoice_id: parsed.invoiceId || null,
+      business_division: parsed.businessDivision,
+      principal_paise: parsed.totalPrincipalPaise,
+      down_payment_paise: parsed.downPaymentPaise,
+      financed_paise: financedPaise,
+      tenure_months: parsed.durationMonths,
+      instalment_amount_paise: instalmentAmountPaise,
+      start_date: parsed.startDate,
+      status: "ACTIVE",
+    } as never)
+    .select("*")
+    .single();
+
+  if (error || !data) throw new Error(error?.message || "Failed to create EMI plan.");
+
+  const planId = String((data as { id: string }).id);
+  const start = new Date(parsed.startDate);
+  const instalments = Array.from({ length: parsed.durationMonths }, (_, idx) => {
+    const due = new Date(start);
+    due.setMonth(due.getMonth() + idx + 1);
+    return {
+      emi_plan_id: planId,
+      instalment_number: idx + 1,
+      amount_paise: instalmentAmountPaise,
+      due_date: due.toISOString().split("T")[0],
+      status: "PENDING",
+    };
+  });
+
+  await supabase.from("emi_instalments").insert(instalments as never);
+
+  await recordAudit({
+    action: "CREATE_EMI_PLAN",
+    entityType: "EMI_PLAN",
+    entityId: planId,
+    metadata: { planNumber, financedPaise, durationMonths: parsed.durationMonths },
+  });
+
+  const all = await getEmiPlans();
+  return all.find((p) => p.id === planId)!;
+}
+
+export async function getCreditAgingReport(
+  division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT"
+): Promise<CreditAgingReport> {
+  const invoices = await getInvoices({ division });
+  const now = new Date();
+  let totalOutstandingPaise = 0;
+  let bucket0to30Paise = 0;
+  let bucket31to60Paise = 0;
+  let bucket61to90Paise = 0;
+  let bucket90PlusPaise = 0;
+
+  for (const inv of invoices) {
+    if (inv.status === "PAID" || inv.status === "DRAFT" || inv.status === "CANCELLED" || inv.balancePaise <= 0) {
+      continue;
+    }
+    totalOutstandingPaise += inv.balancePaise;
+    const due = new Date(inv.dueDate);
+    const daysPast = Math.max(0, Math.floor((now.getTime() - due.getTime()) / (1000 * 60 * 60 * 24)));
+    if (daysPast <= 30) bucket0to30Paise += inv.balancePaise;
+    else if (daysPast <= 60) bucket31to60Paise += inv.balancePaise;
+    else if (daysPast <= 90) bucket61to90Paise += inv.balancePaise;
+    else bucket90PlusPaise += inv.balancePaise;
+  }
 
   return {
-    bucket0to30Paise: b0_30,
-    bucket31to60Paise: b31_60,
-    bucket61to90Paise: b61_90,
-    bucket90PlusPaise: b90_plus,
-    totalCreditOutstandingPaise: total,
-    invoicesCount: creditInvoices.length,
+    totalOutstandingPaise,
+    bucket0to30Paise,
+    bucket31to60Paise,
+    bucket61to90Paise,
+    bucket90PlusPaise,
   };
 }

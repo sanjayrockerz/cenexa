@@ -2,18 +2,23 @@
 
 import { useState, useEffect } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
-import { formatPaise, rupeesToPaise, ClientSpendEntity, CustomerEntity } from "@/types/admin";
+import { formatPaise, rupeesToPaise, ClientSpendEntity, CustomerEntity, InvoiceEntity } from "@/types/admin";
 import {
   getClientSpends,
   recordClientSpend,
   markSpendReBilled,
 } from "@/lib/data/client-spend";
 import { getCustomers } from "@/lib/data/customers";
+import { getInvoices } from "@/lib/data/invoices";
 import { Plus, CheckCircle2, FileText, AlertTriangle, X, ArrowUpRight } from "lucide-react";
 
 export default function ClientSpendPage() {
   const [spends, setSpends] = useState<ClientSpendEntity[]>([]);
   const [customers, setCustomers] = useState<CustomerEntity[]>([]);
+  const [invoices, setInvoices] = useState<InvoiceEntity[]>([]);
+  const [rebillSpendId, setRebillSpendId] = useState<string | null>(null);
+  const [rebillInvoiceId, setRebillInvoiceId] = useState<string>("");
+  const [actionError, setActionError] = useState<string | null>(null);
   const [fundingFilter, setFundingFilter] = useState<"ALL" | "PASS_THROUGH_FUND" | "RECOVERABLE_POST_PAY">("ALL");
 
   // Record Spend Modal
@@ -30,12 +35,20 @@ export default function ClientSpendPage() {
   const [receiptRef, setReceiptRef] = useState("");
 
   const loadData = async () => {
-    const [sp, custs] = await Promise.all([getClientSpends(), getCustomers()]);
+    const [sp, custs, invs] = await Promise.all([
+      getClientSpends(),
+      getCustomers(),
+      getInvoices(),
+    ]);
     setSpends(sp);
     setCustomers(custs.customers);
+    setInvoices(invs);
     if (custs.customers.length > 0 && !customerId) {
       setCustomerId(custs.customers[0].id);
       setCustomerName(custs.customers[0].companyName);
+    }
+    if (invs.length > 0 && !rebillInvoiceId) {
+      setRebillInvoiceId(invs[0].id);
     }
   };
 
@@ -67,8 +80,28 @@ export default function ClientSpendPage() {
   };
 
   const handleMarkReBilled = async (spendId: string) => {
-    await markSpendReBilled(spendId, `INV-2026-REBILL-${Math.floor(100 + Math.random() * 900)}`);
-    loadData();
+    setActionError(null);
+    if (invoices.length === 0) {
+      setActionError("Create an invoice for this customer first before linking a re-bill.");
+      return;
+    }
+    setRebillSpendId(spendId);
+    if (!rebillInvoiceId && invoices[0]) {
+      setRebillInvoiceId(invoices[0].id);
+    }
+  };
+
+  const confirmReBill = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rebillSpendId || !rebillInvoiceId) return;
+    setActionError(null);
+    try {
+      await markSpendReBilled(rebillSpendId, rebillInvoiceId);
+      setRebillSpendId(null);
+      await loadData();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to link re-billed invoice.");
+    }
   };
 
   const filteredSpends = spends.filter((s) => {
@@ -392,6 +425,57 @@ export default function ClientSpendPage() {
                   className="px-5 py-2 rounded-lg bg-[#124BFF] hover:bg-blue-700 text-white font-bold shadow-2xs"
                 >
                   Save Spend Entry
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {actionError && (
+        <div className="fixed bottom-4 right-4 z-50 max-w-sm p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs shadow-lg">
+          {actionError}
+        </div>
+      )}
+
+      {rebillSpendId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+          <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-bold text-[#0B1F40]">Link Re-Billed Invoice</h3>
+              <button type="button" onClick={() => setRebillSpendId(null)} className="text-slate-400 hover:text-slate-600">
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={confirmReBill} className="space-y-4 text-xs">
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">Select Persisted Invoice *</label>
+                <select
+                  required
+                  value={rebillInvoiceId}
+                  onChange={(e) => setRebillInvoiceId(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white"
+                >
+                  {invoices.map((inv) => (
+                    <option key={inv.id} value={inv.id}>
+                      {inv.invoiceNumber} — {inv.customerName} ({formatPaise(inv.totalPaise)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRebillSpendId(null)}
+                  className="px-4 py-2 rounded-lg border border-slate-200 text-slate-600 font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-lg bg-[#124BFF] text-white font-bold"
+                >
+                  Confirm Re-Billed
                 </button>
               </div>
             </form>

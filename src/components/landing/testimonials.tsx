@@ -3,13 +3,10 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { ArrowRight, Check, Play, Video, X, Star, Sparkles, Loader2 } from "lucide-react";
-import { INITIAL_WEBSITE_REVIEWS, INITIAL_VIDEO_TESTIMONIALS } from "@/lib/data/master-data-fixtures";
 import { WebsiteReviewEntity, VideoTestimonialEntity } from "@/types/admin";
 
 export function GoogleReviewsSection() {
-  const [reviews, setReviews] = useState<WebsiteReviewEntity[]>(
-    INITIAL_WEBSITE_REVIEWS.filter((r) => r.status === "PUBLISHED")
-  );
+  const [reviews, setReviews] = useState<WebsiteReviewEntity[]>([]);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [isFormOpen, setIsFormOpen] = useState(false);
 
@@ -410,9 +407,7 @@ export function GoogleReviewsSection() {
 
 export function VideoTestimonialsSection() {
   const [visible, setVisible] = useState(true);
-  const [publishedVideos, setPublishedVideos] = useState<VideoTestimonialEntity[]>(
-    INITIAL_VIDEO_TESTIMONIALS.filter((v) => v.status === "PUBLISHED") as VideoTestimonialEntity[]
-  );
+  const [publishedVideos, setPublishedVideos] = useState<VideoTestimonialEntity[]>([]);
   const [activeVideo, setActiveVideo] = useState<{ title: string; url: string; customer: string } | null>(null);
 
   useEffect(() => {

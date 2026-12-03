@@ -1,210 +1,336 @@
-import { z } from "zod";
-import { WorkerEntity, WorkerCompensation } from "@/types/admin";
-import { recordAudit } from "./audit";
-import { isMfaStepUpActive } from "@/lib/auth/mfa";
-import { getDb, saveDb } from "./db";
+"use server";
 
-export const workerCompensationSchema = z.object({
-  monthlySalaryRupees: z.number().min(0).default(0),
-  projectRateRupees: z.number().min(0).default(0),
-  incentivePercentage: z.number().min(0).max(100).default(0),
+import { z } from "zod";
+import type { WorkerEntity } from "@/types/admin";
+import { requireAdminSession } from "@/lib/auth/require-admin";
+import { recordAudit } from "./audit";
+import { generateNextCode } from "./code-seq";
+
+type BusinessDivisionCode = "WEB_DEV" | "DIGITAL_MKT";
+
+const workerCompensationSchema = z.object({
+  monthlySalaryPaise: z.number().int().min(0).optional(),
+  monthlySalaryRupees: z.number().min(0).optional(),
+  projectRatePaise: z.number().int().min(0).optional(),
+  projectRateRupees: z.number().min(0).optional(),
+  incentivePercentage: z.number().min(0).max(100),
   payoutMethod: z.enum(["BANK_TRANSFER", "UPI", "CHEQUE"]).optional(),
-  payoutDetails: z.record(z.string(), z.string()).optional(),
 });
 
-export const workerSchema = z.object({
-  fullName: z.string().min(2, "Full name must be at least 2 characters."),
-  phone: z.string().min(8, "Valid phone number is required."),
-  email: z.string().email("Valid email address is required."),
+const workerSchema = z.object({
+  fullName: z.string().min(2, "Full name must be at least 2 characters"),
+  phone: z.string().min(6, "Valid phone number is required"),
+  email: z.string().email("Valid email address is required"),
   address: z.string().optional(),
-  joiningDate: z.string().min(10, "Valid joining date is required (YYYY-MM-DD)."),
-  designation: z.string().min(2, "Designation is required."),
-  businessDivisions: z.array(z.enum(["WEB_DEV", "DIGITAL_MKT"])).min(1, "Select at least one business division."),
-  engagementType: z.enum(["FULL_TIME", "CONTRACT", "PART_TIME", "INTERN"]).default("FULL_TIME"),
-  status: z.enum(["ACTIVE", "INACTIVE", "ARCHIVED"]).default("ACTIVE"),
-  notes: z.string().optional(),
+  joiningDate: z.string().min(4, "Joining date is required"),
+  designation: z.string().min(2, "Designation is required"),
+  engagementType: z.enum(["FULL_TIME", "CONTRACT", "PART_TIME", "INTERN"]),
+  status: z.enum(["ACTIVE", "INACTIVE", "ON_LEAVE", "ARCHIVED"]).optional(),
+  businessDivisions: z
+    .array(z.enum(["WEB_DEV", "DIGITAL_MKT"]))
+    .min(1, "Select at least one business division"),
   compensation: workerCompensationSchema.optional(),
+  notes: z.string().optional(),
 });
 
 export type WorkerInput = z.infer<typeof workerSchema>;
 
-function generateNextWorkerCode(): string {
-  const db = getDb();
-  const code = `WRK-${db.meta.workerSeq.toString().padStart(4, "0")}`;
-  db.meta.workerSeq++;
-  saveDb(db);
-  return code;
+function mapWorkerRow(
+  row: Record<string, unknown>,
+  divisions: BusinessDivisionCode[],
+  compRow?: Record<string, unknown> | null
+): WorkerEntity {
+  return {
+    id: String(row.id),
+    code: String(row.code),
+    fullName: String(row.full_name),
+    phone: String(row.phone),
+    email: String(row.email),
+    address: row.address ? String(row.address) : undefined,
+    joiningDate: String(row.joining_date),
+    designation: String(row.designation),
+    engagementType: String(row.engagement_type) as WorkerEntity["engagementType"],
+    businessDivisions: divisions.length > 0 ? divisions : ["WEB_DEV"],
+    status: (row.status || "ACTIVE") as WorkerEntity["status"],
+    compensation: compRow
+      ? {
+          workerId: String(row.id),
+          monthlySalaryPaise: Number(compRow.monthly_salary_paise || 0),
+          projectRatePaise: Number(compRow.project_rate_paise || 0),
+          incentivePercentage: Number(compRow.incentive_percentage || 0),
+          payoutMethod: (compRow.payout_method || "BANK_TRANSFER") as
+            | "BANK_TRANSFER"
+            | "UPI"
+            | "CHEQUE",
+        }
+      : undefined,
+    notes: row.notes ? String(row.notes) : undefined,
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+  };
 }
 
 export async function getWorkers(options?: {
+  search?: string;
   query?: string;
-  division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT";
-  status?: "ALL" | "ACTIVE" | "INACTIVE" | "ARCHIVED";
+  division?: BusinessDivisionCode | "ALL" | "COMBINED";
+  status?: "ACTIVE" | "INACTIVE" | "ARCHIVED" | "ALL";
   includeCompensation?: boolean;
 }): Promise<WorkerEntity[]> {
-  const query = options?.query?.toLowerCase().trim() || "";
-  const division = options?.division || "COMBINED";
-  const statusFilter = options?.status || "ALL";
+  const { supabase } = await requireAdminSession();
 
-  // Check confidential step-up authorization before revealing sensitive salary/payout details
-  const stepUpActive = await isMfaStepUpActive();
-  const allowCompensation = Boolean(options?.includeCompensation && stepUpActive);
+  let query = supabase
+    .from("workers")
+    .select("*")
+    .order("created_at", { ascending: false });
 
-  const db = getDb();
-  return db.workers
-    .filter((w) => {
-      const matchesQuery =
-        !query ||
-        w.fullName.toLowerCase().includes(query) ||
-        w.code.toLowerCase().includes(query) ||
-        w.email.toLowerCase().includes(query) ||
-        w.designation.toLowerCase().includes(query);
-
-      const matchesDivision =
-        division === "COMBINED" || w.businessDivisions.includes(division);
-
-      const matchesStatus =
-        statusFilter === "ALL" ? w.status !== "ARCHIVED" : w.status === statusFilter;
-
-      return matchesQuery && matchesDivision && matchesStatus;
-    })
-    .map((w) => {
-      if (allowCompensation) {
-        return w;
-      }
-      // Scrub confidential compensation data from ordinary directory view
-      const publicWorker = { ...w };
-      delete publicWorker.compensation;
-      return publicWorker;
-    });
-}
-
-export async function getWorkerById(id: string, includeCompensation = false): Promise<WorkerEntity | null> {
-  const db = getDb();
-  const w = db.workers.find((item) => item.id === id || item.code === id);
-  if (!w) return null;
-
-  const stepUpActive = await isMfaStepUpActive();
-  if (includeCompensation && stepUpActive) {
-    return w;
+  if (options?.status && options.status !== "ALL") {
+    query = query.eq("status", options.status);
   }
 
-  const publicWorker = { ...w };
-  delete publicWorker.compensation;
-  return publicWorker;
+  const { data: rows, error } = await query;
+  if (error) {
+    throw new Error(`Failed to fetch workers: ${error.message}`);
+  }
+
+  const { data: divRows } = await supabase
+    .from("worker_business_divisions")
+    .select("worker_id, division_code");
+
+  const divMap = new Map<string, BusinessDivisionCode[]>();
+  for (const d of (divRows || []) as { worker_id: string; division_code: BusinessDivisionCode }[]) {
+    const arr = divMap.get(d.worker_id) || [];
+    arr.push(d.division_code);
+    divMap.set(d.worker_id, arr);
+  }
+
+  const compMap = new Map<string, Record<string, unknown>>();
+  if (options?.includeCompensation) {
+    const { data: compRows } = await supabase.from("worker_compensation").select("*");
+    for (const c of (compRows || []) as Record<string, unknown>[]) {
+      compMap.set(String(c.worker_id), c);
+    }
+  }
+
+  let list = ((rows || []) as Record<string, unknown>[]).map((r) =>
+    mapWorkerRow(
+      r,
+      divMap.get(String(r.id)) || [],
+      options?.includeCompensation ? compMap.get(String(r.id)) : null
+    )
+  );
+
+  if (options?.division && options.division !== "ALL" && options.division !== "COMBINED") {
+    list = list.filter((w) => w.businessDivisions.includes(options.division as BusinessDivisionCode));
+  }
+
+  const searchTerm = options?.search || options?.query;
+  if (searchTerm) {
+    const q = searchTerm.toLowerCase();
+    list = list.filter(
+      (w) =>
+        w.fullName.toLowerCase().includes(q) ||
+        w.code.toLowerCase().includes(q) ||
+        w.designation.toLowerCase().includes(q) ||
+        w.email.toLowerCase().includes(q)
+    );
+  }
+
+  return list;
 }
 
-export async function createWorker(input: WorkerInput): Promise<{ success: boolean; worker?: WorkerEntity; error?: string }> {
+export async function getWorkerById(
+  id: string,
+  includeCompensation = false
+): Promise<WorkerEntity | null> {
+  const { supabase } = await requireAdminSession();
+
+  const { data, error } = await supabase
+    .from("workers")
+    .select("*")
+    .eq("id", id)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Failed to fetch worker: ${error.message}`);
+  }
+  if (!data) return null;
+
+  const { data: divRows } = await supabase
+    .from("worker_business_divisions")
+    .select("division_code")
+    .eq("worker_id", id);
+
+  const divs = ((divRows || []) as { division_code: BusinessDivisionCode }[]).map(
+    (d) => d.division_code
+  );
+
+  let compRow: Record<string, unknown> | null = null;
+  if (includeCompensation) {
+    const { data: c } = await supabase
+      .from("worker_compensation")
+      .select("*")
+      .eq("worker_id", id)
+      .maybeSingle();
+    if (c) compRow = c as unknown as Record<string, unknown>;
+  }
+
+  return mapWorkerRow(data as Record<string, unknown>, divs, compRow);
+}
+
+export async function createWorker(
+  input: WorkerInput
+): Promise<{ success: boolean; worker?: WorkerEntity; error?: string }> {
   const parsed = workerSchema.safeParse(input);
   if (!parsed.success) {
     return { success: false, error: parsed.error.issues[0].message };
   }
 
-  const db = getDb();
-  // Duplicate email check
-  const existing = db.workers.find((w) => w.email.toLowerCase() === input.email.toLowerCase().trim());
-  if (existing) {
-    return { success: false, error: `Worker with email "${input.email}" already exists (${existing.code}).` };
+  const { supabase } = await requireAdminSession();
+  const code = await generateNextCode(supabase, "workers", "code", "WRK-");
+
+  const { data, error } = await supabase
+    .from("workers")
+    .insert({
+      code,
+      full_name: parsed.data.fullName.trim(),
+      phone: parsed.data.phone.trim(),
+      email: parsed.data.email.trim().toLowerCase(),
+      address: parsed.data.address?.trim() || null,
+      joining_date: parsed.data.joiningDate,
+      designation: parsed.data.designation.trim(),
+      engagement_type: parsed.data.engagementType,
+      status: "ACTIVE",
+      notes: parsed.data.notes?.trim() || null,
+    } as never)
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    return { success: false, error: error?.message || "Failed to register worker." };
   }
 
-  let compensation: WorkerCompensation | undefined = undefined;
-  if (input.compensation) {
-    compensation = {
-      workerId: "",
-      monthlySalaryPaise: Math.round(input.compensation.monthlySalaryRupees * 100),
-      projectRatePaise: Math.round(input.compensation.projectRateRupees * 100),
-      incentivePercentage: input.compensation.incentivePercentage,
-      payoutMethod: input.compensation.payoutMethod,
-      payoutDetails: input.compensation.payoutDetails,
-    };
+  const workerId = String((data as { id: string }).id);
+  await supabase.from("worker_business_divisions").insert(
+    parsed.data.businessDivisions.map((d) => ({
+      worker_id: workerId,
+      division_code: d,
+    })) as never
+  );
+
+  if (parsed.data.compensation) {
+    const monthlyPaise =
+      parsed.data.compensation.monthlySalaryPaise ??
+      Math.round((parsed.data.compensation.monthlySalaryRupees || 0) * 100);
+    const projectPaise =
+      parsed.data.compensation.projectRatePaise ??
+      Math.round((parsed.data.compensation.projectRateRupees || 0) * 100);
+    await supabase.from("worker_compensation").insert({
+      worker_id: workerId,
+      monthly_salary_paise: monthlyPaise,
+      project_rate_paise: projectPaise,
+      incentive_percentage: parsed.data.compensation.incentivePercentage,
+      payout_method: parsed.data.compensation.payoutMethod || "BANK_TRANSFER",
+    } as never);
   }
-
-  const newId = `wrk-${Date.now().toString(36)}`;
-  if (compensation) {
-    compensation.workerId = newId;
-  }
-
-  const code = generateNextWorkerCode();
-  const newWorker: WorkerEntity = {
-    id: newId,
-    code,
-    fullName: input.fullName.trim(),
-    phone: input.phone.trim(),
-    email: input.email.toLowerCase().trim(),
-    address: input.address?.trim() || undefined,
-    joiningDate: input.joiningDate,
-    designation: input.designation.trim(),
-    businessDivisions: input.businessDivisions,
-    engagementType: input.engagementType,
-    status: input.status,
-    notes: input.notes?.trim() || undefined,
-    compensation,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  };
-
-  const freshDb = getDb();
-  freshDb.workers.unshift(newWorker);
-  saveDb(freshDb);
 
   await recordAudit({
-    action: "WORKER_CREATED",
+    action: "CREATE_WORKER",
     entityType: "WORKER",
-    entityId: newWorker.id,
-    metadata: { code: newWorker.code, name: newWorker.fullName, role: newWorker.designation },
+    entityId: workerId,
+    metadata: { code, fullName: parsed.data.fullName },
   });
 
-  return { success: true, worker: newWorker };
+  return {
+    success: true,
+    worker: (await getWorkerById(workerId, true)) || undefined,
+  };
 }
 
-export async function updateWorker(id: string, input: Partial<WorkerInput>): Promise<{ success: boolean; worker?: WorkerEntity; error?: string }> {
-  const db = getDb();
-  const idx = db.workers.findIndex((w) => w.id === id || w.code === id);
-  if (idx === -1) {
-    return { success: false, error: "Worker not found." };
-  }
+export async function updateWorker(
+  id: string,
+  input: Partial<WorkerInput>
+): Promise<{ success: boolean; worker?: WorkerEntity; error?: string }> {
+  const { supabase } = await requireAdminSession();
 
-  const existing = db.workers[idx];
-
-  let compensation = existing.compensation;
-  if (input.compensation) {
-    compensation = {
-      workerId: id,
-      monthlySalaryPaise: Math.round(input.compensation.monthlySalaryRupees * 100),
-      projectRatePaise: Math.round(input.compensation.projectRateRupees * 100),
-      incentivePercentage: input.compensation.incentivePercentage,
-      payoutMethod: input.compensation.payoutMethod,
-      payoutDetails: input.compensation.payoutDetails,
-    };
-  }
-
-  const updated: WorkerEntity = {
-    ...existing,
-    fullName: input.fullName !== undefined ? input.fullName.trim() : existing.fullName,
-    phone: input.phone !== undefined ? input.phone.trim() : existing.phone,
-    address: input.address !== undefined ? input.address.trim() : existing.address,
-    designation: input.designation !== undefined ? input.designation.trim() : existing.designation,
-    businessDivisions: input.businessDivisions || existing.businessDivisions,
-    engagementType: input.engagementType || existing.engagementType,
-    status: input.status || existing.status,
-    notes: input.notes !== undefined ? input.notes.trim() : existing.notes,
-    compensation,
-    updatedAt: new Date().toISOString(),
+  const patch: Record<string, unknown> = {
+    updated_at: new Date().toISOString(),
   };
+  if (input.fullName !== undefined) patch.full_name = input.fullName.trim();
+  if (input.phone !== undefined) patch.phone = input.phone.trim();
+  if (input.email !== undefined) patch.email = input.email.trim().toLowerCase();
+  if (input.address !== undefined) patch.address = input.address.trim() || null;
+  if (input.joiningDate !== undefined) patch.joining_date = input.joiningDate;
+  if (input.designation !== undefined) patch.designation = input.designation.trim();
+  if (input.engagementType !== undefined) patch.engagement_type = input.engagementType;
+  if (input.notes !== undefined) patch.notes = input.notes.trim() || null;
 
-  db.workers[idx] = updated;
-  saveDb(db);
+  const { error } = await supabase.from("workers").update(patch as never).eq("id", id);
+  if (error) {
+    return { success: false, error: error.message };
+  }
+
+  if (input.businessDivisions && input.businessDivisions.length > 0) {
+    await supabase.from("worker_business_divisions").delete().eq("worker_id", id);
+    await supabase.from("worker_business_divisions").insert(
+      input.businessDivisions.map((d) => ({
+        worker_id: id,
+        division_code: d,
+      })) as never
+    );
+  }
+
+  if (input.compensation) {
+    const monthlyPaise =
+      input.compensation.monthlySalaryPaise ??
+      Math.round((input.compensation.monthlySalaryRupees || 0) * 100);
+    const projectPaise =
+      input.compensation.projectRatePaise ??
+      Math.round((input.compensation.projectRateRupees || 0) * 100);
+    await supabase
+      .from("worker_compensation")
+      .upsert(
+        {
+          worker_id: id,
+          monthly_salary_paise: monthlyPaise,
+          project_rate_paise: projectPaise,
+          incentive_percentage: input.compensation.incentivePercentage,
+          payout_method: input.compensation.payoutMethod || "BANK_TRANSFER",
+          updated_at: new Date().toISOString(),
+        } as never,
+        { onConflict: "worker_id" }
+      );
+  }
 
   await recordAudit({
-    action: "WORKER_UPDATED",
+    action: "UPDATE_WORKER",
     entityType: "WORKER",
     entityId: id,
-    metadata: { code: updated.code, changes: Object.keys(input) },
+    metadata: { updatedFields: Object.keys(input) },
   });
 
-  return { success: true, worker: updated };
+  return { success: true, worker: (await getWorkerById(id, true)) || undefined };
 }
 
-export async function setWorkerStatus(id: string, status: "ACTIVE" | "INACTIVE" | "ARCHIVED"): Promise<{ success: boolean; error?: string }> {
-  return updateWorker(id, { status });
+export async function setWorkerStatus(
+  id: string,
+  status: "ACTIVE" | "INACTIVE" | "ARCHIVED"
+): Promise<{ success: boolean; error?: string }> {
+  const { supabase } = await requireAdminSession();
+
+  const { error } = await supabase
+    .from("workers")
+    .update({ status, updated_at: new Date().toISOString() } as never)
+    .eq("id", id);
+
+  if (error) return { success: false, error: error.message };
+
+  await recordAudit({
+    action: "SET_WORKER_STATUS",
+    entityType: "WORKER",
+    entityId: id,
+    metadata: { status },
+  });
+
+  return { success: true };
 }

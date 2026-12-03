@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowRight, Handshake, Lightbulb, ShieldCheck, Sparkles, MapPin, Building2, Calendar } from "lucide-react";
 import { CorporatePage } from "@/components/corporate-page";
 import { ConsultationCta, PageHero } from "@/components/site-primitives";
+import { pageHeroVisuals } from "@/data/visual-assets";
 
 export const metadata: Metadata = {
   title: "About Cenexa Systems — Est. 2019",
@@ -23,6 +24,7 @@ export default function AboutPage() {
         eyebrow="About Cenexa Systems · Est. 2019"
         title="Technology and marketing, under one roof."
         description="Founded in 2019, Cenexa Systems builds high-performance digital foundations, custom business software, billing systems and automated marketing engines for growing businesses worldwide."
+        visual={pageHeroVisuals.about}
       >
         <Link href="/contact" className="cx-button cx-button--light">
           Meet us in a consultation <ArrowRight size={15} />

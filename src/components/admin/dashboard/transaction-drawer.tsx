@@ -2,7 +2,8 @@
 
 import { X, CheckCircle2, Clock, AlertTriangle, FileText, ArrowRight } from "lucide-react";
 import { Transaction } from "@/types/admin";
-import { formatINR } from "@/data/admin-mock-data";
+
+const formatINR = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 
 interface TransactionDrawerProps {
   transaction: Transaction | null;

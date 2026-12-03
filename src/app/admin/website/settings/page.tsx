@@ -6,7 +6,6 @@ import { WebsitePublicSettingsEntity } from "@/types/admin";
 import {
   getWebsitePublicSettings,
   updateWebsitePublicSettings,
-  buildWhatsAppLink,
 } from "@/lib/data/website-content";
 import {
   MessageCircle,
@@ -101,7 +100,11 @@ export default function WebsiteSettingsPage() {
     setSavedNotice("Website public settings, office addresses, and toggles updated successfully.");
   };
 
-  const previewWhatsAppLink = buildWhatsAppLink("Hello Cenexa Systems! I am reaching out from your website.");
+  const cc = whatsappCountryCode.replace(/\D/g, "") || "91";
+  const num = whatsappNumber.replace(/\D/g, "") || "9994981576";
+  const previewWhatsAppLink = `https://wa.me/${cc}${num}?text=${encodeURIComponent(
+    "Hello Cenexa Systems! I am reaching out from your website."
+  )}`;
 
   if (loading) {
     return (

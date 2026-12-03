@@ -27,6 +27,7 @@ import {
   ShieldAlert,
   Star,
   Video,
+  Film,
   Globe,
   ChevronLeft,
   ChevronRight,
@@ -91,6 +92,7 @@ const NAV_SECTIONS: NavSection[] = [
     items: [
       { label: "Google Reviews", href: "/admin/website/reviews", icon: Star },
       { label: "Video Testimonials", href: "/admin/website/testimonials", icon: Video },
+      { label: "Instagram Reels", href: "/admin/website/reels", icon: Film },
       { label: "Website Settings", href: "/admin/website/settings", icon: Globe },
     ],
   },

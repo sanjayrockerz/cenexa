@@ -1255,6 +1255,7 @@ export const INITIAL_WEBSITE_SETTINGS = {
   consultationBookingUrl: "/contact",
   reviewsSectionVisible: true,
   testimonialsSectionVisible: true,
+  instagramReelsSectionVisible: true,
   instagramVisible: true,
   companyDescription: "Cenexa Systems. Websites, software, AI and digital marketing for growing businesses worldwide.",
   mainOfficeAddress: "No. 24/25, Anna Street, Madhavaram, Chennai - 600060, Tamil Nadu",
@@ -1263,5 +1264,41 @@ export const INITIAL_WEBSITE_SETTINGS = {
   createdAt: "2026-11-01T00:00:00Z",
   updatedAt: "2026-11-01T00:00:00Z",
 };
+
+export const INITIAL_INSTAGRAM_REELS = [
+  {
+    id: "reel-001",
+    reelUrl: "https://www.instagram.com/reel/De_seSvz016/",
+    shortcode: "De_seSvz016",
+    title: "Digital Experience Showcase",
+    displayOrder: 1,
+    enabled: true,
+    status: "PUBLISHED" as const,
+    createdAt: "2026-11-15T10:00:00Z",
+    updatedAt: "2026-11-15T10:00:00Z",
+  },
+  {
+    id: "reel-002",
+    reelUrl: "https://www.instagram.com/reel/DgNUK9oS39X/",
+    shortcode: "DgNUK9oS39X",
+    title: "Creative Campaign Motion",
+    displayOrder: 2,
+    enabled: true,
+    status: "PUBLISHED" as const,
+    createdAt: "2026-11-16T10:00:00Z",
+    updatedAt: "2026-11-16T10:00:00Z",
+  },
+  {
+    id: "reel-003",
+    reelUrl: "https://www.instagram.com/reel/DfeyBhGJqTb/",
+    shortcode: "DfeyBhGJqTb",
+    title: "Brand Storytelling Reel",
+    displayOrder: 3,
+    enabled: true,
+    status: "PUBLISHED" as const,
+    createdAt: "2026-11-17T10:00:00Z",
+    updatedAt: "2026-11-17T10:00:00Z",
+  },
+];
 
 

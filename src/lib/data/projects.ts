@@ -1,253 +1,371 @@
-import { z } from "zod";
-import { ProjectEntity, ProjectServiceAssignment, ProjectWorkerAssignment, ProjectMilestoneItem } from "@/types/admin";
-import { recordAudit } from "./audit";
-import { getCustomerById } from "./customers";
-import { getDb, saveDb } from "./db";
+"use server";
 
-export const projectServiceInputSchema = z.object({
-  serviceId: z.string().min(1, "Service ID is required."),
-  serviceName: z.string().min(1),
-  agreedRateRupees: z.number().min(0, "Rate must be non-negative."),
-  quantity: z.number().int().min(1, "Quantity must be at least 1."),
+import { z } from "zod";
+import type {
+  ProjectEntity,
+  ProjectServiceAssignment,
+  ProjectWorkerAssignment,
+  ProjectMilestoneItem,
+} from "@/types/admin";
+import { requireAdminSession } from "@/lib/auth/require-admin";
+import { recordAudit } from "./audit";
+import { generateNextCode } from "./code-seq";
+
+type BusinessDivisionCode = "WEB_DEV" | "DIGITAL_MKT";
+type BillingTimeline = "ONE_TIME" | "WEEKLY" | "MONTHLY" | "YEARLY";
+
+const projectServiceInputSchema = z.object({
+  serviceId: z.string().min(1),
+  serviceName: z.string().optional(),
+  agreedRatePaise: z.number().int().min(0).optional(),
+  agreedRateRupees: z.number().min(0).optional(),
+  quantity: z.number().int().min(1),
   billingTimeline: z.enum(["ONE_TIME", "WEEKLY", "MONTHLY", "YEARLY"]),
 });
 
-export const projectSchema = z.object({
-  name: z.string().min(3, "Project name must be at least 3 characters."),
-  customerId: z.string().min(1, "Linked customer is required."),
+const projectSchema = z.object({
+  name: z.string().min(2, "Project name is required"),
+  customerId: z.string().min(1, "Customer is required"),
   businessDivision: z.enum(["WEB_DEV", "DIGITAL_MKT"]),
-  description: z.string().min(5, "Project description is required."),
-  services: z.array(projectServiceInputSchema).min(1, "Assign at least one service to the project."),
-  assignedWorkers: z.array(z.object({
-    workerId: z.string(),
-    workerName: z.string(),
-    role: z.string().default("CONTRIBUTOR"),
-  })).optional(),
-  startDate: z.string().min(10, "Valid start date is required (YYYY-MM-DD)."),
-  expectedCompletionDate: z.string().min(10, "Expected completion date is required."),
-  status: z.enum(["PLANNED", "IN_PROGRESS", "ON_HOLD", "COMPLETED", "CANCELLED"]).default("PLANNED"),
-  milestones: z.array(z.object({
-    title: z.string().min(2),
-    targetDate: z.string().min(10),
-    status: z.enum(["PENDING", "IN_PROGRESS", "COMPLETED"]).default("PENDING"),
-  })).optional(),
+  description: z.string().optional(),
+  startDate: z.string().min(4, "Start date is required"),
+  expectedCompletionDate: z.string().min(4, "Expected completion date is required"),
+  status: z.enum(["PLANNED", "IN_PROGRESS", "ON_HOLD", "COMPLETED", "CANCELLED"]).optional(),
+  services: z.array(projectServiceInputSchema).min(1, "Assign at least one service"),
+  assignedWorkers: z
+    .array(
+      z.object({
+        workerId: z.string().min(1),
+        workerName: z.string().optional(),
+        role: z.string().min(2),
+      })
+    )
+    .optional(),
+  milestones: z
+    .array(
+      z.object({
+        title: z.string().min(2),
+        targetDate: z.string(),
+        status: z.enum(["PENDING", "IN_PROGRESS", "COMPLETED"]).optional(),
+      })
+    )
+    .optional(),
   notes: z.string().optional(),
 });
 
 export type ProjectInput = z.infer<typeof projectSchema>;
 
-function generateNextProjectCode(): string {
-  const db = getDb();
-  const code = `PRJ-${db.meta.projectSeq.toString().padStart(4, "0")}`;
-  db.meta.projectSeq++;
-  saveDb(db);
-  return code;
-}
-
 export async function getProjects(options?: {
+  search?: string;
   query?: string;
-  division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT";
-  status?: "ALL" | "PLANNED" | "IN_PROGRESS" | "ON_HOLD" | "COMPLETED" | "CANCELLED";
+  division?: BusinessDivisionCode | "ALL" | "COMBINED";
+  status?: ProjectEntity["status"] | "ALL";
   customerId?: string;
-  workerId?: string;
 }): Promise<ProjectEntity[]> {
-  const query = options?.query?.toLowerCase().trim() || "";
-  const division = options?.division || "COMBINED";
-  const statusFilter = options?.status || "ALL";
-  const customerId = options?.customerId;
-  const workerId = options?.workerId;
+  const { supabase } = await requireAdminSession();
 
-  const db = getDb();
-  return db.projects.filter((p) => {
-    const matchesQuery =
-      !query ||
-      p.name.toLowerCase().includes(query) ||
-      p.code.toLowerCase().includes(query) ||
-      p.customerName.toLowerCase().includes(query) ||
-      p.description.toLowerCase().includes(query);
+  let query = supabase
+    .from("projects")
+    .select("*")
+    .order("created_at", { ascending: false });
 
-    const matchesDivision =
-      division === "COMBINED" || p.businessDivision === division;
+  if (options?.status && options.status !== "ALL") {
+    query = query.eq("status", options.status);
+  }
+  if (options?.division && options.division !== "ALL" && options.division !== "COMBINED") {
+    query = query.eq("business_division", options.division);
+  }
+  if (options?.customerId) {
+    query = query.eq("customer_id", options.customerId);
+  }
 
-    const matchesStatus =
-      statusFilter === "ALL" ? true : p.status === statusFilter;
+  const [{ data: rows, error }, { data: cusRows }, { data: srvRows }, { data: wrkRows }, { data: psRows }, { data: paRows }, { data: pmRows }] =
+    await Promise.all([
+      query,
+      supabase.from("customers").select("id, company_name"),
+      supabase.from("services").select("id, name"),
+      supabase.from("workers").select("id, full_name"),
+      supabase.from("project_services").select("*"),
+      supabase.from("project_assignments").select("*"),
+      supabase.from("project_milestones").select("*"),
+    ]);
 
-    const matchesCustomer =
-      !customerId || p.customerId === customerId;
+  if (error) {
+    throw new Error(`Failed to fetch projects: ${error.message}`);
+  }
 
-    const matchesWorker =
-      !workerId || p.assignedWorkers.some((w) => w.workerId === workerId);
+  const cusMap = new Map<string, string>(
+    ((cusRows || []) as { id: string; company_name: string }[]).map((c) => [c.id, c.company_name])
+  );
+  const srvMap = new Map<string, string>(
+    ((srvRows || []) as { id: string; name: string }[]).map((s) => [s.id, s.name])
+  );
+  const wrkMap = new Map<string, string>(
+    ((wrkRows || []) as { id: string; full_name: string }[]).map((w) => [w.id, w.full_name])
+  );
 
-    return matchesQuery && matchesDivision && matchesStatus && matchesCustomer && matchesWorker;
+  const psMap = new Map<string, ProjectServiceAssignment[]>();
+  for (const r of (psRows || []) as Record<string, unknown>[]) {
+    const pid = String(r.project_id);
+    const arr = psMap.get(pid) || [];
+    arr.push({
+      id: String(r.id),
+      serviceId: String(r.service_id),
+      serviceName: srvMap.get(String(r.service_id)) || "Service",
+      agreedRatePaise: Number(r.agreed_rate_paise || 0),
+      quantity: Number(r.quantity || 1),
+      billingTimeline: String(r.billing_timeline) as BillingTimeline,
+      subtotalPaise: Number(r.subtotal_paise || 0),
+    });
+    psMap.set(pid, arr);
+  }
+
+  const paMap = new Map<string, ProjectWorkerAssignment[]>();
+  for (const r of (paRows || []) as Record<string, unknown>[]) {
+    const pid = String(r.project_id);
+    const arr = paMap.get(pid) || [];
+    arr.push({
+      workerId: String(r.worker_id),
+      workerName: wrkMap.get(String(r.worker_id)) || "Worker",
+      role: String(r.role),
+      assignedAt: String(r.assigned_at),
+    });
+    paMap.set(pid, arr);
+  }
+
+  const pmMap = new Map<string, ProjectMilestoneItem[]>();
+  for (const r of (pmRows || []) as Record<string, unknown>[]) {
+    const pid = String(r.project_id);
+    const arr = pmMap.get(pid) || [];
+    arr.push({
+      id: String(r.id),
+      title: String(r.title),
+      targetDate: String(r.target_date),
+      status: String(r.status) as ProjectMilestoneItem["status"],
+    });
+    pmMap.set(pid, arr);
+  }
+
+  let list: ProjectEntity[] = ((rows || []) as Record<string, unknown>[]).map((r) => {
+    const id = String(r.id);
+    return {
+      id,
+      code: String(r.code),
+      name: String(r.name),
+      customerId: String(r.customer_id),
+      customerName: cusMap.get(String(r.customer_id)) || "Unknown Customer",
+      businessDivision: String(r.business_division) as BusinessDivisionCode,
+      description: r.description ? String(r.description) : "",
+      services: psMap.get(id) || [],
+      assignedWorkers: paMap.get(id) || [],
+      milestones: pmMap.get(id) || [],
+      startDate: String(r.start_date),
+      expectedCompletionDate: String(r.expected_completion_date),
+      actualCompletionDate: r.actual_completion_date ? String(r.actual_completion_date) : undefined,
+      status: String(r.status) as ProjectEntity["status"],
+      agreedValuePaise: Number(r.agreed_value_paise || 0),
+      notes: r.notes ? String(r.notes) : undefined,
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    };
   });
+
+  const searchTerm = options?.search || options?.query;
+  if (searchTerm) {
+    const q = searchTerm.toLowerCase();
+    list = list.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.code.toLowerCase().includes(q) ||
+        p.customerName.toLowerCase().includes(q)
+    );
+  }
+
+  return list;
 }
 
 export async function getProjectById(id: string): Promise<ProjectEntity | null> {
-  const db = getDb();
-  const p = db.projects.find((item) => item.id === id || item.code === id);
-  return p || null;
+  const projects = await getProjects();
+  return projects.find((p) => p.id === id) || null;
 }
 
-export async function createProject(input: ProjectInput): Promise<{ success: boolean; project?: ProjectEntity; error?: string }> {
+export async function createProject(
+  input: ProjectInput
+): Promise<{ success: boolean; project?: ProjectEntity; error?: string }> {
   const parsed = projectSchema.safeParse(input);
   if (!parsed.success) {
     return { success: false, error: parsed.error.issues[0].message };
   }
 
-  const customer = await getCustomerById(input.customerId);
+  const { supabase } = await requireAdminSession();
+
+  const { data: customer } = await supabase
+    .from("customers")
+    .select("id")
+    .eq("id", parsed.data.customerId)
+    .maybeSingle();
   if (!customer) {
-    return { success: false, error: "Referenced customer does not exist." };
+    return { success: false, error: "Selected customer does not exist." };
   }
 
-  // Calculate agreed value strictly from service items (snapshot rate * quantity)
-  const mappedServices: ProjectServiceAssignment[] = input.services.map((s, idx) => {
-    const agreedRatePaise = Math.round(s.agreedRateRupees * 100);
-    const subtotalPaise = agreedRatePaise * s.quantity;
+  const code = await generateNextCode(supabase, "projects", "code", "PRJ-");
+  const normalizedServices = parsed.data.services.map((s) => {
+    const ratePaise = s.agreedRatePaise ?? Math.round((s.agreedRateRupees || 0) * 100);
     return {
-      id: `psrv-${Date.now()}-${idx}`,
-      serviceId: s.serviceId,
-      serviceName: s.serviceName,
-      agreedRatePaise,
-      quantity: s.quantity,
-      billingTimeline: s.billingTimeline,
-      subtotalPaise,
+      ...s,
+      ratePaise,
     };
   });
+  const agreedValuePaise = normalizedServices.reduce(
+    (sum, s) => sum + s.ratePaise * s.quantity,
+    0
+  );
 
-  const totalAgreedValuePaise = mappedServices.reduce((sum, s) => sum + s.subtotalPaise, 0);
+  const { data, error } = await supabase
+    .from("projects")
+    .insert({
+      code,
+      name: parsed.data.name.trim(),
+      customer_id: parsed.data.customerId,
+      business_division: parsed.data.businessDivision,
+      description: parsed.data.description?.trim() || "",
+      start_date: parsed.data.startDate,
+      expected_completion_date: parsed.data.expectedCompletionDate,
+      status: parsed.data.status || "PLANNED",
+      agreed_value_paise: agreedValuePaise,
+      notes: parsed.data.notes?.trim() || null,
+    } as never)
+    .select("*")
+    .single();
 
-  const mappedWorkers: ProjectWorkerAssignment[] = (input.assignedWorkers || []).map((w) => ({
-    workerId: w.workerId,
-    workerName: w.workerName,
-    role: w.role || "CONTRIBUTOR",
-    assignedAt: new Date().toISOString(),
-  }));
-
-  const mappedMilestones: ProjectMilestoneItem[] = (input.milestones || []).map((m, idx) => ({
-    id: `mls-${Date.now()}-${idx}`,
-    title: m.title,
-    targetDate: m.targetDate,
-    status: m.status,
-  }));
-
-  const code = generateNextProjectCode();
-  const newProject: ProjectEntity = {
-    id: `prj-${Date.now().toString(36)}`,
-    code,
-    name: input.name.trim(),
-    customerId: customer.id,
-    customerName: customer.companyName,
-    businessDivision: input.businessDivision,
-    description: input.description.trim(),
-    services: mappedServices,
-    assignedWorkers: mappedWorkers,
-    startDate: input.startDate,
-    expectedCompletionDate: input.expectedCompletionDate,
-    status: input.status,
-    agreedValuePaise: totalAgreedValuePaise,
-    milestones: mappedMilestones,
-    notes: input.notes?.trim() || undefined,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  };
-
-  const freshDb = getDb();
-  freshDb.projects.unshift(newProject);
-  saveDb(freshDb);
-
-  await recordAudit({
-    action: "PROJECT_CREATED",
-    entityType: "PROJECT",
-    entityId: newProject.id,
-    metadata: {
-      code: newProject.code,
-      name: newProject.name,
-      customer: newProject.customerName,
-      agreedValuePaise: newProject.agreedValuePaise,
-    },
-  });
-
-  return { success: true, project: newProject };
-}
-
-export async function updateProjectStatus(id: string, newStatus: ProjectEntity["status"]): Promise<{ success: boolean; project?: ProjectEntity; error?: string }> {
-  const db = getDb();
-  const idx = db.projects.findIndex((p) => p.id === id || p.code === id);
-  if (idx === -1) {
-    return { success: false, error: "Project not found." };
+  if (error || !data) {
+    return { success: false, error: error?.message || "Failed to create project." };
   }
 
-  const existing = db.projects[idx];
-  const updated: ProjectEntity = {
-    ...existing,
+  const projectId = String((data as { id: string }).id);
+
+  await supabase.from("project_services").insert(
+    normalizedServices.map((s) => ({
+      project_id: projectId,
+      service_id: s.serviceId,
+      agreed_rate_paise: s.ratePaise,
+      quantity: s.quantity,
+      billing_timeline: s.billingTimeline,
+      subtotal_paise: s.ratePaise * s.quantity,
+    })) as never
+  );
+
+  if (parsed.data.assignedWorkers && parsed.data.assignedWorkers.length > 0) {
+    await supabase.from("project_assignments").insert(
+      parsed.data.assignedWorkers.map((w) => ({
+        project_id: projectId,
+        worker_id: w.workerId,
+        role: w.role,
+      })) as never
+    );
+  }
+
+  if (parsed.data.milestones && parsed.data.milestones.length > 0) {
+    await supabase.from("project_milestones").insert(
+      parsed.data.milestones.map((m) => ({
+        project_id: projectId,
+        title: m.title,
+        target_date: m.targetDate,
+        status: m.status || "PENDING",
+      })) as never
+    );
+  }
+
+  await recordAudit({
+    action: "CREATE_PROJECT",
+    entityType: "PROJECT",
+    entityId: projectId,
+    metadata: { code, name: parsed.data.name, agreedValuePaise },
+  });
+
+  return { success: true, project: (await getProjectById(projectId)) || undefined };
+}
+
+export async function updateProjectStatus(
+  id: string,
+  newStatus: ProjectEntity["status"]
+): Promise<{ success: boolean; project?: ProjectEntity; error?: string }> {
+  const { supabase } = await requireAdminSession();
+
+  const patch: Record<string, unknown> = {
     status: newStatus,
-    actualCompletionDate: newStatus === "COMPLETED" ? new Date().toISOString().split("T")[0] : existing.actualCompletionDate,
-    updatedAt: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
   };
+  if (newStatus === "COMPLETED") {
+    patch.actual_completion_date = new Date().toISOString().split("T")[0];
+  }
 
-  db.projects[idx] = updated;
-  saveDb(db);
+  const { error } = await supabase.from("projects").update(patch as never).eq("id", id);
+  if (error) return { success: false, error: error.message };
 
   await recordAudit({
-    action: "PROJECT_STATUS_UPDATED",
+    action: "UPDATE_PROJECT_STATUS",
     entityType: "PROJECT",
     entityId: id,
-    metadata: { code: updated.code, oldStatus: existing.status, newStatus },
+    metadata: { newStatus },
   });
 
-  return { success: true, project: updated };
+  return { success: true, project: (await getProjectById(id)) || undefined };
 }
 
-export async function updateProject(id: string, input: Partial<ProjectInput>): Promise<{ success: boolean; project?: ProjectEntity; error?: string }> {
-  const db = getDb();
-  const idx = db.projects.findIndex((p) => p.id === id || p.code === id);
-  if (idx === -1) {
-    return { success: false, error: "Project not found." };
-  }
+export async function updateProject(
+  id: string,
+  input: Partial<ProjectInput>
+): Promise<{ success: boolean; project?: ProjectEntity; error?: string }> {
+  const { supabase } = await requireAdminSession();
 
-  const existing = db.projects[idx];
-  let totalAgreedValue = existing.agreedValuePaise;
-  let services = existing.services;
-
-  if (input.services) {
-    services = input.services.map((s, i) => {
-      const agreedRatePaise = Math.round(s.agreedRateRupees * 100);
-      return {
-        id: `psrv-${Date.now()}-${i}`,
-        serviceId: s.serviceId,
-        serviceName: s.serviceName,
-        agreedRatePaise,
-        quantity: s.quantity,
-        billingTimeline: s.billingTimeline,
-        subtotalPaise: agreedRatePaise * s.quantity,
-      };
-    });
-    totalAgreedValue = services.reduce((sum, s) => sum + s.subtotalPaise, 0);
-  }
-
-  const updated: ProjectEntity = {
-    ...existing,
-    name: input.name !== undefined ? input.name.trim() : existing.name,
-    businessDivision: input.businessDivision || existing.businessDivision,
-    description: input.description !== undefined ? input.description.trim() : existing.description,
-    services,
-    agreedValuePaise: totalAgreedValue,
-    startDate: input.startDate || existing.startDate,
-    expectedCompletionDate: input.expectedCompletionDate || existing.expectedCompletionDate,
-    status: input.status || existing.status,
-    notes: input.notes !== undefined ? input.notes.trim() : existing.notes,
-    updatedAt: new Date().toISOString(),
+  const patch: Record<string, unknown> = {
+    updated_at: new Date().toISOString(),
   };
+  if (input.name !== undefined) patch.name = input.name.trim();
+  if (input.description !== undefined) patch.description = input.description.trim();
+  if (input.startDate !== undefined) patch.start_date = input.startDate;
+  if (input.expectedCompletionDate !== undefined) {
+    patch.expected_completion_date = input.expectedCompletionDate;
+  }
+  if (input.notes !== undefined) patch.notes = input.notes.trim() || null;
 
-  db.projects[idx] = updated;
-  saveDb(db);
+  const { error } = await supabase.from("projects").update(patch as never).eq("id", id);
+  if (error) return { success: false, error: error.message };
+
+  if (input.milestones) {
+    await supabase.from("project_milestones").delete().eq("project_id", id);
+    if (input.milestones.length > 0) {
+      await supabase.from("project_milestones").insert(
+        input.milestones.map((m) => ({
+          project_id: id,
+          title: m.title,
+          target_date: m.targetDate,
+          status: m.status || "PENDING",
+        })) as never
+      );
+    }
+  }
+
+  if (input.assignedWorkers) {
+    await supabase.from("project_assignments").delete().eq("project_id", id);
+    if (input.assignedWorkers.length > 0) {
+      await supabase.from("project_assignments").insert(
+        input.assignedWorkers.map((w) => ({
+          project_id: id,
+          worker_id: w.workerId,
+          role: w.role,
+        })) as never
+      );
+    }
+  }
 
   await recordAudit({
-    action: "PROJECT_UPDATED",
+    action: "UPDATE_PROJECT",
     entityType: "PROJECT",
     entityId: id,
-    metadata: { code: updated.code, changes: Object.keys(input) },
+    metadata: { updatedFields: Object.keys(input) },
   });
 
-  return { success: true, project: updated };
+  return { success: true, project: (await getProjectById(id)) || undefined };
 }

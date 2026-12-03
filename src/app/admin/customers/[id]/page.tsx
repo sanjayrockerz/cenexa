@@ -9,7 +9,7 @@ import { getProjects } from "@/lib/data/projects";
 import { getInvoices } from "@/lib/data/invoices";
 import { getPayments } from "@/lib/data/payments";
 import { getAdvanceOrders } from "@/lib/data/advances";
-import { MEMORY_AUDIT_LOGS } from "@/lib/data/audit";
+import { getAuditLogs } from "@/lib/data/audit";
 import {
   ArrowLeft,
   Calendar,
@@ -36,6 +36,7 @@ export default function CustomerDetailPage() {
   const [invoices, setInvoices] = useState<InvoiceEntity[]>([]);
   const [payments, setPayments] = useState<PaymentEntity[]>([]);
   const [advances, setAdvances] = useState<AdvanceOrderEntity[]>([]);
+  const [auditLogs, setAuditLogs] = useState<Array<Record<string, unknown>>>([]);
   const [activeTab, setActiveTab] = useState<TabKey>("OVERVIEW");
   const [loading, setLoading] = useState(true);
 
@@ -46,16 +47,18 @@ export default function CustomerDetailPage() {
       setCustomer(c);
 
       if (c) {
-        const [prjs, invs, pays, advs] = await Promise.all([
+        const [prjs, invs, pays, advs, logs] = await Promise.all([
           getProjects({ customerId: c.id }),
           getInvoices({ customerId: c.id }),
           getPayments(),
           getAdvanceOrders(),
+          getAuditLogs(100),
         ]);
         setProjects(prjs);
         setInvoices(invs);
         setPayments(pays.filter((p) => p.customerId === c.id));
         setAdvances(advs.filter((a) => a.customerId === c.id));
+        setAuditLogs(logs as Array<Record<string, unknown>>);
       }
       setLoading(false);
     }
@@ -88,8 +91,10 @@ export default function CustomerDetailPage() {
     );
   }
 
-  const customerAuditHistory = MEMORY_AUDIT_LOGS.filter(
-    (log) => log.entityId === customer.id || (log.metadata && (log.metadata as Record<string, string>).code === customer.code)
+  const customerAuditHistory = auditLogs.filter(
+    (log) =>
+      String(log.entity_id || "") === customer.id ||
+      (log.metadata && (log.metadata as Record<string, string>).code === customer.code)
   );
 
   return (
@@ -460,12 +465,12 @@ export default function CustomerDetailPage() {
             ) : (
               <div className="space-y-3">
                 {customerAuditHistory.map((log) => (
-                  <div key={log.id} className="p-3 rounded-lg border border-slate-100 bg-slate-50/50 flex items-start justify-between text-xs">
+                  <div key={String(log.id)} className="p-3 rounded-lg border border-slate-100 bg-slate-50/50 flex items-start justify-between text-xs">
                     <div>
-                      <p className="font-bold text-slate-800">{log.action}</p>
-                      <p className="text-[11px] text-slate-400">Actor: {log.actorEmail}</p>
+                      <p className="font-bold text-slate-800">{String(log.action)}</p>
+                      <p className="text-[11px] text-slate-400">Actor: {String(log.actor_email || "")}</p>
                     </div>
-                    <span className="text-[10px] text-slate-400">{new Date(log.timestamp).toLocaleString()}</span>
+                    <span className="text-[10px] text-slate-400">{new Date(String(log.created_at)).toLocaleString()}</span>
                   </div>
                 ))}
               </div>

@@ -1,150 +1,209 @@
+"use server";
+
+import { requireAdminSession } from "@/lib/auth/require-admin";
 import { getInvoices } from "./invoices";
 import { getAdvanceOrders } from "./advances";
-import { getDb } from "./db";
-import { formatPaise } from "@/types/admin";
+import { getInquiries } from "./inquiries";
+import { recordAudit } from "./audit";
 
 export interface SystemAlert {
   id: string;
-  type: "OVERDUE" | "UPCOMING_DUE" | "INQUIRY" | "PAYMENT_RECEIVED" | "PROJECT_MILESTONE";
+  category: "OVERDUE_INVOICE" | "UPCOMING_DUE" | "ADVANCE_TRANCHE" | "NEW_INQUIRY";
+  type: "OVERDUE" | "UPCOMING_DUE" | "INQUIRY";
   severity: "CRITICAL" | "WARNING" | "INFO";
   title: string;
   subtitle: string;
+  description: string;
   amountPaise?: number;
   entityId: string;
+  entityCode?: string;
+  href: string;
   link: string;
-  timestamp: string;
   dueDate?: string;
+  timestamp: string;
   resolved?: boolean;
 }
 
 export async function getSystemAlerts(): Promise<{
   alerts: SystemAlert[];
   overdueCount: number;
+  upcomingDueCount: number;
   upcomingCount: number;
-  inquiryCount: number;
+  unreadInquiriesCount: number;
+  totalActionRequired: number;
   totalActiveCount: number;
-  totalOverduePaise: number;
 }> {
-  const db = getDb();
-  const [invoices, advances] = await Promise.all([
+  const { supabase } = await requireAdminSession();
+
+  const [invoices, advances, inquiries, { data: stateRows }] = await Promise.all([
     getInvoices(),
     getAdvanceOrders(),
+    getInquiries(),
+    supabase.from("notification_states").select("alert_key, state, snoozed_until"),
   ]);
 
-  const todayStr = new Date().toISOString().split("T")[0];
-  const today = new Date(todayStr);
+  const nowMs = Date.now();
+  const suppressedKeys = new Set<string>();
+  for (const st of (stateRows || []) as { alert_key: string; state: string; snoozed_until?: string | null }[]) {
+    if (st.state === "RESOLVED") {
+      suppressedKeys.add(st.alert_key);
+    } else if (st.state === "SNOOZED" && st.snoozed_until) {
+      if (new Date(st.snoozed_until).getTime() > nowMs) {
+        suppressedKeys.add(st.alert_key);
+      }
+    }
+  }
 
-  const reminderDays = db.settings.reminderLeadDays || 2;
-  const horizonDate = new Date(today);
-  horizonDate.setDate(horizonDate.getDate() + reminderDays);
-  const horizonStr = horizonDate.toISOString().split("T")[0];
+  const now = new Date();
+  const todayStr = now.toISOString().split("T")[0];
+  const leadLimit = new Date(now);
+  leadLimit.setDate(leadLimit.getDate() + 3);
+  const leadLimitStr = leadLimit.toISOString().split("T")[0];
 
   const alerts: SystemAlert[] = [];
-  let totalOverduePaise = 0;
+  let overdueCount = 0;
+  let upcomingDueCount = 0;
+  let unreadInquiriesCount = 0;
 
-  // 1. Invoices Overdue & Upcoming Due
   for (const inv of invoices) {
-    if (inv.balancePaise > 0 && inv.status !== "PAID" && inv.status !== "CANCELLED") {
-      const invDueDate = inv.dueDate;
-      if (invDueDate < todayStr) {
-        // Overdue
-        const diffDays = Math.max(1, Math.floor((today.getTime() - new Date(invDueDate).getTime()) / (1000 * 60 * 60 * 24)));
-        totalOverduePaise += inv.balancePaise;
+    if (inv.status === "PAID" || inv.status === "DRAFT" || inv.status === "CANCELLED" || inv.balancePaise <= 0) {
+      continue;
+    }
+
+    if (inv.dueDate < todayStr || inv.status === "OVERDUE") {
+      overdueCount++;
+      const desc = `Due ${inv.dueDate}. Balance ₹${(inv.balancePaise / 100).toLocaleString("en-IN")}.`;
+      alerts.push({
+        id: `alert-ovd-${inv.id}`,
+        category: "OVERDUE_INVOICE",
+        type: "OVERDUE",
+        severity: "CRITICAL",
+        title: `Overdue: ${inv.invoiceNumber} (${inv.customerName})`,
+        subtitle: desc,
+        description: desc,
+        amountPaise: inv.balancePaise,
+        entityId: inv.id,
+        entityCode: inv.invoiceNumber,
+        href: "/admin/finance/invoices",
+        link: "/admin/finance/invoices",
+        dueDate: inv.dueDate,
+        timestamp: inv.dueDate,
+      });
+    } else if (inv.dueDate >= todayStr && inv.dueDate <= leadLimitStr) {
+      upcomingDueCount++;
+      const desc = `Due ${inv.dueDate}. Remaining ₹${(inv.balancePaise / 100).toLocaleString("en-IN")}.`;
+      alerts.push({
+        id: `alert-due-${inv.id}`,
+        category: "UPCOMING_DUE",
+        type: "UPCOMING_DUE",
+        severity: "WARNING",
+        title: `Due Soon: ${inv.invoiceNumber} (${inv.customerName})`,
+        subtitle: desc,
+        description: desc,
+        amountPaise: inv.balancePaise,
+        entityId: inv.id,
+        entityCode: inv.invoiceNumber,
+        href: "/admin/finance/invoices",
+        link: "/admin/finance/invoices",
+        dueDate: inv.dueDate,
+        timestamp: inv.dueDate,
+      });
+    }
+  }
+
+  for (const adv of advances) {
+    if (adv.status === "SETTLED") continue;
+    for (const inst of adv.instalments) {
+      if (inst.status === "PAID") continue;
+      if (inst.dueDate < todayStr) {
+        overdueCount++;
+        const desc = `Instalment #${inst.instalmentNumber} overdue since ${inst.dueDate}.`;
         alerts.push({
-          id: `alt-inv-overdue-${inv.id}`,
+          id: `alert-adv-ovd-${inst.id}`,
+          category: "ADVANCE_TRANCHE",
           type: "OVERDUE",
           severity: "CRITICAL",
-          title: `Overdue Payment Alarm — ${inv.customerName}`,
-          subtitle: `Invoice ${inv.invoiceNumber} balance of ${formatPaise(inv.balancePaise)} is ${diffDays} day${diffDays > 1 ? "s" : ""} overdue (Due: ${inv.dueDate}). Phone follow-up required.`,
-          amountPaise: inv.balancePaise,
-          entityId: inv.id,
-          link: `/admin/finance/invoices`,
-          timestamp: `${diffDays} day${diffDays > 1 ? "s" : ""} overdue`,
-          dueDate: inv.dueDate,
-        });
-      } else if (invDueDate <= horizonStr) {
-        // Upcoming due
-        alerts.push({
-          id: `alt-inv-due-${inv.id}`,
-          type: "UPCOMING_DUE",
-          severity: "WARNING",
-          title: `Payment Tranche Due Soon — ${inv.customerName}`,
-          subtitle: `Invoice ${inv.invoiceNumber} balance of ${formatPaise(inv.balancePaise)} is due on ${inv.dueDate}.`,
-          amountPaise: inv.balancePaise,
-          entityId: inv.id,
-          link: `/admin/finance/invoices`,
-          timestamp: `Due on ${inv.dueDate}`,
-          dueDate: inv.dueDate,
+          title: `Overdue Instalment: ${adv.advanceNumber} (${adv.customerName})`,
+          subtitle: desc,
+          description: desc,
+          amountPaise: inst.amountPaise,
+          entityId: adv.id,
+          entityCode: adv.advanceNumber,
+          href: "/admin/finance/advances",
+          link: "/admin/finance/advances",
+          dueDate: inst.dueDate,
+          timestamp: inst.dueDate,
         });
       }
     }
   }
 
-  // 2. Advance Instalments
-  for (const adv of advances) {
-    if (adv.instalments) {
-      for (const inst of adv.instalments) {
-        if (inst.status !== "PAID") {
-          if (inst.dueDate < todayStr) {
-            alerts.push({
-              id: `alt-adv-overdue-${inst.id}`,
-              type: "OVERDUE",
-              severity: "CRITICAL",
-              title: `Overdue Advance Tranche — ${adv.customerName}`,
-              subtitle: `Tranche ${inst.instalmentNumber} (${formatPaise(inst.amountPaise)}) for ${adv.advanceNumber} was due on ${inst.dueDate}.`,
-              amountPaise: inst.amountPaise,
-              entityId: adv.id,
-              link: `/admin/finance/advances`,
-              timestamp: `Overdue since ${inst.dueDate}`,
-              dueDate: inst.dueDate,
-            });
-          } else if (inst.dueDate <= horizonStr) {
-            alerts.push({
-              id: `alt-adv-due-${inst.id}`,
-              type: "UPCOMING_DUE",
-              severity: "WARNING",
-              title: `Advance Instalment Due — ${adv.customerName}`,
-              subtitle: `Instalment ${inst.instalmentNumber} of ${formatPaise(inst.amountPaise)} due on ${inst.dueDate}.`,
-              amountPaise: inst.amountPaise,
-              entityId: adv.id,
-              link: `/admin/finance/advances`,
-              timestamp: `Due ${inst.dueDate}`,
-              dueDate: inst.dueDate,
-            });
-          }
-        }
-      }
+  for (const inq of inquiries) {
+    if (inq.status === "NEW") {
+      unreadInquiriesCount++;
+      const desc = `${inq.services.join(", ") || "Consultation"} (${inq.phone})`;
+      alerts.push({
+        id: `alert-inq-${inq.id}`,
+        category: "NEW_INQUIRY",
+        type: "INQUIRY",
+        severity: "INFO",
+        title: `New Inquiry: ${inq.name}`,
+        subtitle: desc,
+        description: desc,
+        entityId: inq.id,
+        href: "/admin/inquiries",
+        link: "/admin/inquiries",
+        timestamp: inq.createdAt,
+      });
     }
   }
 
-  // 3. New Inquiries
-  if (db.inquiries) {
-    for (const inq of db.inquiries) {
-      if (inq.status === "NEW") {
-        alerts.push({
-          id: `alt-inq-${inq.id}`,
-          type: "INQUIRY",
-          severity: "INFO",
-          title: `New Client Inquiry — ${inq.name}`,
-          subtitle: `${inq.name} (${inq.email || inq.phone}) submitted an intake for ${inq.services?.join(", ") || "development"}.`,
-          entityId: inq.id,
-          link: `/admin/inquiries`,
-          timestamp: inq.createdAt ? new Date(inq.createdAt).toLocaleDateString() : "Recent",
-        });
-      }
-    }
-  }
-
-  const overdueCount = alerts.filter((a) => a.type === "OVERDUE").length;
-  const upcomingCount = alerts.filter((a) => a.type === "UPCOMING_DUE").length;
-  const inquiryCount = alerts.filter((a) => a.type === "INQUIRY").length;
+  const activeAlerts = alerts.filter((a) => !suppressedKeys.has(a.id));
+  const activeOverdue = activeAlerts.filter((a) => a.type === "OVERDUE").length;
+  const activeUpcoming = activeAlerts.filter((a) => a.type === "UPCOMING_DUE").length;
+  const activeInquiries = activeAlerts.filter((a) => a.type === "INQUIRY").length;
+  const totalActionRequired = activeOverdue + activeUpcoming + activeInquiries;
 
   return {
-    alerts,
-    overdueCount,
-    upcomingCount,
-    inquiryCount,
-    totalActiveCount: alerts.length,
-    totalOverduePaise,
+    alerts: activeAlerts,
+    overdueCount: activeOverdue,
+    upcomingDueCount: activeUpcoming,
+    upcomingCount: activeUpcoming,
+    unreadInquiriesCount: activeInquiries,
+    totalActionRequired,
+    totalActiveCount: totalActionRequired,
   };
+}
+
+export async function updateNotificationState(
+  alertKey: string,
+  state: "ACKNOWLEDGED" | "SNOOZED" | "RESOLVED"
+): Promise<{ success: boolean }> {
+  const { session, supabase } = await requireAdminSession();
+  const snoozedUntil =
+    state === "SNOOZED" ? new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString() : null;
+
+  const { error } = await supabase.from("notification_states").upsert(
+    {
+      alert_key: alertKey,
+      state,
+      snoozed_until: snoozedUntil,
+      actor_email: session.profile.email,
+      updated_at: new Date().toISOString(),
+    } as never,
+    { onConflict: "alert_key" }
+  );
+
+  if (error) {
+    throw new Error(`Failed to persist notification state: ${error.message}`);
+  }
+
+  await recordAudit({
+    action: `NOTIFICATION_${state}`,
+    entityType: "NOTIFICATION",
+    entityId: alertKey,
+    metadata: { state, snoozedUntil },
+  });
+
+  return { success: true };
 }

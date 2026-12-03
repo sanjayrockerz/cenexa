@@ -674,6 +674,18 @@ export interface VideoTestimonialEntity {
   updatedAt: string;
 }
 
+export interface InstagramReelEntity {
+  id: string;
+  reelUrl: string;
+  shortcode: string;
+  title?: string;
+  displayOrder: number;
+  enabled: boolean;
+  status: WebsiteContentStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface WebsitePublicSettingsEntity {
   id: string;
   whatsappNumber: string; // e.g. "9994981576"
@@ -692,6 +704,7 @@ export interface WebsitePublicSettingsEntity {
   consultationBookingUrl: string; // Booking link
   reviewsSectionVisible: boolean;
   testimonialsSectionVisible: boolean;
+  instagramReelsSectionVisible?: boolean;
   instagramVisible?: boolean;
   companyDescription?: string;
   mainOfficeAddress?: string;

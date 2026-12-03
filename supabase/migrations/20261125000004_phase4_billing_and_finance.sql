@@ -203,14 +203,14 @@ BEGIN
                     EXISTS (
                         SELECT 1 FROM admin_profiles
                         WHERE admin_profiles.id = auth.uid()
-                        AND admin_profiles.role IN (''SUPER_ADMIN'', ''OPERATIONS_ADMIN'', ''FINANCE_ADMIN'')
+                        AND admin_profiles.role IN (''SUPER_ADMIN'', ''OPS_ADMIN'', ''FINANCE_ADMIN'')
                     )
                 )
                 WITH CHECK (
                     EXISTS (
                         SELECT 1 FROM admin_profiles
                         WHERE admin_profiles.id = auth.uid()
-                        AND admin_profiles.role IN (''SUPER_ADMIN'', ''OPERATIONS_ADMIN'', ''FINANCE_ADMIN'')
+                        AND admin_profiles.role IN (''SUPER_ADMIN'', ''OPS_ADMIN'', ''FINANCE_ADMIN'')
                     )
                 );
         ', tbl, tbl);

@@ -1,44 +1,89 @@
-import { InquiryEntity, CustomerEntity, LeadEntity } from "@/types/admin";
-import { INITIAL_INQUIRIES } from "./master-data-fixtures";
+"use server";
+
+import type { InquiryEntity, LeadEntity, CustomerEntity } from "@/types/admin";
+import { requireAdminSession } from "@/lib/auth/require-admin";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createLead } from "./leads";
 import { createCustomer } from "./customers";
 
-const inMemoryInquiries: InquiryEntity[] = [...INITIAL_INQUIRIES];
-
 export async function getInquiries(): Promise<InquiryEntity[]> {
-  return inMemoryInquiries;
+  const { supabase } = await requireAdminSession();
+
+  const { data, error } = await supabase
+    .from("customer_inquiries")
+    .select("*")
+    .order("created_at", { ascending: false });
+
+  if (error) throw new Error(`Failed to fetch inquiries: ${error.message}`);
+
+  return ((data || []) as Record<string, unknown>[]).map((r) => ({
+    id: String(r.id),
+    name: String(r.name || r.full_name || ""),
+    businessName: r.business_name ? String(r.business_name) : r.company_name ? String(r.company_name) : undefined,
+    phone: String(r.phone || ""),
+    email: String(r.email || ""),
+    country: r.country ? String(r.country) : undefined,
+    services: Array.isArray(r.services)
+      ? r.services.map(String)
+      : r.service_interest
+      ? [String(r.service_interest)]
+      : [],
+    budgetRange: r.budget_range ? String(r.budget_range) : undefined,
+    message: r.message ? String(r.message) : undefined,
+    status: String(r.status || "NEW") as InquiryEntity["status"],
+    createdAt: String(r.created_at),
+  }));
 }
 
 export async function createInquiry(input: {
-  name: string;
-  businessName?: string;
+  fullName: string;
+  companyName?: string;
   phone: string;
-  email: string;
-  country?: string;
-  services: string[];
-  budgetRange?: string;
+  email?: string;
+  serviceInterest: string;
   message?: string;
 }): Promise<InquiryEntity> {
-  const newInquiry: InquiryEntity = {
-    id: `inq-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-    name: input.name,
-    businessName: input.businessName,
-    phone: input.phone,
-    email: input.email,
-    country: input.country,
-    services: input.services,
-    budgetRange: input.budgetRange,
-    message: input.message,
-    status: "NEW",
-    createdAt: new Date().toISOString(),
-  };
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Database unavailable: cannot store inquiry.");
+  }
 
-  inMemoryInquiries.unshift(newInquiry);
-  return newInquiry;
+  const { data, error } = await supabase
+    .from("customer_inquiries")
+    .insert({
+      name: input.fullName,
+      business_name: input.companyName || null,
+      phone: input.phone,
+      email: input.email || "",
+      services: [input.serviceInterest],
+      message: input.message || null,
+      status: "NEW",
+    } as never)
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    throw new Error(error?.message || "Failed to save inquiry.");
+  }
+
+  const r = data as Record<string, unknown>;
+  return {
+    id: String(r.id),
+    name: String(r.name || input.fullName),
+    businessName: r.business_name ? String(r.business_name) : undefined,
+    phone: String(r.phone),
+    email: String(r.email || ""),
+    services: Array.isArray(r.services) ? r.services.map(String) : [input.serviceInterest],
+    message: r.message ? String(r.message) : undefined,
+    status: String(r.status || "NEW") as InquiryEntity["status"],
+    createdAt: String(r.created_at),
+  };
 }
 
 export async function convertInquiryToLead(inquiryId: string): Promise<LeadEntity | null> {
-  const inq = inMemoryInquiries.find((i) => i.id === inquiryId);
+  const { supabase } = await requireAdminSession();
+  const list = await getInquiries();
+  const inq = list.find((i) => i.id === inquiryId);
   if (!inq) return null;
 
   const lead = await createLead({
@@ -46,42 +91,42 @@ export async function convertInquiryToLead(inquiryId: string): Promise<LeadEntit
     company: inq.businessName || inq.name,
     phone: inq.phone,
     email: inq.email,
-    source: "WEBSITE",
-    businessDivision: inq.services.some((s: string) => s.toLowerCase().includes("web"))
-      ? "WEB_DEV"
-      : "DIGITAL_MKT",
-    stage: "NEW",
-    estimatedValuePaise: 5000000, // ₹50,000 baseline
-    nextFollowUpDate: new Date(Date.now() + 86400000).toISOString().split("T")[0],
-    remarks: `Intake from website form. Client message: ${inq.message}`,
+    source: "WEBSITE_FORM",
+    businessDivision: "WEB_DEV",
+    estimatedValuePaise: 0,
+    remarks: inq.message,
   });
 
-  inq.status = "CONVERTED_LEAD";
+  await supabase
+    .from("customer_inquiries")
+    .update({ status: "CONVERTED_LEAD", converted_lead_id: lead.id } as never)
+    .eq("id", inquiryId);
+
   return lead;
 }
 
 export async function convertInquiryToCustomer(inquiryId: string): Promise<CustomerEntity | null> {
-  const inq = inMemoryInquiries.find((i) => i.id === inquiryId);
+  const { supabase } = await requireAdminSession();
+  const list = await getInquiries();
+  const inq = list.find((i) => i.id === inquiryId);
   if (!inq) return null;
 
-  const result = await createCustomer({
-    companyName: inq.businessName || `${inq.name} Business`,
+  const res = await createCustomer({
+    companyName: inq.businessName || inq.name,
     contactPerson: inq.name,
-    email: inq.email,
     phone: inq.phone,
-    billingAddress: inq.country ? `Client based in ${inq.country}` : "Address Pending Verification",
-    businessDivisions: [
-      inq.services.some((s: string) => s.toLowerCase().includes("web"))
-        ? "WEB_DEV"
-        : "DIGITAL_MKT",
-    ],
-    status: "ACTIVE",
-    notes: `Website intake convert. Services: ${inq.services.join(", ")}. Message: ${inq.message}`,
+    email: inq.email || `${inq.name.toLowerCase().replace(/\s+/g, ".")}@example.com`,
+    billingAddress: "Pending address confirmation",
+    businessDivisions: ["WEB_DEV"],
+    notes: inq.message,
   });
 
-  const customer = result.customer || null;
-  if (!customer) return null;
+  if (!res.success || !res.customer) return null;
 
-  inq.status = "CONVERTED_CUSTOMER";
-  return customer;
+  await supabase
+    .from("customer_inquiries")
+    .update({ status: "CONVERTED_CUSTOMER", converted_customer_id: res.customer.id } as never)
+    .eq("id", inquiryId);
+
+  return res.customer;
 }

@@ -4,6 +4,7 @@ import { ArrowRight } from "lucide-react";
 import { CorporatePage } from "@/components/corporate-page";
 import { ConsultationCta, PageHero, SectionHeading } from "@/components/site-primitives";
 import { PortfolioShowcase } from "@/components/portfolio/portfolio-showcase";
+import { pageHeroVisuals } from "@/data/visual-assets";
 
 export const metadata: Metadata = {
   title: "Portfolio | Cenexa Systems",
@@ -18,6 +19,7 @@ export default function PortfolioPage() {
         eyebrow="Portfolio"
         title="Show the work. Deliver verified value."
         description="Explore how Cenexa Systems designs, builds and deploys high-speed websites, custom business software, billing systems and automated marketing engines."
+        visual={pageHeroVisuals.portfolio}
       >
         <Link href="/contact" className="cx-button cx-button--light">
           Discuss a project <ArrowRight size={15} />

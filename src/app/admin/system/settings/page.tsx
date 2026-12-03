@@ -7,6 +7,8 @@ import { CheckCircle2, Save, Building, CreditCard, Bell, Hash } from "lucide-rea
 
 export default function SettingsPage() {
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   // Form State
   const [companyName, setCompanyName] = useState("");
@@ -58,28 +60,38 @@ export default function SettingsPage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    await updateAgencySettings({
-      companyName,
-      gstin,
-      email,
-      phone,
-      address,
-      bankName,
-      accountNumber,
-      ifscCode,
-      upiId,
-      invoicePrefix,
-      customerPrefix,
-      workerPrefix,
-      defaultGstRate,
-      reminderLeadDays,
-      popupAlarmEnabled,
-      soundAlarmEnabled,
-      otpTimeoutMinutes,
-    });
+    if (saving) return;
+    setSaving(true);
+    setSaveError(null);
+    setSaveSuccess(false);
+    try {
+      await updateAgencySettings({
+        companyName,
+        gstin,
+        email,
+        phone,
+        address,
+        bankName,
+        accountNumber,
+        ifscCode,
+        upiId,
+        invoicePrefix,
+        customerPrefix,
+        workerPrefix,
+        defaultGstRate,
+        reminderLeadDays,
+        popupAlarmEnabled,
+        soundAlarmEnabled,
+        otpTimeoutMinutes,
+      });
 
-    setSaveSuccess(true);
-    setTimeout(() => setSaveSuccess(false), 3000);
+      setSaveSuccess(true);
+      setTimeout(() => setSaveSuccess(false), 3000);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : "Failed to save workspace settings.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -95,6 +107,12 @@ export default function SettingsPage() {
       ]}
     >
       <div className="space-y-6 text-xs max-w-3xl">
+        {saveError && (
+          <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 font-semibold">
+            {saveError}
+          </div>
+        )}
+
         {/* Success Banner */}
         {saveSuccess && (
           <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between text-emerald-900 font-semibold animate-in fade-in">

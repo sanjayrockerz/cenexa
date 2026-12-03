@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { formatINR } from "@/data/admin-mock-data";
+
+const formatINR = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 
 interface MonthData {
   month: string;

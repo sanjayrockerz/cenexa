@@ -1,89 +1,98 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
-import { CheckCircle2, UserCheck, X, FileText, Star } from "lucide-react";
-
-interface Applicant {
-  id: string;
-  name: string;
-  role: string;
-  college: string;
-  phone: string;
-  email: string;
-  date: string;
-  status: "NEW" | "SHORTLISTED" | "INTERVIEW" | "SELECTED" | "REJECTED";
-  rating: string;
-  portfolioUrl?: string;
-  notes?: string;
-}
-
-const INITIAL_APPLICANTS: Applicant[] = [
-  {
-    id: "app-1",
-    name: "Siddharth Rao",
-    role: "Frontend Engineering Intern",
-    college: "PES University",
-    phone: "+91 98451 22334",
-    email: "siddharth.rao@pes.edu",
-    date: "2026-11-20",
-    status: "INTERVIEW",
-    rating: "4.8",
-    portfolioUrl: "github.com/siddharth-rao",
-    notes: "Strong proficiency in Next.js, TypeScript, and Tailwind CSS. Built full-stack clones.",
-  },
-  {
-    id: "app-2",
-    name: "Neha Kulkarni",
-    role: "Content & Meta Ads Intern",
-    college: "Christ University",
-    phone: "+91 97420 55667",
-    email: "neha.k@christuniversity.in",
-    date: "2026-11-21",
-    status: "SHORTLISTED",
-    rating: "4.5",
-    portfolioUrl: "behance.net/nehakulkarni",
-    notes: "Experience running Reels editing workflows and copywriting for D2C brands.",
-  },
-  {
-    id: "app-3",
-    name: "Rahul Deshmukh",
-    role: "Full Stack Developer Intern",
-    college: "RVCE Bangalore",
-    phone: "+91 99011 44556",
-    email: "rahul.d@rvce.edu.in",
-    date: "2026-11-18",
-    status: "SELECTED",
-    rating: "4.9",
-    portfolioUrl: "rahuldeshmukh.dev",
-    notes: "Demonstrated production PostgreSQL and Supabase RLS skills. Joining 1st Dec.",
-  },
-  {
-    id: "app-4",
-    name: "Aanya Verma",
-    role: "UI/UX Design Intern",
-    college: "NIFT Bangalore",
-    phone: "+91 98112 33445",
-    email: "aanya.v@nift.ac.in",
-    date: "2026-11-22",
-    status: "NEW",
-    rating: "4.4",
-    portfolioUrl: "figma.com/@aanya",
-    notes: "Clean design portfolio focusing on SaaS dashboards and mobile apps.",
-  },
-];
+import {
+  getInternshipApplications,
+  createInternshipApplication,
+  updateInternshipApplicationStatus,
+  type InternshipApplicationEntity,
+  type InternshipStatus,
+} from "@/lib/data/internships";
+import { CheckCircle2, UserCheck, X, FileText, Star, Loader2, AlertCircle } from "lucide-react";
 
 export default function InternshipsPage() {
-  const [applicants, setApplicants] = useState<Applicant[]>(INITIAL_APPLICANTS);
+  const [applicants, setApplicants] = useState<InternshipApplicationEntity[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [stageFilter, setStageFilter] = useState<string>("ALL");
-  const [selectedApplicant, setSelectedApplicant] = useState<Applicant | null>(null);
+  const [selectedApplicant, setSelectedApplicant] = useState<InternshipApplicationEntity | null>(null);
+  const [savingId, setSavingId] = useState<string | null>(null);
 
-  const handleStatusChange = (id: string, newStatus: Applicant["status"]) => {
-    setApplicants((prev) =>
-      prev.map((a) => (a.id === id ? { ...a, status: newStatus } : a))
-    );
-    if (selectedApplicant && selectedApplicant.id === id) {
-      setSelectedApplicant((prev) => (prev ? { ...prev, status: newStatus } : null));
+  // Add Applicant Modal
+  const [isAddOpen, setIsAddOpen] = useState(false);
+  const [fullName, setFullName] = useState("");
+  const [roleApplied, setRoleApplied] = useState("");
+  const [college, setCollege] = useState("");
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [portfolioUrl, setPortfolioUrl] = useState("");
+  const [notes, setNotes] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const loadData = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const list = await getInternshipApplications();
+      setApplicants(list);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load internship applications.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  const handleStatusChange = async (id: string, newStatus: InternshipStatus) => {
+    setSavingId(id);
+    setError(null);
+    try {
+      const updated = await updateInternshipApplicationStatus(id, newStatus);
+      if (updated) {
+        setApplicants((prev) => prev.map((a) => (a.id === id ? updated : a)));
+        if (selectedApplicant?.id === id) {
+          setSelectedApplicant(updated);
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update applicant status.");
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (submitting) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await createInternshipApplication({
+        fullName,
+        roleApplied,
+        college,
+        phone,
+        email,
+        portfolioUrl,
+        notes,
+      });
+      setIsAddOpen(false);
+      setFullName("");
+      setRoleApplied("");
+      setCollege("");
+      setPhone("");
+      setEmail("");
+      setPortfolioUrl("");
+      setNotes("");
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to add applicant.");
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -98,190 +107,284 @@ export default function InternshipsPage() {
 
   return (
     <AdminModulePage
-      title="Internship applications pipeline"
-      description="Review candidate applications, resume attachments, and interview scheduling workflows."
-      badge="MANAGEMENT / INTERNSHIPS"
+      title="Internship &amp; job applications"
+      description="Screen student &amp; graduate applications, schedule technical interviews, and manage selection stages."
+      badge="MANAGEMENT / RECRUITMENT"
+      primaryActionLabel="Add Applicant"
+      onPrimaryAction={() => setIsAddOpen(true)}
       stats={[
-        { label: "Total Applications", value: String(applicants.length), change: "+6 this week" },
-        { label: "Shortlisted", value: String(shortlistedCount) },
-        { label: "Interviews Slated", value: String(interviewCount) },
-        { label: "Selected", value: String(selectedCount) },
+        { label: "Total Applicants", value: String(applicants.length), change: "Supabase Live" },
+        { label: "Shortlisted", value: String(shortlistedCount), change: "Ready for call" },
+        { label: "In Interview", value: String(interviewCount), change: "Active technical screening" },
+        { label: "Selected", value: String(selectedCount), change: "Onboarded or Offered" },
       ]}
     >
       <div className="space-y-4">
-        {/* Filter Bar */}
-        <div className="flex items-center justify-between gap-3 bg-white p-3 rounded-xl border border-slate-200 shadow-2xs">
-          <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100 rounded-lg">
-            {(["ALL", "NEW", "SHORTLISTED", "INTERVIEW", "SELECTED", "REJECTED"] as const).map((st) => (
-              <button
-                key={st}
-                onClick={() => setStageFilter(st)}
-                className={`text-xs px-2.5 py-1 rounded-md font-semibold transition-all ${
-                  stageFilter === st
-                    ? "bg-white text-[#124BFF] shadow-2xs"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                {st === "ALL" ? "All Stages" : st}
-              </button>
-            ))}
+        {error && (
+          <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+            <AlertCircle size={15} className="shrink-0" />
+            <span>{error}</span>
           </div>
+        )}
 
-          <span className="text-xs text-slate-400">
-            Showing {filteredApplicants.length} applicants
-          </span>
+        {/* Stage Filters */}
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {["ALL", "NEW", "SHORTLISTED", "INTERVIEW", "SELECTED", "REJECTED"].map((st) => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => setStageFilter(st)}
+              className={`px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
+                stageFilter === st
+                  ? "bg-[#124BFF] text-white"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              }`}
+            >
+              {st}
+            </button>
+          ))}
         </div>
 
         {/* Applicants Table */}
-        <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
+        <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto shadow-2xs">
+          {loading ? (
+            <div className="p-10 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
+              <Loader2 size={16} className="animate-spin text-[#124BFF]" />
+              <span>Loading applicants from Supabase...</span>
+            </div>
+          ) : (
+            <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold text-[11px] uppercase tracking-wider">
-                  <th className="py-2.5 px-3">Candidate</th>
-                  <th className="py-2.5 px-3">Role Applied</th>
-                  <th className="py-2.5 px-3">Institution</th>
-                  <th className="py-2.5 px-3">Applied Date</th>
-                  <th className="py-2.5 px-3">Evaluation</th>
-                  <th className="py-2.5 px-3">Stage</th>
-                  <th className="py-2.5 px-3 text-right">Action</th>
+                <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-bold text-slate-500 uppercase">
+                  <th className="py-3 px-4">Candidate</th>
+                  <th className="py-3 px-4">Role &amp; College</th>
+                  <th className="py-3 px-4">Applied Date</th>
+                  <th className="py-3 px-4">Portfolio</th>
+                  <th className="py-3 px-4">Stage</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredApplicants.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-8 text-center text-slate-400 italic">
-                      No applicants in this stage.
+                    <td colSpan={6} className="py-10 text-center text-slate-400">
+                      No internship or job applicants recorded in this stage yet.
                     </td>
                   </tr>
                 ) : (
                   filteredApplicants.map((a) => (
-                    <tr key={a.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-3 px-3">
-                        <div className="font-bold text-slate-900">{a.name}</div>
-                        <div className="text-[10px] text-slate-400 font-mono">
-                          {a.phone} • {a.email}
-                        </div>
+                    <tr key={a.id} className="hover:bg-slate-50/50 transition-colors">
+                      <td className="py-3.5 px-4">
+                        <p className="font-bold text-[#0B1F40]">{a.fullName}</p>
+                        <p className="text-[11px] text-slate-400">{a.email}</p>
                       </td>
-                      <td className="py-3 px-3 font-semibold text-slate-700">{a.role}</td>
-                      <td className="py-3 px-3 text-slate-500">{a.college}</td>
-                      <td className="py-3 px-3 text-slate-400 font-mono">{a.date}</td>
-                      <td className="py-3 px-3 font-semibold text-slate-800">
-                        <span className="text-amber-500">★</span> {a.rating} / 5.0
+                      <td className="py-3.5 px-4">
+                        <p className="font-semibold text-slate-800">{a.roleApplied}</p>
+                        <p className="text-[11px] text-slate-500">{a.college || "Direct Applicant"}</p>
                       </td>
-                      <td className="py-3 px-3">
-                        <select
-                          value={a.status}
-                          onChange={(e) =>
-                            handleStatusChange(a.id, e.target.value as Applicant["status"])
-                          }
-                          className={`text-[10px] font-bold px-2 py-1 rounded-lg border ${
+                      <td className="py-3.5 px-4 text-slate-500 font-mono">{a.appliedDate}</td>
+                      <td className="py-3.5 px-4 text-slate-600">{a.portfolioUrl || "—"}</td>
+                      <td className="py-3.5 px-4">
+                        <span
+                          className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
                             a.status === "SELECTED"
-                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                               : a.status === "INTERVIEW"
-                              ? "bg-blue-50 text-[#124BFF] border-blue-200"
+                              ? "bg-blue-50 text-[#124BFF] border border-blue-200"
                               : a.status === "SHORTLISTED"
-                              ? "bg-purple-50 text-purple-700 border-purple-200"
+                              ? "bg-amber-50 text-amber-700 border border-amber-200"
                               : a.status === "REJECTED"
-                              ? "bg-red-50 text-red-700 border-red-200"
-                              : "bg-slate-100 text-slate-700 border-slate-200"
+                              ? "bg-rose-50 text-rose-700 border border-rose-200"
+                              : "bg-slate-100 text-slate-600"
                           }`}
                         >
-                          <option value="NEW">NEW</option>
-                          <option value="SHORTLISTED">SHORTLISTED</option>
-                          <option value="INTERVIEW">INTERVIEW</option>
-                          <option value="SELECTED">SELECTED</option>
-                          <option value="REJECTED">REJECTED</option>
-                        </select>
+                          {a.status}
+                        </span>
                       </td>
-                      <td className="py-3 px-3 text-right">
+                      <td className="py-3.5 px-4 text-right space-x-2">
                         <button
                           type="button"
                           onClick={() => setSelectedApplicant(a)}
-                          className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-[10px] shadow-2xs"
+                          className="text-slate-600 font-bold hover:text-[#124BFF] cursor-pointer"
                         >
                           Details
                         </button>
+                        {a.status !== "SELECTED" && (
+                          <button
+                            type="button"
+                            disabled={savingId === a.id}
+                            onClick={() => handleStatusChange(a.id, "SELECTED")}
+                            className="text-emerald-600 font-bold hover:underline cursor-pointer disabled:opacity-50"
+                          >
+                            Select
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))
                 )}
               </tbody>
             </table>
-          </div>
+          )}
         </div>
       </div>
 
-      {/* Applicant Details Modal */}
+      {/* Add Applicant Modal */}
+      {isAddOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+          <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-base font-bold text-[#0B1F40]">Add Applicant</h3>
+              <button type="button" onClick={() => setIsAddOpen(false)} className="text-slate-400 hover:text-slate-600">
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleCreate} className="space-y-3 text-xs">
+              <input
+                type="text"
+                required
+                placeholder="Full Name *"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                className="w-full h-9 px-3 rounded-lg border border-slate-200"
+              />
+              <input
+                type="text"
+                required
+                placeholder="Role Applied * (e.g. Full Stack Intern)"
+                value={roleApplied}
+                onChange={(e) => setRoleApplied(e.target.value)}
+                className="w-full h-9 px-3 rounded-lg border border-slate-200"
+              />
+              <input
+                type="text"
+                placeholder="College / University"
+                value={college}
+                onChange={(e) => setCollege(e.target.value)}
+                className="w-full h-9 px-3 rounded-lg border border-slate-200"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  required
+                  placeholder="Phone *"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg border border-slate-200"
+                />
+                <input
+                  type="email"
+                  required
+                  placeholder="Email *"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg border border-slate-200"
+                />
+              </div>
+              <input
+                type="text"
+                placeholder="Portfolio / GitHub URL"
+                value={portfolioUrl}
+                onChange={(e) => setPortfolioUrl(e.target.value)}
+                className="w-full h-9 px-3 rounded-lg border border-slate-200"
+              />
+              <textarea
+                rows={2}
+                placeholder="Evaluation notes"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                className="w-full p-2.5 rounded-lg border border-slate-200"
+              />
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsAddOpen(false)}
+                  className="px-4 py-2 rounded-lg border border-slate-200 font-semibold text-slate-600"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="px-4 py-2 rounded-lg bg-[#124BFF] text-white font-bold disabled:opacity-50"
+                >
+                  {submitting ? "Saving..." : "Save Applicant"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Applicant Details Drawer */}
       {selectedApplicant && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-100 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+        <div className="fixed inset-0 z-50 flex justify-end">
+          <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs" onClick={() => setSelectedApplicant(null)} />
+          <div className="relative w-full max-w-md bg-white h-full shadow-2xl border-l border-slate-200 z-50 flex flex-col">
+            <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
               <div>
-                <h3 className="font-bold text-base text-[#0B1F40]">{selectedApplicant.name}</h3>
-                <p className="text-xs text-slate-500">{selectedApplicant.role}</p>
+                <h3 className="text-base font-bold text-[#0B1F40]">{selectedApplicant.fullName}</h3>
+                <p className="text-xs text-slate-500">
+                  {selectedApplicant.roleApplied} • {selectedApplicant.college || "Direct"}
+                </p>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedApplicant(null)}
                 className="text-slate-400 hover:text-slate-600"
               >
-                <X size={18} />
+                <X size={20} />
               </button>
             </div>
 
-            <div className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 rounded-xl">
+            <div className="p-6 space-y-5 flex-1 overflow-y-auto text-xs">
+              <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-100">
                 <div>
-                  <span className="text-slate-400 block text-[10px]">Institution</span>
-                  <span className="font-semibold text-slate-800">{selectedApplicant.college}</span>
+                  <span className="text-slate-400 block text-[11px]">Phone</span>
+                  <span className="font-semibold text-slate-800">{selectedApplicant.phone}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block text-[10px]">Evaluation Rating</span>
-                  <span className="font-bold text-slate-900">★ {selectedApplicant.rating} / 5.0</span>
+                  <span className="text-slate-400 block text-[11px]">Email</span>
+                  <span className="font-semibold text-slate-800">{selectedApplicant.email}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block text-[10px]">Phone</span>
-                  <span className="font-mono text-slate-800">{selectedApplicant.phone}</span>
+                  <span className="text-slate-400 block text-[11px]">Portfolio</span>
+                  <span className="font-semibold text-[#124BFF]">{selectedApplicant.portfolioUrl || "—"}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block text-[10px]">Email</span>
-                  <span className="text-slate-800">{selectedApplicant.email}</span>
+                  <span className="text-slate-400 block text-[11px]">Score Rating</span>
+                  <span className="font-bold text-amber-600 flex items-center gap-1">
+                    <Star size={12} className="fill-amber-400 text-amber-400" /> {selectedApplicant.rating} / 5.0
+                  </span>
                 </div>
               </div>
 
-              {selectedApplicant.portfolioUrl && (
-                <div>
-                  <span className="text-slate-500 font-semibold block mb-1">Portfolio &amp; Work:</span>
-                  <span className="font-mono text-blue-600 bg-blue-50 px-2 py-1 rounded inline-block">
-                    {selectedApplicant.portfolioUrl}
-                  </span>
-                </div>
-              )}
+              <div className="space-y-2">
+                <h4 className="font-bold text-slate-700 flex items-center gap-1.5">
+                  <FileText size={14} className="text-[#124BFF]" /> Administrative Evaluation Notes
+                </h4>
+                <p className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70 text-slate-600 leading-relaxed">
+                  {selectedApplicant.notes || "No screening notes added yet."}
+                </p>
+              </div>
 
-              {selectedApplicant.notes && (
-                <div>
-                  <span className="text-slate-500 font-semibold block mb-1">Interviewer Evaluation Notes:</span>
-                  <p className="text-slate-600 italic bg-slate-50 p-2.5 rounded-lg border border-slate-100">
-                    &ldquo;{selectedApplicant.notes}&rdquo;
-                  </p>
-                </div>
-              )}
-
-              <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
-                <span className="text-slate-500 font-semibold">Change Stage:</span>
-                <div className="flex gap-1.5">
-                  {(["SHORTLISTED", "INTERVIEW", "SELECTED"] as const).map((st) => (
+              <div className="space-y-2 pt-3 border-t border-slate-100">
+                <h4 className="font-bold text-slate-700">Pipeline Stage Actions</h4>
+                <div className="grid grid-cols-2 gap-2">
+                  {(["SHORTLISTED", "INTERVIEW", "SELECTED", "REJECTED"] as InternshipStatus[]).map((st) => (
                     <button
                       key={st}
                       type="button"
+                      disabled={savingId === selectedApplicant.id}
                       onClick={() => handleStatusChange(selectedApplicant.id, st)}
-                      className={`px-2.5 py-1 rounded-md text-[10px] font-bold ${
+                      className={`py-2 px-3 rounded-lg font-bold flex items-center justify-center gap-1.5 border transition-all cursor-pointer disabled:opacity-50 ${
                         selectedApplicant.status === st
-                          ? "bg-[#124BFF] text-white"
-                          : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                          ? "bg-[#124BFF] text-white border-[#124BFF]"
+                          : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
                       }`}
                     >
+                      {st === "SELECTED" && <CheckCircle2 size={13} />}
+                      {st === "INTERVIEW" && <UserCheck size={13} />}
                       {st}
                     </button>
                   ))}

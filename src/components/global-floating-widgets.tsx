@@ -64,6 +64,7 @@ export function GlobalFloatingWidgets() {
   const saveConsent = (updated: CookiePreferences) => {
     try {
       localStorage.setItem("cenexa_cookie_consent", JSON.stringify(updated));
+      window.dispatchEvent(new CustomEvent("cenexa-cookie-consent-updated"));
     } catch {}
     setPreferences(updated);
     setCookieBannerOpen(false);

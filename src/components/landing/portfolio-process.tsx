@@ -1,7 +1,7 @@
 import Link from "next/link";
+import Image from "next/image";
 import { ArrowRight, Search, FileText, ClipboardList, Rocket, ChartNoAxesColumnIncreasing } from "lucide-react";
-import { WEBSITE_PORTFOLIO_PROJECTS } from "@/data/portfolio-projects";
-import { WebsiteProjectCard } from "@/components/portfolio/website-project-card";
+import { selectedWorkProjects } from "@/data/visual-assets";
 
 const steps = [
   {
@@ -54,9 +54,34 @@ export function SelectedWorkSection() {
         </div>
 
         {/* Description to project grid: 36px (32-40px range) */}
-        <div className="cx-work-grid mt-9 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
-          {WEBSITE_PORTFOLIO_PROJECTS.map((project) => (
-            <WebsiteProjectCard key={project.id} project={project} />
+        <div className="cx-work-grid mt-9 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
+          {selectedWorkProjects.map((project) => (
+            <article key={project.id} className="selected-work-card group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs transition-all duration-200 hover:-translate-y-1 hover:border-[#175cff]/40 hover:shadow-md">
+              <Link href={project.href} className="selected-work-card__visual relative block aspect-[16/10] overflow-hidden border-b border-slate-100 bg-[#eaf2ff]" aria-label={`Discuss ${project.title}`}>
+                <Image
+                  src={project.imageSrc}
+                  alt={project.imageAlt}
+                  fill
+                  sizes="(max-width: 639px) 100vw, (max-width: 1279px) 50vw, 33vw"
+                  className="object-cover transition-transform duration-500 group-hover:scale-[1.035]"
+                />
+              </Link>
+              <div className="flex flex-1 flex-col p-5 md:p-6">
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <span className="inline-flex rounded-full bg-[#eaf2ff] px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#175cff]">
+                    {project.category}
+                  </span>
+                  <span className="font-mono text-[10px] font-semibold tracking-[0.18em] text-slate-400">{project.number}</span>
+                </div>
+                <h3 className="text-lg font-extrabold leading-snug text-[#0d2240] transition-colors group-hover:text-[#175cff]">
+                  {project.title}
+                </h3>
+                <p className="mt-2 text-xs font-semibold leading-relaxed text-slate-500">{project.copy}</p>
+                <Link href={project.href} className="mt-auto inline-flex items-center gap-1.5 border-t border-slate-100 pt-4 mt-5 text-sm font-bold text-[#175cff] hover:text-[#073fd4]">
+                  Discuss this direction <ArrowRight size={14} />
+                </Link>
+              </div>
+            </article>
           ))}
         </div>
 

@@ -1,20 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
+import { verifyAdminApiRequest } from "@/lib/auth/verify-admin-api";
 import { getInvoiceById } from "@/lib/data/invoices";
 import { generateInvoicePdf } from "@/lib/pdf/invoice-pdf";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(
-  req: NextRequest,
-  context: { params: Promise<{ id: string }> }
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
 ) {
+  const auth = await verifyAdminApiRequest(request);
+  if (!auth.authorized) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
   try {
-    const { id } = await context.params;
+    const { id } = await params;
     const invoice = await getInvoiceById(id);
 
     if (!invoice) {
-      return NextResponse.json(
-        { success: false, error: "Invoice not found" },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
     }
 
     const pdfBytes = await generateInvoicePdf(invoice);
@@ -23,15 +28,12 @@ export async function GET(
       status: 200,
       headers: {
         "Content-Type": "application/pdf",
-        "Content-Disposition": `attachment; filename="Invoice-${invoice.invoiceNumber}.pdf"`,
-        "Cache-Control": "private, no-cache, no-store, must-revalidate",
+        "Content-Disposition": `inline; filename="${invoice.invoiceNumber}.pdf"`,
+        "Cache-Control": "no-store",
       },
     });
-  } catch (error) {
-    console.error("Error generating invoice PDF:", error);
-    return NextResponse.json(
-      { success: false, error: "Failed to generate invoice PDF" },
-      { status: 500 }
-    );
+  } catch (err) {
+    console.error("Failed to generate invoice PDF:", err);
+    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }
 }

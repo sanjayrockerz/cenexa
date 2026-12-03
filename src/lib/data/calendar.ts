@@ -1,49 +1,81 @@
-import { CalendarEventEntity } from "@/types/admin";
-import { INITIAL_CALENDAR_EVENTS } from "./master-data-fixtures";
+"use server";
+
+import type { CalendarEventEntity } from "@/types/admin";
+import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
 
-const inMemoryEvents: CalendarEventEntity[] = [...INITIAL_CALENDAR_EVENTS];
-
 export async function getCalendarEvents(): Promise<CalendarEventEntity[]> {
-  return inMemoryEvents;
+  const { supabase } = await requireAdminSession();
+
+  const { data, error } = await supabase
+    .from("calendar_events")
+    .select("*")
+    .order("event_date", { ascending: true });
+
+  if (error) throw new Error(`Failed to fetch calendar events: ${error.message}`);
+
+  return ((data || []) as Record<string, unknown>[]).map((r) => ({
+    id: String(r.id),
+    title: String(r.title),
+    eventType: String(r.event_type) as CalendarEventEntity["eventType"],
+    customerId: r.customer_id ? String(r.customer_id) : undefined,
+    customerName: String(r.customer_name || r.related_entity_name || "General"),
+    assignedWorkerId: r.assigned_worker_id ? String(r.assigned_worker_id) : undefined,
+    assignedWorkerName: r.assigned_worker_name ? String(r.assigned_worker_name) : undefined,
+    eventDate: String(r.event_date),
+    eventTime: r.event_time ? String(r.event_time) : undefined,
+    durationMinutes: r.duration_minutes ? Number(r.duration_minutes) : undefined,
+    status: String(r.status || "PLANNED") as CalendarEventEntity["status"],
+    locationOrLink: r.location_or_link ? String(r.location_or_link) : undefined,
+    notes: r.notes ? String(r.notes) : undefined,
+    createdAt: String(r.created_at),
+  }));
 }
 
 export async function createCalendarEvent(
-  input: Omit<CalendarEventEntity, "id" | "createdAt">
+  input: Omit<CalendarEventEntity, "id" | "createdAt"> & { status?: CalendarEventEntity["status"] }
 ): Promise<CalendarEventEntity> {
-  const newEvent: CalendarEventEntity = {
-    ...input,
-    id: `cal-${Date.now()}`,
-    createdAt: new Date().toISOString(),
-  };
+  const { supabase } = await requireAdminSession();
 
-  inMemoryEvents.push(newEvent);
+  const { data, error } = await supabase
+    .from("calendar_events")
+    .insert({
+      title: input.title,
+      event_type: input.eventType,
+      customer_id: input.customerId || null,
+      customer_name: input.customerName,
+      assigned_worker_id: input.assignedWorkerId || null,
+      assigned_worker_name: input.assignedWorkerName || null,
+      event_date: input.eventDate,
+      event_time: input.eventTime || null,
+      duration_minutes: input.durationMinutes ?? null,
+      status: input.status || "PLANNED",
+      location_or_link: input.locationOrLink || null,
+      notes: input.notes || null,
+    } as never)
+    .select("*")
+    .single();
 
-  await recordAudit({
-    action: "EVENT_CREATED",
-    entityType: "EVENT",
-    entityId: newEvent.id,
-    metadata: { title: newEvent.title, eventType: newEvent.eventType, eventDate: newEvent.eventDate },
-  });
+  if (error || !data) throw new Error(error?.message || "Failed to create event.");
 
-  return newEvent;
+  const id = String((data as { id: string }).id);
+  await recordAudit({ action: "CREATE_CALENDAR_EVENT", entityType: "EVENT", entityId: id });
+  const events = await getCalendarEvents();
+  return events.find((e) => e.id === id)!;
 }
 
 export async function updateCalendarEventStatus(
   id: string,
   status: CalendarEventEntity["status"]
 ): Promise<CalendarEventEntity | null> {
-  const ev = inMemoryEvents.find((e) => e.id === id);
-  if (!ev) return null;
+  const { supabase } = await requireAdminSession();
+  const { error } = await supabase
+    .from("calendar_events")
+    .update({ status } as never)
+    .eq("id", id);
 
-  ev.status = status;
-
-  await recordAudit({
-    action: "EVENT_STATUS_UPDATED",
-    entityType: "EVENT",
-    entityId: id,
-    metadata: { status },
-  });
-
-  return ev;
+  if (error) throw new Error(error.message);
+  await recordAudit({ action: "UPDATE_CALENDAR_EVENT", entityType: "EVENT", entityId: id, metadata: { status } });
+  const events = await getCalendarEvents();
+  return events.find((e) => e.id === id) || null;
 }

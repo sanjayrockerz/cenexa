@@ -1,5 +1,7 @@
 import Link from "next/link";
+import Image from "next/image";
 import { ArrowRight, Check, ChevronRight, Globe2, ShieldCheck } from "lucide-react";
+import type { ServiceHeroVisual } from "@/data/visual-assets";
 
 export function Breadcrumbs({ items }: { items: { label: string; href?: string }[] }) {
   return (
@@ -25,12 +27,14 @@ export function PageHero({
   description,
   children,
   tone = "blue",
+  visual,
 }: {
   eyebrow: string;
   title: string;
   description: string;
   children?: React.ReactNode;
   tone?: "blue" | "dark";
+  visual?: ServiceHeroVisual;
 }) {
   return (
     <section className={`cx-page-hero cx-page-hero--${tone}`}>
@@ -43,10 +47,26 @@ export function PageHero({
             <p className="cx-page-hero__description">{description}</p>
             {children && <div className="cx-page-hero__actions">{children}</div>}
           </div>
-          <div className="cx-page-hero__art" aria-hidden="true">
-            <span className="cx-page-hero__orb" />
-            <span className="cx-page-hero__line cx-page-hero__line--one" />
-            <span className="cx-page-hero__line cx-page-hero__line--two" />
+          <div className={`cx-page-hero__art${visual ? " cx-page-hero__art--illustrated" : ""}`}>
+            {visual ? (
+              <>
+                <span className="cx-page-hero__halo" aria-hidden="true" />
+                <Image
+                  src={visual.src}
+                  alt={visual.alt}
+                  fill
+                  priority
+                  sizes="(max-width: 767px) 92vw, (max-width: 1199px) 44vw, 520px"
+                  className="cx-page-hero__illustration"
+                />
+              </>
+            ) : (
+              <>
+                <span className="cx-page-hero__orb" aria-hidden="true" />
+                <span className="cx-page-hero__line cx-page-hero__line--one" aria-hidden="true" />
+                <span className="cx-page-hero__line cx-page-hero__line--two" aria-hidden="true" />
+              </>
+            )}
             <span className="cx-page-hero__badge">
               <Globe2 size={18} /> Built for connected growth
             </span>

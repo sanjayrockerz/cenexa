@@ -1,149 +1,257 @@
-import { z } from "zod";
-import { ServiceEntity, ServiceTimelineOption } from "@/types/admin";
-import { recordAudit } from "./audit";
-import { getDb, saveDb } from "./db";
+"use server";
 
-export const serviceSchema = z.object({
-  name: z.string().min(2, "Service name must be at least 2 characters."),
-  description: z.string().min(5, "Service description is required."),
+import { z } from "zod";
+import type { ServiceEntity, ServiceTimelineOption } from "@/types/admin";
+import { requireAdminSession } from "@/lib/auth/require-admin";
+import { recordAudit } from "./audit";
+import { generateNextCode } from "./code-seq";
+
+type BusinessDivisionCode = "WEB_DEV" | "DIGITAL_MKT";
+type BillingTimeline = "ONE_TIME" | "WEEKLY" | "MONTHLY" | "YEARLY";
+
+const serviceSchema = z.object({
+  name: z.string().min(2, "Service name is required"),
+  description: z.string().optional(),
   businessDivision: z.enum(["WEB_DEV", "DIGITAL_MKT"]),
-  defaultPriceRupees: z.number().min(1, "Default price in INR must be positive."),
+  defaultPricePaise: z.number().int().min(0, "Price cannot be negative").optional(),
+  defaultPriceRupees: z.number().min(0).optional(),
   defaultTimeline: z.enum(["ONE_TIME", "WEEKLY", "MONTHLY", "YEARLY"]),
-  alternativeTimelines: z.array(z.object({
-    timeline: z.enum(["ONE_TIME", "WEEKLY", "MONTHLY", "YEARLY"]),
-    priceRupees: z.number().min(1),
-  })).optional(),
-  status: z.enum(["ACTIVE", "ARCHIVED"]).default("ACTIVE"),
+  status: z.enum(["ACTIVE", "INACTIVE", "ARCHIVED"]).optional(),
+  supportedTimelines: z
+    .array(
+      z.object({
+        timeline: z.enum(["ONE_TIME", "WEEKLY", "MONTHLY", "YEARLY"]),
+        pricePaise: z.number().int().min(0),
+      })
+    )
+    .optional(),
 });
 
 export type ServiceInput = z.infer<typeof serviceSchema>;
 
-function generateNextServiceCode(): string {
-  const db = getDb();
-  const code = `SRV-${db.meta.serviceSeq.toString().padStart(4, "0")}`;
-  db.meta.serviceSeq++;
-  saveDb(db);
-  return code;
+function mapServiceRow(
+  row: Record<string, unknown>,
+  timelines: ServiceTimelineOption[]
+): ServiceEntity {
+  const defaultTl = String(row.default_timeline) as BillingTimeline;
+  const defaultPrice = Number(row.default_price_paise || 0);
+  return {
+    id: String(row.id),
+    code: String(row.code),
+    name: String(row.name),
+    description: row.description ? String(row.description) : "",
+    businessDivision: String(row.business_division) as BusinessDivisionCode,
+    defaultPricePaise: defaultPrice,
+    defaultTimeline: defaultTl,
+    alternativeTimelines:
+      timelines.length > 0 ? timelines : [{ timeline: defaultTl, pricePaise: defaultPrice }],
+    status: (row.status || "ACTIVE") as ServiceEntity["status"],
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+  };
 }
 
 export async function getServices(options?: {
+  search?: string;
   query?: string;
-  division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT";
-  status?: "ALL" | "ACTIVE" | "ARCHIVED";
+  division?: BusinessDivisionCode | "ALL" | "COMBINED";
+  status?: "ACTIVE" | "ARCHIVED" | "ALL";
 }): Promise<ServiceEntity[]> {
-  const query = options?.query?.toLowerCase().trim() || "";
-  const division = options?.division || "COMBINED";
-  const statusFilter = options?.status || "ACTIVE";
+  const { supabase } = await requireAdminSession();
 
-  const db = getDb();
-  return db.services.filter((s) => {
-    const matchesQuery =
-      !query ||
-      s.name.toLowerCase().includes(query) ||
-      s.code.toLowerCase().includes(query) ||
-      s.description.toLowerCase().includes(query);
+  let query = supabase
+    .from("services")
+    .select("*")
+    .order("created_at", { ascending: false });
 
-    const matchesDivision =
-      division === "COMBINED" || s.businessDivision === division;
+  if (options?.status && options.status !== "ALL") {
+    query = query.eq("status", options.status);
+  }
+  if (options?.division && options.division !== "ALL" && options.division !== "COMBINED") {
+    query = query.eq("business_division", options.division);
+  }
 
-    const matchesStatus =
-      statusFilter === "ALL" ? true : s.status === statusFilter;
+  const { data: rows, error } = await query;
+  if (error) {
+    throw new Error(`Failed to fetch services: ${error.message}`);
+  }
 
-    return matchesQuery && matchesDivision && matchesStatus;
-  });
+  const { data: tlRows } = await supabase
+    .from("service_billing_timelines")
+    .select("service_id, timeline, price_paise");
+
+  const tlMap = new Map<string, ServiceTimelineOption[]>();
+  for (const t of (tlRows || []) as {
+    service_id: string;
+    timeline: BillingTimeline;
+    price_paise: number;
+  }[]) {
+    const arr = tlMap.get(t.service_id) || [];
+    arr.push({ timeline: t.timeline, pricePaise: Number(t.price_paise) });
+    tlMap.set(t.service_id, arr);
+  }
+
+  let list = ((rows || []) as Record<string, unknown>[]).map((r) =>
+    mapServiceRow(r, tlMap.get(String(r.id)) || [])
+  );
+
+  const searchTerm = options?.search || options?.query;
+  if (searchTerm) {
+    const q = searchTerm.toLowerCase();
+    list = list.filter(
+      (s) =>
+        s.name.toLowerCase().includes(q) ||
+        s.code.toLowerCase().includes(q) ||
+        s.description.toLowerCase().includes(q)
+    );
+  }
+
+  return list;
 }
 
 export async function getServiceById(id: string): Promise<ServiceEntity | null> {
-  const db = getDb();
-  const s = db.services.find((item) => item.id === id || item.code === id);
-  return s || null;
+  const { supabase } = await requireAdminSession();
+
+  const { data, error } = await supabase
+    .from("services")
+    .select("*")
+    .eq("id", id)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Failed to fetch service: ${error.message}`);
+  }
+  if (!data) return null;
+
+  const { data: tlRows } = await supabase
+    .from("service_billing_timelines")
+    .select("timeline, price_paise")
+    .eq("service_id", id);
+
+  const timelines = ((tlRows || []) as { timeline: BillingTimeline; price_paise: number }[]).map(
+    (t) => ({ timeline: t.timeline, pricePaise: Number(t.price_paise) })
+  );
+
+  return mapServiceRow(data as Record<string, unknown>, timelines);
 }
 
-export async function createService(input: ServiceInput): Promise<{ success: boolean; service?: ServiceEntity; error?: string }> {
+export async function createService(
+  input: ServiceInput
+): Promise<{ success: boolean; service?: ServiceEntity; error?: string }> {
   const parsed = serviceSchema.safeParse(input);
   if (!parsed.success) {
     return { success: false, error: parsed.error.issues[0].message };
   }
 
-  const db = getDb();
-  // Duplicate name check
-  const existing = db.services.find((s) => s.name.toLowerCase() === input.name.toLowerCase().trim());
-  if (existing) {
-    return { success: false, error: `Service "${input.name}" already exists (${existing.code}).` };
+  const { supabase } = await requireAdminSession();
+  const code = await generateNextCode(supabase, "services", "code", "SRV-");
+  const pricePaise =
+    parsed.data.defaultPricePaise ??
+    Math.round((parsed.data.defaultPriceRupees || 0) * 100);
+
+  const { data, error } = await supabase
+    .from("services")
+    .insert({
+      code,
+      name: parsed.data.name.trim(),
+      description: parsed.data.description?.trim() || "",
+      business_division: parsed.data.businessDivision,
+      default_price_paise: pricePaise,
+      default_timeline: parsed.data.defaultTimeline,
+      status: "ACTIVE",
+    } as never)
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    return { success: false, error: error?.message || "Failed to create service." };
   }
 
-  const altTimelines: ServiceTimelineOption[] = (input.alternativeTimelines || []).map((alt) => ({
-    timeline: alt.timeline,
-    pricePaise: Math.round(alt.priceRupees * 100),
-  }));
+  const serviceId = String((data as { id: string }).id);
+  const timelines = parsed.data.supportedTimelines || [
+    {
+      timeline: parsed.data.defaultTimeline,
+      pricePaise,
+    },
+  ];
 
-  const code = generateNextServiceCode();
-  const newService: ServiceEntity = {
-    id: `srv-${Date.now().toString(36)}`,
-    code,
-    name: input.name.trim(),
-    description: input.description.trim(),
-    businessDivision: input.businessDivision,
-    defaultPricePaise: Math.round(input.defaultPriceRupees * 100), // Integer paise!
-    defaultTimeline: input.defaultTimeline,
-    alternativeTimelines: altTimelines,
-    status: input.status,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  };
-
-  const freshDb = getDb();
-  freshDb.services.unshift(newService);
-  saveDb(freshDb);
+  await supabase.from("service_billing_timelines").insert(
+    timelines.map((t) => ({
+      service_id: serviceId,
+      timeline: t.timeline,
+      price_paise: t.pricePaise,
+    })) as never
+  );
 
   await recordAudit({
-    action: "SERVICE_CREATED",
+    action: "CREATE_SERVICE",
     entityType: "SERVICE",
-    entityId: newService.id,
-    metadata: { code: newService.code, name: newService.name, division: newService.businessDivision },
+    entityId: serviceId,
+    metadata: { code, name: parsed.data.name },
   });
 
-  return { success: true, service: newService };
+  return { success: true, service: (await getServiceById(serviceId)) || undefined };
 }
 
-export async function updateService(id: string, input: Partial<ServiceInput>): Promise<{ success: boolean; service?: ServiceEntity; error?: string }> {
-  const db = getDb();
-  const idx = db.services.findIndex((s) => s.id === id || s.code === id);
-  if (idx === -1) {
-    return { success: false, error: "Service not found." };
+export async function updateService(
+  id: string,
+  input: Partial<ServiceInput>
+): Promise<{ success: boolean; service?: ServiceEntity; error?: string }> {
+  const { supabase } = await requireAdminSession();
+
+  const patch: Record<string, unknown> = {
+    updated_at: new Date().toISOString(),
+  };
+  if (input.name !== undefined) patch.name = input.name.trim();
+  if (input.description !== undefined) patch.description = input.description.trim();
+  if (input.businessDivision !== undefined) patch.business_division = input.businessDivision;
+  if (input.defaultPricePaise !== undefined) patch.default_price_paise = input.defaultPricePaise;
+  if (input.defaultTimeline !== undefined) patch.default_timeline = input.defaultTimeline;
+
+  const { error } = await supabase.from("services").update(patch as never).eq("id", id);
+  if (error) return { success: false, error: error.message };
+
+  if (input.supportedTimelines) {
+    await supabase.from("service_billing_timelines").delete().eq("service_id", id);
+    await supabase.from("service_billing_timelines").insert(
+      input.supportedTimelines.map((t) => ({
+        service_id: id,
+        timeline: t.timeline,
+        price_paise: t.pricePaise,
+      })) as never
+    );
   }
 
-  const existing = db.services[idx];
-
-  const updated: ServiceEntity = {
-    ...existing,
-    name: input.name !== undefined ? input.name.trim() : existing.name,
-    description: input.description !== undefined ? input.description.trim() : existing.description,
-    businessDivision: input.businessDivision || existing.businessDivision,
-    defaultPricePaise: input.defaultPriceRupees !== undefined ? Math.round(input.defaultPriceRupees * 100) : existing.defaultPricePaise,
-    defaultTimeline: input.defaultTimeline || existing.defaultTimeline,
-    alternativeTimelines: input.alternativeTimelines ? input.alternativeTimelines.map(a => ({ timeline: a.timeline, pricePaise: Math.round(a.priceRupees * 100) })) : existing.alternativeTimelines,
-    status: input.status || existing.status,
-    updatedAt: new Date().toISOString(),
-  };
-
-  db.services[idx] = updated;
-  saveDb(db);
-
   await recordAudit({
-    action: "SERVICE_UPDATED",
+    action: "UPDATE_SERVICE",
     entityType: "SERVICE",
     entityId: id,
-    metadata: { code: updated.code, changes: Object.keys(input) },
+    metadata: { updatedFields: Object.keys(input) },
   });
 
-  return { success: true, service: updated };
+  return { success: true, service: (await getServiceById(id)) || undefined };
 }
 
 export async function archiveService(id: string): Promise<{ success: boolean; error?: string }> {
-  return updateService(id, { status: "ARCHIVED" });
+  const { supabase } = await requireAdminSession();
+  const { error } = await supabase
+    .from("services")
+    .update({ status: "ARCHIVED", updated_at: new Date().toISOString() } as never)
+    .eq("id", id);
+  if (error) return { success: false, error: error.message };
+
+  await recordAudit({ action: "ARCHIVE_SERVICE", entityType: "SERVICE", entityId: id });
+  return { success: true };
 }
 
 export async function restoreService(id: string): Promise<{ success: boolean; error?: string }> {
-  return updateService(id, { status: "ACTIVE" });
+  const { supabase } = await requireAdminSession();
+  const { error } = await supabase
+    .from("services")
+    .update({ status: "ACTIVE", updated_at: new Date().toISOString() } as never)
+    .eq("id", id);
+  if (error) return { success: false, error: error.message };
+
+  await recordAudit({ action: "RESTORE_SERVICE", entityType: "SERVICE", entityId: id });
+  return { success: true };
 }
