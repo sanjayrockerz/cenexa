@@ -1,8 +1,14 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { verifyAdminApiRequest } from "@/lib/auth/verify-admin-api";
 import { isSupabaseAdminConfigured } from "@/lib/env";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-export async function POST(request: Request) {
+export async function POST(request: NextRequest) {
+  const auth = await verifyAdminApiRequest(request);
+  if (!auth.authorized) {
+    return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+  }
+
   try {
     const formData = await request.formData();
     const file = formData.get("file") as File | null;
@@ -63,24 +69,33 @@ export async function POST(request: Request) {
               storageType: "SUPABASE_STORAGE",
             });
           }
+          return NextResponse.json(
+            {
+              success: false,
+              error: error?.message || "Failed to upload video to Supabase Storage.",
+            },
+            { status: 500 }
+          );
         }
       } catch (uploadErr) {
-        console.warn("Supabase video storage upload warning:", uploadErr);
+        console.error("Supabase video storage upload error:", uploadErr);
+        return NextResponse.json(
+          {
+            success: false,
+            error: uploadErr instanceof Error ? uploadErr.message : "Storage upload failed.",
+          },
+          { status: 500 }
+        );
       }
     }
 
-    // 2. Demo / Fallback URL:
-    // Generate a secure hosted playback URL simulation for preview
-    const simulatedCdnUrl = `https://assets.cenexa.com/testimonials/${fileName}`;
-
-    return NextResponse.json({
-      success: true,
-      videoUrl: simulatedCdnUrl,
-      fileName,
-      sizeBytes: file.size,
-      storageType: "LOCAL_MEDIA_STORE",
-      message: "Video uploaded and registered in testimonial storage successfully.",
-    });
+    return NextResponse.json(
+      {
+        success: false,
+        error: "Supabase Storage is not configured for video uploads.",
+      },
+      { status: 503 }
+    );
   } catch (error) {
     console.error("Video upload error:", error);
     return NextResponse.json(
