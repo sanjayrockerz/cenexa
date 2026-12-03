@@ -61,7 +61,7 @@ export async function getAdvanceOrders(
 
   const instMap = new Map<string, AdvanceInstalmentEntity[]>();
   for (const r of (instRows || []) as Record<string, unknown>[]) {
-    const advId = String(r.advance_order_id);
+    const advId = String(r.advance_id);
     const arr = instMap.get(advId) || [];
     arr.push({
       id: String(r.id),
@@ -144,13 +144,19 @@ export async function createAdvanceOrder(
   const advId = String((data as { id: string }).id);
   await supabase.from("advance_instalments").insert(
     parsed.instalments.map((inst, idx) => ({
-      advance_order_id: advId,
-      label: inst.label || `Instalment #${inst.instalmentNumber || idx + 1}`,
+      advance_id: advId,
+      instalment_number: inst.instalmentNumber || idx + 1,
       amount_paise: inst.amountPaise,
       due_date: inst.dueDate,
-      status: inst.status || "PENDING",
+      status: "PENDING",
     })) as never
   );
+
+  for (const [idx, inst] of parsed.instalments.entries()) {
+    if (inst.status === "PAID") {
+      await settleAdvanceInstalment(advId, String((await getAdvanceOrderById(advId))!.instalments[idx].id), (inst.paymentMode || "BANK_TRANSFER") as "CASH" | "CARD" | "UPI_QR" | "BANK_TRANSFER" | "CHEQUE", inst.paidDate);
+    }
+  }
 
   await recordAudit({
     action: "CREATE_ADVANCE_ORDER",
@@ -168,61 +174,62 @@ export async function markAdvanceInstalmentPaid(
   paymentMode: "CASH" | "CARD" | "UPI_QR" | "BANK_TRANSFER" | "CHEQUE",
   paymentDate?: string
 ): Promise<AdvanceOrderEntity> {
-  const { supabase } = await requireAdminSession();
-
-  const adv = await getAdvanceOrderById(advanceId);
-  if (!adv) throw new Error("Advance order not found.");
-
-  const inst = adv.instalments.find((i) => i.id === instalmentId);
-  if (!inst) throw new Error("Instalment not found.");
-  if (inst.status === "PAID") throw new Error("Instalment is already marked PAID.");
-
   const effectiveDate = paymentDate || new Date().toISOString().split("T")[0];
-  const paymentNumber = await generateNextCode(supabase, "payments", "payment_number", "PAY-");
-  const { data: payData } = await supabase
-    .from("payments")
-    .insert({
-      payment_number: paymentNumber,
-      customer_id: adv.customerId,
-      business_division: adv.businessDivision,
-      amount_paise: inst.amountPaise,
-      payment_mode: paymentMode,
-      payment_date: effectiveDate,
-      reference_note: `Advance instalment #${inst.instalmentNumber}`,
-      allocation_type: "ADVANCE_SETTLEMENT",
-    } as never)
-    .select("id")
-    .single();
-
-  await supabase
-    .from("advance_instalments")
-    .update({
-      status: "PAID",
-      paid_date: effectiveDate,
-      payment_id: payData ? String((payData as { id: string }).id) : null,
-    } as never)
-    .eq("id", instalmentId);
-
-  const newReceived = adv.receivedPaise + inst.amountPaise;
-  const newBalance = Math.max(0, adv.totalOrderValuePaise - newReceived);
-  const nextStatus = newBalance === 0 ? "SETTLED" : "PARTLY_PAID";
-
-  await supabase
-    .from("advance_orders")
-    .update({
-      received_paise: newReceived,
-      balance_paise: newBalance,
-      status: nextStatus,
-      updated_at: new Date().toISOString(),
-    } as never)
-    .eq("id", advanceId);
+  const paymentId = await settleAdvanceInstalment(advanceId, instalmentId, paymentMode, effectiveDate);
 
   await recordAudit({
     action: "SETTLE_ADVANCE_INSTALMENT",
     entityType: "ADVANCE_ORDER",
     entityId: advanceId,
-    metadata: { instalmentId, amountPaise: inst.amountPaise, nextStatus },
+    metadata: { instalmentId, paymentId, paymentMode },
   });
 
   return (await getAdvanceOrderById(advanceId))!;
+}
+
+async function settleAdvanceInstalment(
+  advanceId: string,
+  instalmentId: string,
+  paymentMode: "CASH" | "CARD" | "UPI_QR" | "BANK_TRANSFER" | "CHEQUE",
+  paymentDate?: string
+): Promise<string> {
+  const { supabase } = await requireAdminSession();
+  const { data, error } = await supabase.rpc("settle_advance_instalment_atomic", {
+    p_advance_id: advanceId,
+    p_instalment_id: instalmentId,
+    p_payment_mode: paymentMode,
+    p_payment_date: paymentDate || new Date().toISOString().split("T")[0],
+    p_idempotency_key: `advance:${advanceId}:instalment:${instalmentId}`,
+  } as never);
+  if (error || !data) throw new Error(error?.message || "Failed to settle advance instalment.");
+  return String(data);
+}
+
+export async function allocateAdvanceToInvoice(
+  advanceId: string,
+  invoiceId: string,
+  amountPaise: number,
+  idempotencyKey?: string
+): Promise<{ success: boolean; allocationId?: string; error?: string }> {
+  const { session, supabase } = await requireAdminSession();
+  const { data, error } = await supabase.rpc("allocate_advance_to_invoice_atomic", {
+    p_advance_id: advanceId,
+    p_invoice_id: invoiceId,
+    p_amount_paise: amountPaise,
+    p_actor_email: session.profile.email,
+    p_idempotency_key: idempotencyKey || `alloc:${advanceId}:${invoiceId}:${amountPaise}`,
+  } as never);
+
+  if (error || !data) {
+    return { success: false, error: error?.message || "Failed to allocate advance to invoice." };
+  }
+
+  await recordAudit({
+    action: "ALLOCATE_ADVANCE_TO_INVOICE",
+    entityType: "ADVANCE_ORDER",
+    entityId: advanceId,
+    metadata: { invoiceId, amountPaise, allocationId: String(data) },
+  });
+
+  return { success: true, allocationId: String(data) };
 }

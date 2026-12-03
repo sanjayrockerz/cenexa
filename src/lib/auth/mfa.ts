@@ -1,13 +1,20 @@
 "use server";
 
+import { createHmac, timingSafeEqual } from "crypto";
+
 import { cookies } from "next/headers";
 import { createClient as createServerSupabase } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { isSupabaseConfigured } from "@/lib/env";
+import { env, isSupabaseConfigured } from "@/lib/env";
 import { getAdminSession } from "@/lib/auth/actions";
 
 const MFA_STEP_UP_COOKIE = "cenexa_admin_mfa_step_up";
 const CONFIDENTIAL_WINDOW_MS = 15 * 60 * 1000;
+
+function signStepUpPayload(payload: string): string | null {
+  const secret = env.SUPABASE_SERVICE_ROLE_KEY;
+  return secret ? createHmac("sha256", secret).update(payload).digest("base64url") : null;
+}
 
 export interface MfaFactorSummary {
   id: string;
@@ -22,6 +29,8 @@ export interface MfaStatusSummary {
   email: string;
   role: string;
   mfaEnabledFlag: boolean;
+  publicSignUpDisabled: boolean | null;
+  publicSignUpStatusError?: string;
 }
 
 async function writeMfaAudit(
@@ -46,6 +55,23 @@ async function writeMfaAudit(
   }
 }
 
+async function getPublicSignupSetting(): Promise<{ disabled: boolean | null; error?: string }> {
+  if (!env.NEXT_PUBLIC_SUPABASE_URL || !env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+    return { disabled: null, error: "Supabase Auth is not configured." };
+  }
+  try {
+    const response = await fetch(`${env.NEXT_PUBLIC_SUPABASE_URL}/auth/v1/settings`, {
+      headers: { apikey: env.NEXT_PUBLIC_SUPABASE_ANON_KEY },
+      cache: "no-store",
+    });
+    if (!response.ok) return { disabled: null, error: `Supabase Auth settings returned ${response.status}.` };
+    const settings = (await response.json()) as { disable_signup?: boolean };
+    return { disabled: settings.disable_signup === true };
+  } catch {
+    return { disabled: null, error: "Unable to verify Supabase Auth sign-up settings." };
+  }
+}
+
 /**
  * Check whether the current admin session has completed MFA step-up verification
  * within the last 15 minutes. Bound to the authenticated user ID.
@@ -59,10 +85,13 @@ export async function isMfaStepUpActive(): Promise<boolean> {
   if (!stepUpCookie) return false;
 
   const parts = stepUpCookie.split(":");
-  if (parts.length !== 2) return false;
+  if (parts.length !== 3) return false;
 
-  const [cookieUserId, timestampStr] = parts;
+  const [cookieUserId, timestampStr, signature] = parts;
   if (cookieUserId !== session.user.id) return false;
+  const expectedSignature = signStepUpPayload(`${cookieUserId}:${timestampStr}`);
+  if (!expectedSignature || expectedSignature.length !== signature.length) return false;
+  if (!timingSafeEqual(Buffer.from(expectedSignature), Buffer.from(signature))) return false;
 
   const timestamp = parseInt(timestampStr, 10);
   if (isNaN(timestamp)) return false;
@@ -115,8 +144,10 @@ export async function recordMfaStepUp(): Promise<boolean> {
 
   const cookieStore = await cookies();
   const payload = `${session.user.id}:${Date.now()}`;
+  const signature = signStepUpPayload(payload);
+  if (!signature) return false;
 
-  cookieStore.set(MFA_STEP_UP_COOKIE, payload, {
+  cookieStore.set(MFA_STEP_UP_COOKIE, `${payload}:${signature}`, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
@@ -150,6 +181,7 @@ export async function getMfaStatus(): Promise<MfaStatusSummary | null> {
   }));
 
   const stepUpActive = await isMfaStepUpActive();
+  const signup = await getPublicSignupSetting();
 
   return {
     enrolled: totpList.some((f) => f.status === "verified"),
@@ -158,6 +190,8 @@ export async function getMfaStatus(): Promise<MfaStatusSummary | null> {
     email: session.profile.email,
     role: session.profile.role,
     mfaEnabledFlag: session.profile.mfa_enabled,
+    publicSignUpDisabled: signup.disabled,
+    publicSignUpStatusError: signup.error,
   };
 }
 
@@ -169,6 +203,7 @@ export async function enrollTotpFactor(): Promise<{
   factorId?: string;
   qrCode?: string;
   uri?: string;
+  secret?: string;
   error?: string;
 }> {
   const session = await getAdminSession();
@@ -183,7 +218,11 @@ export async function enrollTotpFactor(): Promise<{
 
   try {
     // Clean up any stale unverified TOTP factors before enrolling a new one
-    const { data: existing } = await supabase.auth.mfa.listFactors();
+    const { data: existing, error: listError } = await supabase.auth.mfa.listFactors();
+    if (listError) return { success: false, error: listError.message };
+    if (existing?.totp?.some((f) => f.status === "verified")) {
+      return { success: false, error: "An authenticator is already enrolled. Use step-up verification or remove the existing factor first." };
+    }
     for (const f of existing?.totp || []) {
       if (f.status !== "verified") {
         await supabase.auth.mfa.unenroll({ factorId: f.id });
@@ -204,6 +243,7 @@ export async function enrollTotpFactor(): Promise<{
       factorId: data.id,
       qrCode: data.totp.qr_code,
       uri: data.totp.uri,
+      secret: data.totp.secret,
     };
   } catch (err: unknown) {
     return {
@@ -235,6 +275,10 @@ export async function verifyTotpEnrollment(
   }
 
   try {
+    const { data: factors, error: factorsError } = await supabase.auth.mfa.listFactors();
+    const pendingFactor = factors?.totp?.find((factor) => factor.id === factorId);
+    if (factorsError || !pendingFactor) return { success: false, error: "This MFA enrolment is no longer available. Start a new enrolment." };
+    if (pendingFactor.status === "verified") return { success: false, error: "This authenticator is already verified. Use it for step-up access." };
     const { data: challenge, error: challengeErr } = await supabase.auth.mfa.challenge({
       factorId,
     });

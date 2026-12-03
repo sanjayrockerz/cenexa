@@ -4,7 +4,6 @@ import { z } from "zod";
 import type { CustomerEntity } from "@/types/admin";
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
-import { generateNextCode } from "./code-seq";
 
 type BusinessDivisionCode = "WEB_DEV" | "DIGITAL_MKT";
 
@@ -20,6 +19,15 @@ const customerSchema = z.object({
     .min(1, "Select at least one business division"),
   status: z.enum(["ACTIVE", "INACTIVE", "ARCHIVED"]).optional(),
   notes: z.string().optional(),
+  whatsapp: z.string().optional(),
+  country: z.string().optional(),
+  stateRegion: z.string().optional(),
+  postalCode: z.string().optional(),
+  acquisitionSource: z.string().optional(),
+  originalAcquisitionOwnerId: z.string().uuid().optional(),
+  accountManagerId: z.string().uuid().optional(),
+  salesRepresentativeId: z.string().uuid().optional(),
+  customFields: z.record(z.string(), z.unknown()).optional(),
 });
 
 export type CustomerInput = z.infer<typeof customerSchema>;
@@ -41,6 +49,15 @@ function mapCustomerRow(
     businessDivisions: divisions.length > 0 ? divisions : [primaryDiv],
     status: (row.status || "ACTIVE") as CustomerEntity["status"],
     notes: row.notes ? String(row.notes) : undefined,
+    whatsapp: row.whatsapp ? String(row.whatsapp) : undefined,
+    country: row.country ? String(row.country) : undefined,
+    stateRegion: row.state_region ? String(row.state_region) : undefined,
+    postalCode: row.postal_code ? String(row.postal_code) : undefined,
+    acquisitionSource: row.acquisition_source ? String(row.acquisition_source) : undefined,
+    originalAcquisitionOwnerId: row.original_acquisition_owner_id ? String(row.original_acquisition_owner_id) : undefined,
+    accountManagerId: row.account_manager_id ? String(row.account_manager_id) : undefined,
+    salesRepresentativeId: row.sales_representative_id ? String(row.sales_representative_id) : undefined,
+    customFields: (row.custom_fields as Record<string, unknown> | null) || undefined,
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };
@@ -179,13 +196,11 @@ export async function createCustomer(
     return { success: false, error: dup.reason };
   }
 
-  const code = await generateNextCode(supabase, "customers", "code", "CUS-");
   const primaryDivision = parsed.data.businessDivisions[0];
 
   const { data, error } = await supabase
     .from("customers")
     .insert({
-      code,
       company_name: parsed.data.companyName.trim(),
       contact_person: parsed.data.contactPerson.trim(),
       phone: parsed.data.phone.trim(),
@@ -195,6 +210,15 @@ export async function createCustomer(
       business_division: primaryDivision,
       status: "ACTIVE",
       notes: parsed.data.notes?.trim() || null,
+      whatsapp: parsed.data.whatsapp?.trim() || null,
+      country: parsed.data.country?.trim() || null,
+      state_region: parsed.data.stateRegion?.trim() || null,
+      postal_code: parsed.data.postalCode?.trim() || null,
+      acquisition_source: parsed.data.acquisitionSource?.trim() || null,
+      original_acquisition_owner_id: parsed.data.originalAcquisitionOwnerId || null,
+      account_manager_id: parsed.data.accountManagerId || null,
+      sales_representative_id: parsed.data.salesRepresentativeId || null,
+      custom_fields: parsed.data.customFields || {},
     } as never)
     .select("*")
     .single();
@@ -215,7 +239,7 @@ export async function createCustomer(
     action: "CREATE_CUSTOMER",
     entityType: "CUSTOMER",
     entityId: customerId,
-    metadata: { code, companyName: parsed.data.companyName },
+    metadata: { code: String((data as { code: string }).code), companyName: parsed.data.companyName },
   });
 
   return {
@@ -240,6 +264,15 @@ export async function updateCustomer(
   if (input.billingAddress !== undefined) patch.billing_address = input.billingAddress.trim();
   if (input.gstin !== undefined) patch.gstin = input.gstin.trim() || null;
   if (input.notes !== undefined) patch.notes = input.notes.trim() || null;
+  if (input.whatsapp !== undefined) patch.whatsapp = input.whatsapp.trim() || null;
+  if (input.country !== undefined) patch.country = input.country.trim() || null;
+  if (input.stateRegion !== undefined) patch.state_region = input.stateRegion.trim() || null;
+  if (input.postalCode !== undefined) patch.postal_code = input.postalCode.trim() || null;
+  if (input.acquisitionSource !== undefined) patch.acquisition_source = input.acquisitionSource.trim() || null;
+  if (input.originalAcquisitionOwnerId !== undefined) patch.original_acquisition_owner_id = input.originalAcquisitionOwnerId || null;
+  if (input.accountManagerId !== undefined) patch.account_manager_id = input.accountManagerId || null;
+  if (input.salesRepresentativeId !== undefined) patch.sales_representative_id = input.salesRepresentativeId || null;
+  if (input.customFields !== undefined) patch.custom_fields = input.customFields;
   if (input.businessDivisions && input.businessDivisions.length > 0) {
     patch.business_division = input.businessDivisions[0];
   }

@@ -90,7 +90,6 @@ export async function middleware(request: NextRequest) {
   const loginUrl = new URL("/admin/login", request.url);
   loginUrl.searchParams.set("redirect", pathname);
   const redirectRes = NextResponse.redirect(loginUrl);
-  redirectRes.cookies.delete("cenexa_admin_demo_session");
   return applyAdminSecurityHeaders(redirectRes);
 }
 

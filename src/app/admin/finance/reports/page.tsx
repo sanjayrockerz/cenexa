@@ -40,6 +40,12 @@ export default function ReportsPage() {
   const webDev = data?.divisionComparison.webDev;
   const digitalMkt = data?.divisionComparison.digitalMkt;
 
+  const sanitizeCsvCell = (val: unknown): string => {
+    const str = String(val ?? "");
+    const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
+
   const handleExportCsv = () => {
     if (!fin || !aging || !webDev || !digitalMkt) return;
     const rows = [
@@ -48,8 +54,15 @@ export default function ReportsPage() {
       ["Total Invoiced", (fin.totalInvoicedPaise / 100).toFixed(2)],
       ["Total Collected", (fin.totalCollectedPaise / 100).toFixed(2)],
       ["Outstanding Receivables", (fin.totalOutstandingPaise / 100).toFixed(2)],
-      ["Total Expenses", (fin.totalExpensesPaise / 100).toFixed(2)],
-      ["Net Position", (fin.netProfitPaise / 100).toFixed(2)],
+      ["Total Refunds", (fin.totalRefundsPaise / 100).toFixed(2)],
+      ["Operating Expenses (Allocated)", (fin.totalExpensesPaise / 100).toFixed(2)],
+      ["Payroll Accrued", (fin.totalPayrollAccruedPaise / 100).toFixed(2)],
+      ["Payroll Paid Out", (fin.totalPayrollPaidPaise / 100).toFixed(2)],
+      ["Outstanding Worker Liability", (fin.outstandingWorkerLiabilityPaise / 100).toFixed(2)],
+      ["Referral Commissions Accrued", (fin.totalReferralAccruedPaise / 100).toFixed(2)],
+      ["Client-Held Ad Funds (Non-Revenue)", (fin.clientHeldFundsPaise / 100).toFixed(2)],
+      ["Recoverable Client Expenditure", (fin.recoverableSpendPaise / 100).toFixed(2)],
+      ["Net Position (P&L)", (fin.netProfitPaise / 100).toFixed(2)],
       ["Web Dev Invoiced", (webDev.totalInvoicedPaise / 100).toFixed(2)],
       ["Web Dev Collected", (webDev.totalCollectedPaise / 100).toFixed(2)],
       ["Digital Mkt Invoiced", (digitalMkt.totalInvoicedPaise / 100).toFixed(2)],
@@ -59,7 +72,7 @@ export default function ReportsPage() {
       ["Aging 61-90 Days", (aging.bucket61to90Paise / 100).toFixed(2)],
       ["Aging 90+ Days", (aging.bucket90PlusPaise / 100).toFixed(2)],
     ];
-    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const csv = rows.map((r) => r.map(sanitizeCsvCell).join(",")).join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -177,6 +190,43 @@ export default function ReportsPage() {
               <span className="text-slate-600">90+ Days</span>
               <span className="font-mono font-bold text-rose-600">
                 {aging ? formatPaise(aging.bucket90PlusPaise) : "₹0"}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Payroll, Costs & Client Funds Summary */}
+        <div className="p-5 rounded-xl border border-slate-200 bg-white space-y-4 lg:col-span-2">
+          <h3 className="text-sm font-bold text-[#0B1F40]">Payroll, Referrals &amp; Client Advertising Funds</h3>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+            <div className="p-3 rounded-lg bg-slate-50 border border-slate-100">
+              <span className="text-slate-500 block">Payroll Accrued</span>
+              <span className="font-mono font-bold text-[#0B1F40]">
+                {fin ? formatPaise(fin.totalPayrollAccruedPaise) : "₹0"}
+              </span>
+            </div>
+            <div className="p-3 rounded-lg bg-slate-50 border border-slate-100">
+              <span className="text-slate-500 block">Worker Liability</span>
+              <span className="font-mono font-bold text-rose-700">
+                {fin ? formatPaise(fin.outstandingWorkerLiabilityPaise) : "₹0"}
+              </span>
+            </div>
+            <div className="p-3 rounded-lg bg-slate-50 border border-slate-100">
+              <span className="text-slate-500 block">Referrals Accrued</span>
+              <span className="font-mono font-bold text-[#0B1F40]">
+                {fin ? formatPaise(fin.totalReferralAccruedPaise) : "₹0"}
+              </span>
+            </div>
+            <div className="p-3 rounded-lg bg-blue-50/70 border border-blue-100">
+              <span className="text-blue-800 block">Client-Held Funds</span>
+              <span className="font-mono font-bold text-blue-900">
+                {fin ? formatPaise(fin.clientHeldFundsPaise) : "₹0"}
+              </span>
+            </div>
+            <div className="p-3 rounded-lg bg-amber-50/70 border border-amber-100">
+              <span className="text-amber-800 block">Recoverable Spend</span>
+              <span className="font-mono font-bold text-amber-900">
+                {fin ? formatPaise(fin.recoverableSpendPaise) : "₹0"}
               </span>
             </div>
           </div>

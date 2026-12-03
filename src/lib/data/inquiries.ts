@@ -85,6 +85,9 @@ export async function convertInquiryToLead(inquiryId: string): Promise<LeadEntit
   const list = await getInquiries();
   const inq = list.find((i) => i.id === inquiryId);
   if (!inq) return null;
+  if (!inq.email?.trim()) {
+    throw new Error("Customer conversion requires a real email address; confirm it before converting this inquiry.");
+  }
 
   const lead = await createLead({
     name: inq.name,
@@ -115,7 +118,7 @@ export async function convertInquiryToCustomer(inquiryId: string): Promise<Custo
     companyName: inq.businessName || inq.name,
     contactPerson: inq.name,
     phone: inq.phone,
-    email: inq.email || `${inq.name.toLowerCase().replace(/\s+/g, ".")}@example.com`,
+    email: inq.email.trim(),
     billingAddress: "Pending address confirmation",
     businessDivisions: ["WEB_DEV"],
     notes: inq.message,

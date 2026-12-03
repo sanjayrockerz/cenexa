@@ -5,7 +5,27 @@ import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
 import { generateNextCode } from "./code-seq";
 
-export async function getReferralPartners(): Promise<ReferralPartnerEntity[]> {
+export interface ExtendedReferralPartnerEntity extends ReferralPartnerEntity {
+  referrerCustomerId?: string;
+  policyType: "FIRST_ORDER" | "RECURRING" | "CAPPED";
+  capPaise?: number;
+  effectiveFrom?: string;
+  effectiveTo?: string;
+}
+
+export interface ReferralCommissionEvent {
+  id: string;
+  partnerId: string;
+  paymentId?: string;
+  invoiceId?: string;
+  eventType: "ACCRUAL" | "REVERSAL_ADJUSTMENT";
+  amountPaise: number;
+  notes?: string;
+  eventDate: string;
+  createdAt: string;
+}
+
+export async function getReferralPartners(): Promise<ExtendedReferralPartnerEntity[]> {
   const { supabase } = await requireAdminSession();
 
   const [{ data: rows, error }, { data: cusRows }] = await Promise.all([
@@ -25,12 +45,19 @@ export async function getReferralPartners(): Promise<ReferralPartnerEntity[]> {
     partnerName: String(r.partner_name),
     contactPhone: r.contact_phone ? String(r.contact_phone) : undefined,
     contactEmail: r.contact_email ? String(r.contact_email) : undefined,
+    referrerCustomerId: r.referrer_customer_id ? String(r.referrer_customer_id) : undefined,
     referredCustomerId: r.referred_customer_id ? String(r.referred_customer_id) : undefined,
     referredCustomerName: r.referred_customer_id
       ? cusMap.get(String(r.referred_customer_id)) || "Customer"
+      : r.referred_customer_name
+      ? String(r.referred_customer_name)
       : "General Referral",
     commissionType: String(r.commission_type) as ReferralPartnerEntity["commissionType"],
     commissionValue: Number(r.commission_value || 0),
+    policyType: String(r.policy_type || "FIRST_ORDER") as ExtendedReferralPartnerEntity["policyType"],
+    capPaise: r.cap_paise !== null && r.cap_paise !== undefined ? Number(r.cap_paise) : undefined,
+    effectiveFrom: r.effective_from ? String(r.effective_from) : undefined,
+    effectiveTo: r.effective_to ? String(r.effective_to) : undefined,
     earnedPaise: Number(r.earned_paise || 0),
     paidPaise: Number(r.paid_paise || 0),
     balancePaise: Number(r.balance_paise || 0),
@@ -43,12 +70,17 @@ export async function createReferralPartner(input: {
   partnerName: string;
   contactPhone?: string;
   contactEmail?: string;
+  referrerCustomerId?: string;
   referredCustomerId?: string;
   referredCustomerName?: string;
   commissionType: "PERCENTAGE" | "FLAT";
   commissionValue: number;
+  policyType?: "FIRST_ORDER" | "RECURRING" | "CAPPED";
+  capPaise?: number;
+  effectiveFrom?: string;
+  effectiveTo?: string;
   earnedPaise?: number;
-}): Promise<ReferralPartnerEntity> {
+}): Promise<ExtendedReferralPartnerEntity> {
   const { supabase } = await requireAdminSession();
   const partnerCode = await generateNextCode(supabase, "referral_partners", "partner_code", "REF-");
   const initialEarned = input.earnedPaise ?? 0;
@@ -57,12 +89,18 @@ export async function createReferralPartner(input: {
     .from("referral_partners")
     .insert({
       partner_code: partnerCode,
-      partner_name: input.partnerName,
-      contact_phone: input.contactPhone || null,
-      contact_email: input.contactEmail || null,
+      partner_name: input.partnerName.trim(),
+      contact_phone: input.contactPhone?.trim() || null,
+      contact_email: input.contactEmail?.trim() || null,
+      referrer_customer_id: input.referrerCustomerId || null,
       referred_customer_id: input.referredCustomerId || null,
+      referred_customer_name: input.referredCustomerName?.trim() || "Customer",
       commission_type: input.commissionType,
       commission_value: input.commissionValue,
+      policy_type: input.policyType || "FIRST_ORDER",
+      cap_paise: input.capPaise ?? null,
+      effective_from: input.effectiveFrom || null,
+      effective_to: input.effectiveTo || null,
       earned_paise: initialEarned,
       paid_paise: 0,
       balance_paise: initialEarned,
@@ -79,12 +117,160 @@ export async function createReferralPartner(input: {
   return list.find((p) => p.id === id)!;
 }
 
+export async function accrueReferralCommission(input: {
+  partnerId: string;
+  paymentId?: string;
+  invoiceId?: string;
+  baseAmountPaise: number;
+  notes?: string;
+  idempotencyKey?: string;
+}): Promise<ExtendedReferralPartnerEntity> {
+  const { session, supabase } = await requireAdminSession();
+  const list = await getReferralPartners();
+  const partner = list.find((p) => p.id === input.partnerId);
+  if (!partner) {
+    throw new Error("Referral partner not found.");
+  }
+
+  const today = new Date().toISOString().split("T")[0];
+  if (partner.effectiveFrom && today < partner.effectiveFrom) {
+    throw new Error(`Referral agreement is not effective until ${partner.effectiveFrom}.`);
+  }
+  if (partner.effectiveTo && today > partner.effectiveTo) {
+    throw new Error(`Referral agreement expired on ${partner.effectiveTo}.`);
+  }
+
+  if (input.idempotencyKey) {
+    const { data: existing } = await supabase
+      .from("referral_commissions")
+      .select("id")
+      .eq("idempotency_key", input.idempotencyKey)
+      .maybeSingle();
+    if (existing) return partner;
+  }
+
+  if (partner.policyType === "FIRST_ORDER") {
+    const { count } = await supabase
+      .from("referral_commissions")
+      .select("id", { count: "exact", head: true })
+      .eq("partner_id", partner.id)
+      .eq("event_type", "ACCRUAL");
+    if ((count || 0) > 0) {
+      throw new Error("FIRST_ORDER referral policy already accrued for this partner.");
+    }
+  }
+
+  let accrued =
+    partner.commissionType === "PERCENTAGE"
+      ? Math.round((input.baseAmountPaise * partner.commissionValue) / 100)
+      : Math.round(partner.commissionValue * 100);
+
+  if (partner.policyType === "CAPPED" && partner.capPaise !== undefined) {
+    const remainingCap = Math.max(0, partner.capPaise - partner.earnedPaise);
+    accrued = Math.min(accrued, remainingCap);
+    if (accrued <= 0) {
+      throw new Error("Referral commission cap has already been reached.");
+    }
+  }
+
+  if (accrued <= 0) {
+    throw new Error("Calculated commission accrual must be greater than zero.");
+  }
+
+  const { error: insErr } = await supabase.from("referral_commissions").insert({
+    partner_id: partner.id,
+    payment_id: input.paymentId || null,
+    invoice_id: input.invoiceId || null,
+    event_type: "ACCRUAL",
+    amount_paise: accrued,
+    notes: input.notes?.trim() || null,
+    idempotency_key: input.idempotencyKey || null,
+    actor_email: session.profile.email,
+    event_date: today,
+  } as never);
+
+  if (insErr) {
+    if (insErr.code === "23505") {
+      throw new Error("Duplicate commission accrual blocked for this payment.");
+    }
+    throw new Error(insErr.message);
+  }
+
+  const newEarned = partner.earnedPaise + accrued;
+  const newBalance = Math.max(0, newEarned - partner.paidPaise);
+  await supabase
+    .from("referral_partners")
+    .update({
+      earned_paise: newEarned,
+      balance_paise: newBalance,
+      status: newBalance === 0 ? "SETTLED" : "ACTIVE",
+    } as never)
+    .eq("id", partner.id);
+
+  await recordAudit({
+    action: "ACCRUE_REFERRAL_COMMISSION",
+    entityType: "REFERRAL",
+    entityId: partner.id,
+    metadata: { accruedPaise: accrued, paymentId: input.paymentId },
+  });
+
+  const updated = await getReferralPartners();
+  return updated.find((p) => p.id === partner.id)!;
+}
+
+export async function reverseReferralCommission(input: {
+  partnerId: string;
+  amountPaise: number;
+  notes: string;
+  paymentId?: string;
+}): Promise<ExtendedReferralPartnerEntity> {
+  const { session, supabase } = await requireAdminSession();
+  const list = await getReferralPartners();
+  const partner = list.find((p) => p.id === input.partnerId);
+  if (!partner) throw new Error("Referral partner not found.");
+
+  if (input.amountPaise <= 0 || input.amountPaise > partner.earnedPaise) {
+    throw new Error("Reversal amount exceeds total earned commission.");
+  }
+
+  await supabase.from("referral_commissions").insert({
+    partner_id: partner.id,
+    payment_id: input.paymentId || null,
+    event_type: "REVERSAL_ADJUSTMENT",
+    amount_paise: input.amountPaise,
+    notes: input.notes.trim(),
+    actor_email: session.profile.email,
+    event_date: new Date().toISOString().split("T")[0],
+  } as never);
+
+  const newEarned = Math.max(0, partner.earnedPaise - input.amountPaise);
+  const newBalance = Math.max(0, newEarned - partner.paidPaise);
+  await supabase
+    .from("referral_partners")
+    .update({
+      earned_paise: newEarned,
+      balance_paise: newBalance,
+      status: newBalance === 0 ? "SETTLED" : "ACTIVE",
+    } as never)
+    .eq("id", partner.id);
+
+  await recordAudit({
+    action: "REVERSE_REFERRAL_COMMISSION",
+    entityType: "REFERRAL",
+    entityId: partner.id,
+    metadata: { reversedPaise: input.amountPaise, notes: input.notes },
+  });
+
+  const updated = await getReferralPartners();
+  return updated.find((p) => p.id === partner.id)!;
+}
+
 export async function recordReferralPayout(
   partnerId: string,
   amountPaise: number,
   paymentMode: string,
-  _referenceNote?: string
-): Promise<ReferralPartnerEntity | null> {
+  referenceNote?: string
+): Promise<ExtendedReferralPartnerEntity | null> {
   const { supabase } = await requireAdminSession();
   const list = await getReferralPartners();
   const partner = list.find((p) => p.id === partnerId);
@@ -94,15 +280,18 @@ export async function recordReferralPayout(
     throw new Error("Invalid payout amount: exceeds referral commission balance.");
   }
 
+  const normalizedMode = paymentMode === "UPI_QR" ? "UPI" : paymentMode;
+
   await supabase.from("referral_payouts").insert({
     partner_id: partnerId,
     amount_paise: amountPaise,
-    payment_mode: paymentMode,
+    payment_mode: normalizedMode,
+    reference_note: referenceNote?.trim() || null,
     payout_date: new Date().toISOString().split("T")[0],
   } as never);
 
   const newPaid = partner.paidPaise + amountPaise;
-  const newBalance = partner.earnedPaise - newPaid;
+  const newBalance = Math.max(0, partner.earnedPaise - newPaid);
   const status = newBalance === 0 ? "SETTLED" : "ACTIVE";
 
   await supabase
@@ -114,7 +303,7 @@ export async function recordReferralPayout(
     action: "RECORD_REFERRAL_PAYOUT",
     entityType: "REFERRAL",
     entityId: partnerId,
-    metadata: { amountPaise, paymentMode },
+    metadata: { amountPaise, paymentMode: normalizedMode },
   });
 
   const updated = await getReferralPartners();

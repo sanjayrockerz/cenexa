@@ -53,7 +53,7 @@ export async function getEmiPlans(
 
   const instMap = new Map<string, EmiInstalmentEntity[]>();
   for (const r of (instRows || []) as Record<string, unknown>[]) {
-    const planId = String(r.emi_plan_id);
+    const planId = String(r.emi_id);
     const arr = instMap.get(planId) || [];
     arr.push({
       id: String(r.id),
@@ -71,17 +71,17 @@ export async function getEmiPlans(
     const id = String(r.id);
     return {
       id,
-      emiNumber: String(r.plan_number || r.emi_number || ""),
+      emiNumber: String(r.emi_number || ""),
       customerId: String(r.customer_id),
       customerName: cusMap.get(String(r.customer_id)) || "Unknown Customer",
       invoiceId: r.invoice_id ? String(r.invoice_id) : undefined,
       businessDivision: String(r.business_division) as EmiPlanEntity["businessDivision"],
-      totalPrincipalPaise: Number(r.principal_paise || 0),
+      totalPrincipalPaise: Number(r.total_principal_paise || 0),
       downPaymentPaise: Number(r.down_payment_paise || 0),
-      chargePaise: 0,
-      totalPayablePaise: Number(r.financed_paise || 0),
-      durationMonths: Number(r.tenure_months || 1),
-      monthlyInstalmentPaise: Number(r.instalment_amount_paise || 0),
+      chargePaise: Number(r.charge_paise || 0),
+      totalPayablePaise: Number(r.total_payable_paise || 0),
+      durationMonths: Number(r.duration_months || 1),
+      monthlyInstalmentPaise: Number(r.monthly_instalment_paise || 0),
       startDate: String(r.start_date),
       status: String(r.status) as EmiPlanEntity["status"],
       instalments: instMap.get(id) || [],
@@ -107,15 +107,18 @@ export async function createEmiPlan(input: CreateEmiPlanInput): Promise<EmiPlanE
   const { data, error } = await supabase
     .from("emi_plans")
     .insert({
-      plan_number: planNumber,
+      emi_number: planNumber,
       customer_id: parsed.customerId,
       invoice_id: parsed.invoiceId || null,
       business_division: parsed.businessDivision,
-      principal_paise: parsed.totalPrincipalPaise,
+      total_principal_paise: parsed.totalPrincipalPaise,
       down_payment_paise: parsed.downPaymentPaise,
-      financed_paise: financedPaise,
-      tenure_months: parsed.durationMonths,
-      instalment_amount_paise: instalmentAmountPaise,
+      charge_type: parsed.chargeType || null,
+      charge_value: parsed.chargeValue || 0,
+      charge_paise: chargePaise,
+      total_payable_paise: financedPaise,
+      duration_months: parsed.durationMonths,
+      monthly_instalment_paise: instalmentAmountPaise,
       start_date: parsed.startDate,
       status: "ACTIVE",
     } as never)
@@ -130,7 +133,7 @@ export async function createEmiPlan(input: CreateEmiPlanInput): Promise<EmiPlanE
     const due = new Date(start);
     due.setMonth(due.getMonth() + idx + 1);
     return {
-      emi_plan_id: planId,
+      emi_id: planId,
       instalment_number: idx + 1,
       amount_paise: instalmentAmountPaise,
       due_date: due.toISOString().split("T")[0],

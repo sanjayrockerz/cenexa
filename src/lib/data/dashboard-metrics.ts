@@ -12,6 +12,9 @@ import { getCalendarEvents } from "./calendar";
 import { getLeads } from "./leads";
 import { getAuditLogs } from "./audit";
 import { getCreditAgingReport } from "./credit-emi";
+import { getWorkerPayrollLedger, getWorkerPayrollSummaries } from "./payroll";
+import { getReferralPartners } from "./referrals";
+import { getClientSpends } from "./client-spend";
 import { formatPaise } from "@/types/admin";
 
 export interface MasterDataMetrics {
@@ -40,6 +43,12 @@ export interface FinancialOperationalMetrics {
   totalCollectedPaise: number;
   totalOutstandingPaise: number;
   totalExpensesPaise: number;
+  totalPayrollAccruedPaise: number;
+  totalPayrollPaidPaise: number;
+  outstandingWorkerLiabilityPaise: number;
+  totalReferralAccruedPaise: number;
+  clientHeldFundsPaise: number;
+  recoverableSpendPaise: number;
   totalRefundsPaise: number;
   netProfitPaise: number;
   overdueInvoicesCount: number;
@@ -55,23 +64,74 @@ export interface FinancialOperationalMetrics {
 export async function getFinancialOperationalMetrics(
   division: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT" = "COMBINED"
 ): Promise<FinancialOperationalMetrics> {
-  const [invoices, payments, expenses, refunds] = await Promise.all([
-    getInvoices({ division }),
-    getPayments(division),
-    getExpenses(division),
-    getRefunds(division),
-  ]);
+  const [invoices, payments, expenses, refunds, payrollEntries, payrollSummaries, referrals, clientSpends] =
+    await Promise.all([
+      getInvoices({ division }),
+      getPayments(division),
+      getExpenses(division),
+      getRefunds(division),
+      getWorkerPayrollLedger({ division }),
+      getWorkerPayrollSummaries(division),
+      getReferralPartners(),
+      getClientSpends(),
+    ]);
 
-  const totalInvoicedPaise = invoices.reduce((sum, i) => sum + i.totalPaise, 0);
+  const activeInvoices = invoices.filter((i) => i.status !== "DRAFT" && i.status !== "CANCELLED");
+  const totalInvoicedPaise = activeInvoices.reduce((sum, i) => sum + i.totalPaise, 0);
   const totalCollectedPaise = payments.reduce((sum, p) => sum + p.amountPaise, 0);
-  const totalOutstandingPaise = invoices.reduce((sum, i) => sum + i.balancePaise, 0);
-  const totalExpensesPaise = expenses.reduce((sum, e) => sum + e.amountPaise, 0);
+  const totalOutstandingPaise = activeInvoices.reduce((sum, i) => sum + i.balancePaise, 0);
+
+  // Reconcile shared expenses by configured division percentages without double counting
+  const totalExpensesPaise = expenses
+    .filter((e) => e.paymentStatus !== "REVERSED")
+    .reduce((sum, e) => {
+      if (division === "COMBINED" || e.businessDivision !== "SHARED") {
+        return sum + e.amountPaise;
+      }
+      const pct = division === "WEB_DEV" ? e.sharedWebDevPercent : e.sharedDigitalMktPercent;
+      return sum + Math.round((e.amountPaise * pct) / 100);
+    }, 0);
+
+  // Payroll accruals (never double-counted with payouts)
+  const totalPayrollAccruedPaise = payrollEntries
+    .filter((e) =>
+      ["SALARY_ACCRUAL", "PROJECT_COMPENSATION", "INCENTIVE_ACCRUAL", "ADJUSTMENT"].includes(
+        e.entryType
+      )
+    )
+    .reduce((s, e) => s + e.amountPaise, 0);
+  const totalPayrollPaidPaise = payrollEntries
+    .filter((e) => e.entryType === "PAYOUT")
+    .reduce((s, e) => s + e.amountPaise, 0);
+  const outstandingWorkerLiabilityPaise = payrollSummaries.reduce(
+    (s, w) => s + w.outstandingLiabilityPaise,
+    0
+  );
+
+  const totalReferralAccruedPaise =
+    division === "COMBINED" ? referrals.reduce((s, r) => s + r.earnedPaise, 0) : 0;
+
+  // Client-held pass-through funds are NEVER agency revenue
+  const passThrough = clientSpends.filter((s) => s.fundingType === "PASS_THROUGH_FUND");
+  const clientHeldFundsPaise = Math.max(
+    0,
+    passThrough.reduce((s, x) => s + (x.budgetDepositedPaise || 0), 0) -
+      passThrough.reduce((s, x) => s + (x.amountPaise || 0), 0)
+  );
+  const recoverableSpendPaise = clientSpends
+    .filter((s) => s.fundingType === "RECOVERABLE_POST_PAY")
+    .reduce((s, x) => s + x.remainingRecoverablePaise, 0);
+
   const totalRefundsPaise = refunds.reduce((sum, r) => sum + r.refundAmountPaise, 0);
 
-  // Net Profit = (Collections - Refunds) - Expenses (do not hide real business losses)
-  const netProfitPaise = totalCollectedPaise - totalRefundsPaise - totalExpensesPaise;
+  // Net Profit = (Collections - Refunds) - (Operating Expenses + Payroll Accruals + Referral Commissions)
+  // Negative profit (loss) is NEVER clamped to zero.
+  const netProfitPaise =
+    totalCollectedPaise -
+    totalRefundsPaise -
+    (totalExpensesPaise + totalPayrollAccruedPaise + totalReferralAccruedPaise);
 
-  const overdueInvoicesCount = invoices.filter((i) => i.status === "OVERDUE").length;
+  const overdueInvoicesCount = activeInvoices.filter((i) => i.status === "OVERDUE").length;
 
   const paymentMethodsBreakdown = {
     upiPaise: payments.filter((p) => p.paymentMode === "UPI_QR").reduce((s, p) => s + p.amountPaise, 0),
@@ -86,6 +146,12 @@ export async function getFinancialOperationalMetrics(
     totalCollectedPaise,
     totalOutstandingPaise,
     totalExpensesPaise,
+    totalPayrollAccruedPaise,
+    totalPayrollPaidPaise,
+    outstandingWorkerLiabilityPaise,
+    totalReferralAccruedPaise,
+    clientHeldFundsPaise,
+    recoverableSpendPaise,
     totalRefundsPaise,
     netProfitPaise,
     overdueInvoicesCount,

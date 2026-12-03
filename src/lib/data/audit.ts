@@ -24,7 +24,9 @@ export interface AuditEntry {
     | "WEBSITE"
     | "SETTINGS"
     | "NOTIFICATION"
-    | "RECRUITMENT";
+    | "RECRUITMENT"
+    | "AGREEMENT"
+    | "BILLING_OCCURRENCE";
   entityId?: string;
   metadata?: Record<string, unknown>;
 }

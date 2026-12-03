@@ -1,14 +1,26 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Receipt, Plus, Repeat } from "lucide-react";
-import { CompanyExpenseEntity, formatPaise, rupeesToPaise } from "@/types/admin";
-import { getExpenses, createExpense, CreateExpenseInput } from "@/lib/data/expenses";
+import { Receipt, Plus, Repeat, FileText, Upload, RotateCcw, AlertCircle, X } from "lucide-react";
+import { CustomerEntity, ProjectEntity, formatPaise, rupeesToPaise } from "@/types/admin";
+import {
+  getExpenses,
+  createExpense,
+  reverseExpense,
+  type ExtendedExpenseEntity,
+  type CreateExpenseInput,
+} from "@/lib/data/expenses";
+import { getCustomers } from "@/lib/data/customers";
+import { getProjects } from "@/lib/data/projects";
 
 export default function ExpensesPage() {
-  const [expenses, setExpenses] = useState<CompanyExpenseEntity[]>([]);
+  const [expenses, setExpenses] = useState<ExtendedExpenseEntity[]>([]);
+  const [customers, setCustomers] = useState<CustomerEntity[]>([]);
+  const [projects, setProjects] = useState<ProjectEntity[]>([]);
   const [division, setDivision] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   // Modal
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -19,13 +31,31 @@ export default function ExpensesPage() {
   const [vendorName, setVendorName] = useState("");
   const [amountRupees, setAmountRupees] = useState(5000);
   const [paymentMode, setPaymentMode] = useState<"BANK_TRANSFER" | "UPI_QR" | "CASH" | "CARD" | "CHEQUE">("CARD");
+  const [paymentStatus, setPaymentStatus] = useState<"PAID" | "INCURRED_UNPAID">("PAID");
+  const [customerId, setCustomerId] = useState("");
+  const [projectId, setProjectId] = useState("");
+  const [referenceNumber, setReferenceNumber] = useState("");
+  const [webDevPercent, setWebDevPercent] = useState(50);
+  const [digitalMktPercent, setDigitalMktPercent] = useState(50);
   const [isRecurring, setIsRecurring] = useState(false);
   const [recurringFrequency, setRecurringFrequency] = useState<"MONTHLY" | "YEARLY">("MONTHLY");
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [notes, setNotes] = useState("");
 
   const loadData = async () => {
-    const list = await getExpenses(division);
-    setExpenses(list);
+    setError(null);
+    try {
+      const [list, cusRes, prjRes] = await Promise.all([
+        getExpenses(division),
+        getCustomers(),
+        getProjects({ division: "ALL" }),
+      ]);
+      setExpenses(list);
+      setCustomers(cusRes.customers);
+      setProjects(prjRes);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load expenses.");
+    }
   };
 
   useEffect(() => {
@@ -37,32 +67,91 @@ export default function ExpensesPage() {
     return true;
   });
 
-  const totalExpensePaise = filtered.reduce((acc, curr) => acc + curr.amountPaise, 0);
+  // Reconciled division total: shared expenses use their configured allocation %!
+  const allocatedExpensePaise = filtered
+    .filter((e) => e.paymentStatus !== "REVERSED")
+    .reduce((acc, curr) => {
+      if (division === "COMBINED" || curr.businessDivision !== "SHARED") {
+        return acc + curr.amountPaise;
+      }
+      const pct = division === "WEB_DEV" ? curr.sharedWebDevPercent : curr.sharedDigitalMktPercent;
+      return acc + Math.round((curr.amountPaise * pct) / 100);
+    }, 0);
 
   const handleCreateExpense = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!vendorName) return;
+    if (!vendorName || submitting) return;
+    setSubmitting(true);
+    setError(null);
 
-    const payload: CreateExpenseInput = {
-      category,
-      businessDivision: expDivision,
-      vendorName,
-      amountPaise: rupeesToPaise(amountRupees),
-      paymentMode,
-      expenseDate: new Date().toISOString().split("T")[0],
-      isRecurring,
-      recurringFrequency: isRecurring ? recurringFrequency : undefined,
-      notes,
-    };
+    try {
+      let receiptPath: string | undefined;
+      if (receiptFile) {
+        const fd = new FormData();
+        fd.set("file", receiptFile);
+        const upRes = await fetch("/api/admin/expenses/receipt", { method: "POST", body: fd });
+        const upJson = await upRes.json();
+        if (!upRes.ok) {
+          throw new Error(upJson.error || "Receipt upload failed.");
+        }
+        receiptPath = upJson.path;
+      }
 
-    await createExpense(payload);
-    setIsModalOpen(false);
-    await loadData();
+      const payload: CreateExpenseInput = {
+        category,
+        businessDivision: expDivision,
+        vendorName,
+        amountPaise: rupeesToPaise(amountRupees),
+        paymentMode,
+        paymentStatus,
+        expenseDate: new Date().toISOString().split("T")[0],
+        isRecurring,
+        recurringFrequency: isRecurring ? recurringFrequency : undefined,
+        customerId: customerId || undefined,
+        projectId: projectId || undefined,
+        referenceNumber: referenceNumber || undefined,
+        sharedWebDevPercent: expDivision === "SHARED" ? webDevPercent : 0,
+        sharedDigitalMktPercent: expDivision === "SHARED" ? digitalMktPercent : 0,
+        receiptPath,
+        notes,
+        idempotencyKey: `exp-${vendorName}-${amountRupees}-${Date.now()}`,
+      };
+
+      await createExpense(payload);
+      setIsModalOpen(false);
+      setVendorName("");
+      setReceiptFile(null);
+      setNotes("");
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save expense.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleViewReceipt = async (path: string) => {
+    setError(null);
+    const res = await fetch(`/api/admin/expenses/receipt?path=${encodeURIComponent(path)}`);
+    const json = await res.json();
+    if (!res.ok || !json.signedUrl) {
+      setError(json.error || "Failed to retrieve private receipt.");
+      return;
+    }
+    window.open(json.signedUrl, "_blank", "noopener,noreferrer");
+  };
+
+  const handleReverse = async (id: string) => {
+    try {
+      await reverseExpense(id, "Administrative reversal");
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to reverse expense.");
+    }
   };
 
   return (
     <div className="space-y-6">
-      {/* Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-100 shadow-sm">
         <div>
           <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-blue-50 text-[#124BFF] text-xs font-bold mb-2">
@@ -71,226 +160,309 @@ export default function ExpensesPage() {
           </div>
           <h1 className="text-2xl font-black text-[#0B1F40] tracking-tight">Expense Tracker &amp; Costs</h1>
           <p className="text-xs text-slate-500 mt-1">
-            Company expenses across Rent, Software, Agency Ads, Salaries, Tools, and Shared Overhead.
+            Project-linked costs, reconciled shared-overhead allocations, and private Supabase receipt storage.
           </p>
         </div>
 
         <button
           type="button"
           onClick={() => setIsModalOpen(true)}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-md shadow-blue-500/10 transition-all hover:scale-[1.02]"
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-md shadow-blue-500/10 transition-all cursor-pointer"
         >
           <Plus size={15} /> Add Expense
         </button>
       </div>
 
-      {/* KPI & Filters Bar */}
+      {error && (
+        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+          <AlertCircle size={15} className="shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
-          <div className="text-[11px] font-semibold text-slate-400">Total Expenses Recorded</div>
-          <div className="text-2xl font-bold font-mono text-slate-900 mt-1">
-            {formatPaise(totalExpensePaise)}
-          </div>
-          <div className="text-[10px] text-slate-400 mt-1">{filtered.length} expenses in view</div>
+          <div className="text-[11px] font-semibold text-slate-400">Reconciled Allocated Expenses ({division})</div>
+          <div className="text-2xl font-black text-[#0B1F40] mt-1">{formatPaise(allocatedExpensePaise)}</div>
         </div>
-
-        {/* Division switch */}
-        <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm flex flex-col justify-between">
-          <div className="text-[11px] font-semibold text-slate-400 mb-2">Business Division Allocation</div>
-          <div className="inline-flex p-1 bg-slate-100 rounded-lg text-xs font-semibold w-full">
+        <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm flex items-center gap-2">
+          {(["COMBINED", "WEB_DEV", "DIGITAL_MKT"] as const).map((d) => (
             <button
+              key={d}
               type="button"
-              onClick={() => setDivision("COMBINED")}
-              className={`flex-1 py-1 rounded-md text-center ${
-                division === "COMBINED" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
+              onClick={() => setDivision(d)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                division === d ? "bg-[#124BFF] text-white" : "bg-slate-100 text-slate-600"
               }`}
             >
-              Combined
+              {d}
             </button>
-            <button
-              type="button"
-              onClick={() => setDivision("WEB_DEV")}
-              className={`flex-1 py-1 rounded-md text-center ${
-                division === "WEB_DEV" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
-              }`}
-            >
-              Web Dev
-            </button>
-            <button
-              type="button"
-              onClick={() => setDivision("DIGITAL_MKT")}
-              className={`flex-1 py-1 rounded-md text-center ${
-                division === "DIGITAL_MKT" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
-              }`}
-            >
-              Digital Mkt
-            </button>
-          </div>
+          ))}
         </div>
-
-        {/* Category filter */}
-        <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm flex flex-col justify-between">
-          <div className="text-[11px] font-semibold text-slate-400 mb-2">Expense Category</div>
+        <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
           <select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
-            className="w-full text-xs px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50"
+            className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs bg-white"
           >
             <option value="ALL">All Categories</option>
-            <option value="RENT">Rent &amp; Premises</option>
-            <option value="SOFTWARE">Software &amp; Cloud</option>
-            <option value="OWN_ADS">Agency Advertising</option>
-            <option value="TOOLS">Developer &amp; Design Tools</option>
-            <option value="SALARIES">Worker Payroll</option>
-            <option value="TRAVEL">Travel</option>
-            <option value="UTILITIES">Utilities</option>
-            <option value="OTHER">Other</option>
+            {["RENT", "SOFTWARE", "OWN_ADS", "TRAVEL", "UTILITIES", "SALARIES", "TOOLS", "OTHER"].map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
           </select>
         </div>
       </div>
 
-      {/* Expenses Table */}
-      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left">
-            <thead className="bg-slate-50/50 text-slate-400 font-semibold text-[11px] border-b border-slate-100">
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-x-auto">
+        <table className="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-bold text-slate-500 uppercase">
+              <th className="py-3 px-4">Code / Date</th>
+              <th className="py-3 px-4">Vendor &amp; Category</th>
+              <th className="py-3 px-4">Division / Allocation</th>
+              <th className="py-3 px-4">Customer / Project</th>
+              <th className="py-3 px-4">Amount &amp; Status</th>
+              <th className="py-3 px-4 text-right">Receipt / Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {filtered.length === 0 ? (
               <tr>
-                <th className="py-2.5 px-3">Expense ID</th>
-                <th className="py-2.5 px-3">Category</th>
-                <th className="py-2.5 px-3">Vendor / Payee</th>
-                <th className="py-2.5 px-3">Division</th>
-                <th className="py-2.5 px-3">Date</th>
-                <th className="py-2.5 px-3">Mode</th>
-                <th className="py-2.5 px-3">Recurring</th>
-                <th className="py-2.5 px-3 text-right">Amount (₹)</th>
+                <td colSpan={6} className="py-10 text-center text-slate-400">
+                  No expenses recorded yet.
+                </td>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filtered.map((exp) => (
-                <tr key={exp.id} className="hover:bg-slate-50/70 transition-colors">
-                  <td className="py-3 px-3 font-mono font-bold text-slate-800">{exp.expenseNumber}</td>
-                  <td className="py-3 px-3">
-                    <span className="px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-bold text-slate-700">
-                      {exp.category}
-                    </span>
+            ) : (
+              filtered.map((exp) => (
+                <tr key={exp.id} className="hover:bg-slate-50/60">
+                  <td className="py-3 px-4">
+                    <p className="font-mono font-bold text-[#0B1F40]">{exp.expenseNumber}</p>
+                    <p className="text-[11px] text-slate-400">{exp.expenseDate}</p>
                   </td>
-                  <td className="py-3 px-3 font-semibold text-slate-900">{exp.vendorName}</td>
-                  <td className="py-3 px-3 text-slate-500">{exp.businessDivision.replace("_", " ")}</td>
-                  <td className="py-3 px-3 text-slate-500">{exp.expenseDate}</td>
-                  <td className="py-3 px-3 text-slate-600">{exp.paymentMode.replace("_", " ")}</td>
-                  <td className="py-3 px-3">
-                    {exp.isRecurring ? (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-blue-600">
-                        <Repeat size={11} /> {exp.recurringFrequency || "Monthly"}
-                      </span>
-                    ) : (
-                      <span className="text-[10px] text-slate-400">One-off</span>
+                  <td className="py-3 px-4">
+                    <p className="font-bold text-slate-800">{exp.vendorName}</p>
+                    <p className="text-[11px] text-slate-500 flex items-center gap-1">
+                      {exp.category} {exp.isRecurring && <Repeat size={11} className="text-[#124BFF]" />}
+                    </p>
+                  </td>
+                  <td className="py-3 px-4">
+                    <p className="font-semibold">{exp.businessDivision}</p>
+                    {exp.businessDivision === "SHARED" && (
+                      <p className="text-[10px] text-slate-500">
+                        Web {exp.sharedWebDevPercent}% / Mkt {exp.sharedDigitalMktPercent}%
+                      </p>
                     )}
                   </td>
-                  <td className="py-3 px-3 text-right font-mono font-bold text-slate-900">
-                    {formatPaise(exp.amountPaise)}
+                  <td className="py-3 px-4">
+                    <p className="text-slate-700">{exp.customerName || "—"}</p>
+                    <p className="text-[11px] text-slate-400">{exp.projectName || "Overhead"}</p>
+                  </td>
+                  <td className="py-3 px-4">
+                    <p className="font-mono font-bold text-[#0B1F40]">{formatPaise(exp.amountPaise)}</p>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                      {exp.paymentStatus}
+                    </span>
+                  </td>
+                  <td className="py-3 px-4 text-right space-x-2">
+                    {exp.receiptPath && (
+                      <button
+                        type="button"
+                        onClick={() => handleViewReceipt(exp.receiptPath!)}
+                        className="inline-flex items-center gap-1 text-[#124BFF] font-bold hover:underline cursor-pointer"
+                      >
+                        <FileText size={12} /> Receipt
+                      </button>
+                    )}
+                    {exp.paymentStatus !== "REVERSED" && (
+                      <button
+                        type="button"
+                        onClick={() => handleReverse(exp.id)}
+                        className="inline-flex items-center gap-1 text-rose-600 font-bold hover:underline cursor-pointer"
+                      >
+                        <RotateCcw size={12} /> Reverse
+                      </button>
+                    )}
                   </td>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              ))
+            )}
+          </tbody>
+        </table>
       </div>
 
-      {/* Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-md p-6 space-y-4 animate-in fade-in zoom-in-95">
-            <h2 className="text-base font-bold text-slate-900">Add Company Expense</h2>
-            <form onSubmit={handleCreateExpense} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Vendor / Payee</label>
-                <input
-                  type="text"
-                  placeholder="e.g. AWS, Figma, Landlord"
-                  value={vendorName}
-                  onChange={(e) => setVendorName(e.target.value)}
-                  className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+          <div className="w-full max-w-lg bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-bold text-[#0B1F40]">Record Business Expense</h3>
+              <button type="button" onClick={() => setIsModalOpen(false)} className="text-slate-400">
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleCreateExpense} className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Category</label>
+                  <label className="block font-semibold text-slate-600 mb-1">Category *</label>
                   <select
                     value={category}
                     onChange={(e) => setCategory(e.target.value as typeof category)}
-                    className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white"
+                    className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white"
                   >
-                    <option value="SOFTWARE">Software &amp; Cloud</option>
-                    <option value="RENT">Rent</option>
-                    <option value="OWN_ADS">Agency Advertising</option>
-                    <option value="TOOLS">Developer Tools</option>
-                    <option value="SALARIES">Salaries</option>
-                    <option value="UTILITIES">Utilities</option>
-                    <option value="TRAVEL">Travel</option>
-                    <option value="OTHER">Other</option>
+                    {["RENT", "SOFTWARE", "OWN_ADS", "TRAVEL", "UTILITIES", "SALARIES", "TOOLS", "OTHER"].map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Division</label>
+                  <label className="block font-semibold text-slate-600 mb-1">Division *</label>
                   <select
                     value={expDivision}
                     onChange={(e) => setExpDivision(e.target.value as typeof expDivision)}
-                    className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white"
+                    className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white"
                   >
-                    <option value="SHARED">Shared Overhead</option>
-                    <option value="WEB_DEV">Web Dev</option>
-                    <option value="DIGITAL_MKT">Digital Mkt</option>
+                    <option value="WEB_DEV">WEB_DEV</option>
+                    <option value="DIGITAL_MKT">DIGITAL_MKT</option>
+                    <option value="SHARED">SHARED</option>
                   </select>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Amount (₹)</label>
+              {expDivision === "SHARED" && (
+                <div className="grid grid-cols-2 gap-2 p-2.5 rounded-lg bg-blue-50/70 border border-blue-100">
+                  <div>
+                    <label className="block font-semibold text-blue-900 mb-1">Web Dev Share (%)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={webDevPercent}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        setWebDevPercent(v);
+                        setDigitalMktPercent(Math.max(0, 100 - v));
+                      }}
+                      className="w-full h-8 px-2 rounded border border-blue-200 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-blue-900 mb-1">Digital Mkt Share (%)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={digitalMktPercent}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        setDigitalMktPercent(v);
+                        setWebDevPercent(Math.max(0, 100 - v));
+                      }}
+                      className="w-full h-8 px-2 rounded border border-blue-200 bg-white"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  required
+                  placeholder="Vendor / Payee Name *"
+                  value={vendorName}
+                  onChange={(e) => setVendorName(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg border border-slate-200"
+                />
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  placeholder="Amount (₹) *"
+                  value={amountRupees}
+                  onChange={(e) => setAmountRupees(Number(e.target.value))}
+                  className="w-full h-9 px-3 rounded-lg border border-slate-200"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  value={paymentMode}
+                  onChange={(e) => setPaymentMode(e.target.value as typeof paymentMode)}
+                  className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white"
+                >
+                  <option value="BANK_TRANSFER">Bank Transfer</option>
+                  <option value="UPI_QR">UPI / QR</option>
+                  <option value="CARD">Card</option>
+                  <option value="CASH">Cash</option>
+                  <option value="CHEQUE">Cheque</option>
+                </select>
+                <select
+                  value={paymentStatus}
+                  onChange={(e) => setPaymentStatus(e.target.value as typeof paymentStatus)}
+                  className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white"
+                >
+                  <option value="PAID">Paid Immediately</option>
+                  <option value="INCURRED_UNPAID">Incurred (Unpaid Payable)</option>
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  value={customerId}
+                  onChange={(e) => setCustomerId(e.target.value)}
+                  className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white"
+                >
+                  <option value="">No Customer Linkage</option>
+                  {customers.map((c) => (
+                    <option key={c.id} value={c.id}>{c.companyName}</option>
+                  ))}
+                </select>
+                <select
+                  value={projectId}
+                  onChange={(e) => setProjectId(e.target.value)}
+                  className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white"
+                >
+                  <option value="">No Project Linkage</option>
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>{p.code} — {p.name}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  placeholder="Reference / Bill No."
+                  value={referenceNumber}
+                  onChange={(e) => setReferenceNumber(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg border border-slate-200"
+                />
+                <label className="flex items-center gap-2 h-9 px-3 rounded-lg border border-dashed border-slate-300 cursor-pointer text-slate-600">
+                  <Upload size={14} />
+                  <span className="truncate">{receiptFile ? receiptFile.name : "Upload Private Receipt (PDF/IMG)"}</span>
                   <input
-                    type="number"
-                    min={1}
-                    value={amountRupees}
-                    onChange={(e) => setAmountRupees(Number(e.target.value))}
-                    className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 text-right"
+                    type="file"
+                    accept=".pdf,image/jpeg,image/png"
+                    className="hidden"
+                    onChange={(e) => setReceiptFile(e.target.files?.[0] || null)}
                   />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Payment Mode</label>
-                  <select
-                    value={paymentMode}
-                    onChange={(e) => setPaymentMode(e.target.value as typeof paymentMode)}
-                    className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white"
-                  >
-                    <option value="CARD">Card</option>
-                    <option value="BANK_TRANSFER">Bank Transfer</option>
-                    <option value="UPI_QR">UPI / QR</option>
-                    <option value="CASH">Cash</option>
-                    <option value="CHEQUE">Cheque</option>
-                  </select>
-                </div>
+                </label>
               </div>
 
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
+              <div className="flex items-center gap-3">
+                <label className="inline-flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
-                    id="recurringCheck"
                     checked={isRecurring}
                     onChange={(e) => setIsRecurring(e.target.checked)}
-                    className="rounded text-[#124BFF]"
                   />
-                  <label htmlFor="recurringCheck" className="text-xs text-slate-700 font-medium">
-                    Recurring Expense
-                  </label>
-                </div>
+                  <span>Recurring Expense</span>
+                </label>
                 {isRecurring && (
                   <select
                     value={recurringFrequency}
                     onChange={(e) => setRecurringFrequency(e.target.value as "MONTHLY" | "YEARLY")}
-                    className="text-xs px-2 py-1 rounded-lg border border-slate-200 bg-white"
+                    className="h-8 px-2 rounded border border-slate-200 bg-white"
                   >
                     <option value="MONTHLY">Monthly</option>
                     <option value="YEARLY">Yearly</option>
@@ -298,30 +470,28 @@ export default function ExpensesPage() {
                 )}
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Notes</label>
-                <input
-                  type="text"
-                  placeholder="e.g. November office lease or subscription"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200"
-                />
-              </div>
+              <textarea
+                rows={2}
+                placeholder="Notes"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                className="w-full p-2.5 rounded-lg border border-slate-200"
+              />
 
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-lg"
+                  className="px-4 py-2 rounded-lg border border-slate-200 font-semibold"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-bold text-white bg-[#124BFF] hover:bg-blue-600 rounded-lg"
+                  disabled={submitting}
+                  className="px-4 py-2 rounded-lg bg-[#124BFF] text-white font-bold disabled:opacity-50"
                 >
-                  Save Expense
+                  {submitting ? "Saving..." : "Save Expense"}
                 </button>
               </div>
             </form>

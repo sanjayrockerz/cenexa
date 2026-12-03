@@ -9,7 +9,6 @@ import type {
 } from "@/types/admin";
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
-import { generateNextCode } from "./code-seq";
 
 type BusinessDivisionCode = "WEB_DEV" | "DIGITAL_MKT";
 type BillingTimeline = "ONE_TIME" | "WEEKLY" | "MONTHLY" | "YEARLY";
@@ -208,7 +207,15 @@ export async function createProject(
     return { success: false, error: "Selected customer does not exist." };
   }
 
-  const code = await generateNextCode(supabase, "projects", "code", "PRJ-");
+  const workerIds = (parsed.data.assignedWorkers || []).map((worker) => worker.workerId);
+  if (workerIds.length > 0) {
+    const { data: workers } = await supabase.from("workers").select("id, status").in("id", workerIds);
+    const activeIds = new Set(((workers || []) as { id: string; status: string }[]).filter((worker) => worker.status === "ACTIVE").map((worker) => worker.id));
+    if (activeIds.size !== new Set(workerIds).size) {
+      return { success: false, error: "Only active workers can be assigned to a new project." };
+    }
+  }
+
   const normalizedServices = parsed.data.services.map((s) => {
     const ratePaise = s.agreedRatePaise ?? Math.round((s.agreedRateRupees || 0) * 100);
     return {
@@ -224,7 +231,6 @@ export async function createProject(
   const { data, error } = await supabase
     .from("projects")
     .insert({
-      code,
       name: parsed.data.name.trim(),
       customer_id: parsed.data.customerId,
       business_division: parsed.data.businessDivision,
@@ -280,7 +286,7 @@ export async function createProject(
     action: "CREATE_PROJECT",
     entityType: "PROJECT",
     entityId: projectId,
-    metadata: { code, name: parsed.data.name, agreedValuePaise },
+    metadata: { code: String((data as { code: string }).code), name: parsed.data.name, agreedValuePaise },
   });
 
   return { success: true, project: (await getProjectById(projectId)) || undefined };
@@ -368,4 +374,79 @@ export async function updateProject(
   });
 
   return { success: true, project: (await getProjectById(id)) || undefined };
+}
+
+export async function reassignProjectManager(
+  projectId: string,
+  newWorkerId: string,
+  reason?: string
+): Promise<{ success: boolean; error?: string }> {
+  const { session, supabase } = await requireAdminSession();
+
+  const { data: wrk } = await supabase
+    .from("workers")
+    .select("id, status")
+    .eq("id", newWorkerId)
+    .maybeSingle();
+
+  if (!wrk || (wrk as { status: string }).status !== "ACTIVE") {
+    return { success: false, error: "A project manager must be an active worker." };
+  }
+
+  const { data: prj } = await supabase
+    .from("projects")
+    .select("id, customer_id, project_manager_id")
+    .eq("id", projectId)
+    .maybeSingle();
+
+  if (!prj) return { success: false, error: "Project not found." };
+  const prjRow = prj as { id: string; customer_id: string; project_manager_id: string | null };
+
+  const { error: updErr } = await supabase
+    .from("projects")
+    .update({ project_manager_id: newWorkerId, updated_at: new Date().toISOString() } as never)
+    .eq("id", projectId);
+
+  if (updErr) return { success: false, error: updErr.message };
+
+  await supabase.from("customer_responsibility_history").insert({
+    customer_id: prjRow.customer_id,
+    responsibility_type: "PROJECT_MANAGER",
+    previous_worker_id: prjRow.project_manager_id,
+    new_worker_id: newWorkerId,
+    reason: reason?.trim() || null,
+    actor_admin_id: session.profile.id,
+  } as never);
+
+  await recordAudit({
+    action: "REASSIGN_PROJECT_MANAGER",
+    entityType: "PROJECT",
+    entityId: projectId,
+    metadata: { previousWorkerId: prjRow.project_manager_id, newWorkerId, reason },
+  });
+
+  return { success: true };
+}
+
+export async function updateProjectMilestoneStatus(
+  projectId: string,
+  milestoneId: string,
+  status: "PENDING" | "IN_PROGRESS" | "COMPLETED"
+): Promise<{ success: boolean; error?: string }> {
+  const { supabase } = await requireAdminSession();
+  const { error } = await supabase
+    .from("project_milestones")
+    .update({ status } as never)
+    .eq("id", milestoneId)
+    .eq("project_id", projectId);
+
+  if (error) return { success: false, error: error.message };
+
+  await recordAudit({
+    action: "UPDATE_PROJECT_MILESTONE",
+    entityType: "PROJECT",
+    entityId: projectId,
+    metadata: { milestoneId, status },
+  });
+  return { success: true };
 }

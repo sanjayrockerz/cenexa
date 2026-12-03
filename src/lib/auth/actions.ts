@@ -126,7 +126,6 @@ export async function signOutAdmin(): Promise<void> {
 
   const cookieStore = await cookies();
   cookieStore.delete(MFA_STEP_UP_COOKIE);
-  cookieStore.delete("cenexa_admin_demo_session");
 
   redirect("/admin/login");
 }

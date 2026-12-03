@@ -14,10 +14,11 @@ import {
   AlertCircle,
   Loader2,
 } from "lucide-react";
-import { CustomerEntity, ServiceEntity, ProjectEntity } from "@/types/admin";
+import { CustomerEntity, ServiceEntity, ProjectEntity, CommercialAgreementEntity } from "@/types/admin";
 import { getCustomers } from "@/lib/data/customers";
 import { getServices } from "@/lib/data/services";
 import { getProjects } from "@/lib/data/projects";
+import { getAgreements } from "@/lib/data/agreements";
 import { createInvoice } from "@/lib/data/invoices";
 import { numberToIndianRupeesWords, formatIndianRupees } from "@/lib/utils/currency";
 
@@ -27,12 +28,15 @@ export default function NewInvoiceWorkspacePage() {
   const [customers, setCustomers] = useState<CustomerEntity[]>([]);
   const [services, setServices] = useState<ServiceEntity[]>([]);
   const [projects, setProjects] = useState<ProjectEntity[]>([]);
+  const [agreements, setAgreements] = useState<CommercialAgreementEntity[]>([]);
+  const [customerSearch, setCustomerSearch] = useState("");
   const [loading, setLoading] = useState(true);
 
   // Invoice Form State
   const [invoiceType, setInvoiceType] = useState<"TAX_INVOICE" | "ADVANCE_INVOICE" | "CREDIT">("TAX_INVOICE");
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
   const [selectedProjectId, setSelectedProjectId] = useState("");
+  const [selectedAgreementId, setSelectedAgreementId] = useState("");
   const [issueDate, setIssueDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [dueDate, setDueDate] = useState(() => {
     const d = new Date();
@@ -40,11 +44,12 @@ export default function NewInvoiceWorkspacePage() {
     return d.toISOString().split("T")[0];
   });
 
-  // Line items
+  // Line items (fresh empty row — no hardcoded demo items)
   const [items, setItems] = useState<
     {
       id: string;
       serviceId?: string;
+      occurrenceId?: string;
       description: string;
       timeline: "One-time" | "Weekly" | "Monthly" | "Yearly";
       quantity: number;
@@ -53,24 +58,10 @@ export default function NewInvoiceWorkspacePage() {
   >([
     {
       id: "item-1",
-      description: "Website development",
+      description: "",
       timeline: "One-time",
       quantity: 1,
-      rate: 50000,
-    },
-    {
-      id: "item-2",
-      description: "Hosting and domain",
-      timeline: "Yearly",
-      quantity: 1,
-      rate: 5000,
-    },
-    {
-      id: "item-3",
-      description: "UI/UX design",
-      timeline: "One-time",
-      quantity: 1,
-      rate: 5000,
+      rate: 0,
     },
   ]);
 
@@ -78,7 +69,7 @@ export default function NewInvoiceWorkspacePage() {
   const [discountType, setDiscountType] = useState<"NONE" | "FLAT" | "PERCENT">("NONE");
   const [discountValue, setDiscountValue] = useState<number>(0);
   const [gstMode, setGstMode] = useState<"NONE" | "INTRA_STATE" | "INTER_STATE">("NONE");
-  const [advanceAppliedRupees, setAdvanceAppliedRupees] = useState<number>(20000);
+  const [advanceAppliedRupees, setAdvanceAppliedRupees] = useState<number>(0);
   const [notes, setNotes] = useState("Payment due within 14 days of invoice date.");
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -87,14 +78,16 @@ export default function NewInvoiceWorkspacePage() {
   useEffect(() => {
     async function loadMasterData() {
       try {
-        const [cusRes, srvRes, prjRes] = await Promise.all([
+        const [cusRes, srvRes, prjRes, agRes] = await Promise.all([
           getCustomers(),
           getServices(),
           getProjects(),
+          getAgreements().catch(() => []),
         ]);
         setCustomers(cusRes.customers);
         setServices(srvRes);
         setProjects(prjRes);
+        setAgreements(agRes);
 
         if (cusRes.customers.length > 0) {
           setSelectedCustomerId(cusRes.customers[0].id);
@@ -106,9 +99,40 @@ export default function NewInvoiceWorkspacePage() {
     loadMasterData();
   }, []);
 
+  const filteredCustomers = customers.filter((c) => {
+    if (!customerSearch.trim()) return true;
+    const q = customerSearch.toLowerCase();
+    return (
+      c.companyName.toLowerCase().includes(q) ||
+      c.code.toLowerCase().includes(q) ||
+      c.phone.toLowerCase().includes(q)
+    );
+  });
   const selectedCustomer = customers.find((c) => c.id === selectedCustomerId) || customers[0];
   const customerProjects = projects.filter((p) => p.customerId === selectedCustomer?.id);
+  const customerAgreements = agreements.filter((a) => a.customerId === selectedCustomer?.id);
+  const selectedAgreement = agreements.find((a) => a.id === selectedAgreementId);
+  const eligibleOccurrences = (selectedAgreement?.occurrences || []).filter((o) => o.state === "ELIGIBLE");
   const selectedProject = projects.find((p) => p.id === selectedProjectId);
+
+  const handleImportOccurrence = (occurrenceId: string) => {
+    const occ = eligibleOccurrences.find((o) => o.id === occurrenceId);
+    if (!occ) return;
+    setItems((prev) => {
+      const cleaned = prev.filter((x) => x.description.trim() !== "" || x.rate > 0);
+      return [
+        ...cleaned,
+        {
+          id: `occ-${occ.id}`,
+          occurrenceId: occ.id,
+          description: `${selectedAgreement?.name || "Commercial Charge"} (${occ.servicePeriodStart} to ${occ.servicePeriodEnd})`,
+          timeline: "One-time",
+          quantity: 1,
+          rate: occ.amountPaise / 100,
+        },
+      ];
+    });
+  };
 
   // Line Items Manipulation
   const handleAddItem = () => {
@@ -201,10 +225,13 @@ export default function NewInvoiceWorkspacePage() {
 
       const created = await createInvoice({
         customerId: selectedCustomerId,
+        projectId: selectedProjectId || undefined,
+        agreementId: selectedAgreementId || undefined,
         businessDivision: division,
         invoiceType: invoiceType === "CREDIT" ? "CREDIT" : invoiceType === "ADVANCE_INVOICE" ? "ADVANCE_INVOICE" : "TAX_INVOICE",
         items: items.map((i) => ({
           serviceId: i.serviceId,
+          occurrenceId: i.occurrenceId,
           description: i.description,
           ratePaise: Math.round(i.rate * 100),
           quantity: i.quantity,
@@ -345,35 +372,81 @@ export default function NewInvoiceWorkspacePage() {
               <label className="block text-xs font-semibold text-slate-700">
                 Customer *
               </label>
+              <input
+                type="text"
+                value={customerSearch}
+                onChange={(e) => setCustomerSearch(e.target.value)}
+                placeholder="Search customer by name, code or phone..."
+                className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs mb-1.5"
+              />
               <select
                 value={selectedCustomerId}
-                onChange={(e) => setSelectedCustomerId(e.target.value)}
+                onChange={(e) => {
+                  setSelectedCustomerId(e.target.value);
+                  setSelectedProjectId("");
+                  setSelectedAgreementId("");
+                }}
                 className="w-full h-11 px-3.5 rounded-xl border border-slate-200 text-xs text-slate-800 bg-white focus:outline-none focus:border-[#124BFF] focus:ring-2 focus:ring-[#124BFF]/20 transition-all cursor-pointer font-medium"
               >
-                {customers.map((c) => (
+                <option value="">Select customer</option>
+                {filteredCustomers.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.companyName} ({c.code})
                   </option>
                 ))}
               </select>
+              {selectedCustomer && (
+                <p className="text-[11px] text-slate-500">
+                  {selectedCustomer.billingAddress} {selectedCustomer.gstin ? `· GSTIN: ${selectedCustomer.gstin}` : ""}
+                </p>
+              )}
             </div>
 
             <div className="space-y-1.5">
               <label className="block text-xs font-semibold text-slate-700">
-                Project
+                Project &amp; Commercial Agreement
               </label>
               <select
                 value={selectedProjectId}
                 onChange={(e) => setSelectedProjectId(e.target.value)}
-                className="w-full h-11 px-3.5 rounded-xl border border-slate-200 text-xs text-slate-800 bg-white focus:outline-none focus:border-[#124BFF] focus:ring-2 focus:ring-[#124BFF]/20 transition-all cursor-pointer"
+                className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-xs text-slate-800 bg-white mb-1.5"
               >
-                <option value="">E-commerce Website (Default)</option>
+                <option value="">General / Standalone Invoice</option>
                 {customerProjects.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name} ({p.code})
                   </option>
                 ))}
               </select>
+              <select
+                value={selectedAgreementId}
+                onChange={(e) => setSelectedAgreementId(e.target.value)}
+                className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-xs text-slate-800 bg-white"
+              >
+                <option value="">No Commercial Agreement</option>
+                {customerAgreements.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.agreementCode} — {a.name}
+                  </option>
+                ))}
+              </select>
+              {eligibleOccurrences.length > 0 && (
+                <select
+                  defaultValue=""
+                  onChange={(e) => {
+                    if (e.target.value) handleImportOccurrence(e.target.value);
+                    e.target.value = "";
+                  }}
+                  className="w-full h-9 px-3 rounded-lg border border-blue-200 bg-blue-50 text-xs text-[#124BFF] font-semibold mt-1"
+                >
+                  <option value="">+ Import Eligible Billing Occurrence ({eligibleOccurrences.length})</option>
+                  {eligibleOccurrences.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.triggerKey} — ₹{(o.amountPaise / 100).toLocaleString("en-IN")} (Due {o.dueDate})
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
           </div>
 

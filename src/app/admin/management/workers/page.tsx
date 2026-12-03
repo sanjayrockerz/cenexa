@@ -8,8 +8,11 @@ import {
   createWorker,
   updateWorker,
   setWorkerStatus,
+  getWorkerActiveResponsibilities,
   WorkerInput,
 } from "@/lib/data/workers";
+import { reassignCustomerResponsibility, reassignAgreementOwner } from "@/lib/data/agreements";
+import { reassignProjectManager } from "@/lib/data/projects";
 import { isMfaStepUpActive } from "@/lib/auth/mfa";
 import { MfaStepUpDialog } from "@/components/admin/mfa-stepup-dialog";
 import {
@@ -156,10 +159,80 @@ export default function WorkersPage() {
     });
   };
 
+  const [deactWorker, setDeactWorker] = useState<WorkerEntity | null>(null);
+  const [deactDeps, setDeactDeps] = useState<{
+    customers: Array<{ id: string; code: string; companyName: string; role: string }>;
+    projects: Array<{ id: string; code: string; name: string; status: string }>;
+    agreements: Array<{ id: string; agreementCode: string; name: string; status: string }>;
+  } | null>(null);
+  const [replacementWorkerId, setReplacementWorkerId] = useState("");
+  const [deactError, setDeactError] = useState<string | null>(null);
+  const [deactBusy, setDeactBusy] = useState(false);
+
   const handleToggleStatus = async (w: WorkerEntity) => {
     const next = w.status === "ACTIVE" ? "INACTIVE" : "ACTIVE";
-    await setWorkerStatus(w.id, next);
+    if (next === "INACTIVE") {
+      const deps = await getWorkerActiveResponsibilities(w.id);
+      if (deps.customers.length > 0 || deps.projects.length > 0 || deps.agreements.length > 0) {
+        const otherActive = workers.find((x) => x.id !== w.id && x.status === "ACTIVE");
+        setReplacementWorkerId(otherActive?.id || "");
+        setDeactDeps(deps);
+        setDeactWorker(w);
+        setDeactError(null);
+        return;
+      }
+    }
+    const res = await setWorkerStatus(w.id, next);
+    if (!res.success) {
+      setFormError(res.error || "Failed to update worker status.");
+    }
     fetchWorkers();
+  };
+
+  const handleResolveAndDeactivate = async () => {
+    if (!deactWorker || !deactDeps || !replacementWorkerId || deactBusy) return;
+    setDeactBusy(true);
+    setDeactError(null);
+    try {
+      for (const c of deactDeps.customers) {
+        for (const r of c.role.split(",").map((x) => x.trim())) {
+          if (r === "ACQUISITION_OWNER" || r === "ACCOUNT_MANAGER" || r === "SALES_REPRESENTATIVE") {
+            const res = await reassignCustomerResponsibility(
+              c.id,
+              r,
+              replacementWorkerId,
+              `Worker deactivation handover from ${deactWorker.fullName}`
+            );
+            if (!res.success) throw new Error(res.error || "Customer reassignment failed");
+          }
+        }
+      }
+      for (const p of deactDeps.projects) {
+        const res = await reassignProjectManager(
+          p.id,
+          replacementWorkerId,
+          `Worker deactivation handover from ${deactWorker.fullName}`
+        );
+        if (!res.success) throw new Error(res.error || "Project reassignment failed");
+      }
+      for (const a of deactDeps.agreements) {
+        const res = await reassignAgreementOwner(
+          a.id,
+          replacementWorkerId,
+          `Worker deactivation handover from ${deactWorker.fullName}`
+        );
+        if (!res.success) throw new Error(res.error || "Agreement reassignment failed");
+      }
+      const deactRes = await setWorkerStatus(deactWorker.id, "INACTIVE");
+      if (!deactRes.success) throw new Error(deactRes.error || "Deactivation failed");
+      setDeactWorker(null);
+      setDeactDeps(null);
+      await fetchWorkers();
+    } catch (err) {
+      setDeactError(err instanceof Error ? err.message : "Failed to reassign dependencies.");
+    } finally {
+      setDeactBusy(false);
+    }
   };
 
   const toggleDivision = (div: "WEB_DEV" | "DIGITAL_MKT") => {
@@ -570,6 +643,87 @@ export default function WorkersPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Worker Deactivation Dependency Resolution Modal (G2.3) */}
+      {deactWorker && deactDeps && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+          <div className="w-full max-w-lg bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-bold text-[#0B1F40]">
+                Reassign Responsibilities Before Deactivating {deactWorker.fullName}
+              </h3>
+              <button type="button" onClick={() => setDeactWorker(null)} className="text-slate-400">
+                <X size={18} />
+              </button>
+            </div>
+            <div className="space-y-2 text-xs text-slate-600 max-h-48 overflow-y-auto">
+              {deactDeps.customers.length > 0 && (
+                <div>
+                  <p className="font-bold text-slate-800">Customer Responsibilities ({deactDeps.customers.length})</p>
+                  {deactDeps.customers.map((c) => (
+                    <p key={c.id}>• {c.code} {c.companyName} ({c.role})</p>
+                  ))}
+                </div>
+              )}
+              {deactDeps.projects.length > 0 && (
+                <div>
+                  <p className="font-bold text-slate-800">Active Project Management ({deactDeps.projects.length})</p>
+                  {deactDeps.projects.map((p) => (
+                    <p key={p.id}>• {p.code} {p.name} ({p.status})</p>
+                  ))}
+                </div>
+              )}
+              {deactDeps.agreements.length > 0 && (
+                <div>
+                  <p className="font-bold text-slate-800">Active Commercial Agreements ({deactDeps.agreements.length})</p>
+                  {deactDeps.agreements.map((a) => (
+                    <p key={a.id}>• {a.agreementCode} {a.name} ({a.status})</p>
+                  ))}
+                </div>
+              )}
+            </div>
+            {deactError && (
+              <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
+                {deactError}
+              </div>
+            )}
+            <div className="space-y-1.5 text-xs">
+              <label className="block font-semibold text-slate-700">Select Active Replacement Worker *</label>
+              <select
+                value={replacementWorkerId}
+                onChange={(e) => setReplacementWorkerId(e.target.value)}
+                className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white"
+              >
+                <option value="">Select replacement worker</option>
+                {workers
+                  .filter((x) => x.id !== deactWorker.id && x.status === "ACTIVE")
+                  .map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.fullName} ({x.designation})
+                    </option>
+                  ))}
+              </select>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeactWorker(null)}
+                className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!replacementWorkerId || deactBusy}
+                onClick={handleResolveAndDeactivate}
+                className="px-4 py-2 rounded-lg bg-rose-600 text-white text-xs font-bold disabled:opacity-50"
+              >
+                {deactBusy ? "Reassigning & Deactivating..." : "Reassign All & Deactivate"}
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -237,6 +237,89 @@ export interface CustomerEntity {
   businessDivision?: "WEB_DEV" | "DIGITAL_MKT"; // Primary division compatibility
   status: "ACTIVE" | "INACTIVE" | "ARCHIVED";
   notes?: string;
+  whatsapp?: string;
+  country?: string;
+  stateRegion?: string;
+  postalCode?: string;
+  acquisitionSource?: string;
+  originalAcquisitionOwnerId?: string;
+  accountManagerId?: string;
+  salesRepresentativeId?: string;
+  customFields?: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type AgreementStatus = "DRAFT" | "ACTIVE" | "PAUSED" | "EXPIRED" | "CANCELLED";
+export type AgreementFrequency = "ONE_TIME" | "WEEKLY" | "MONTHLY" | "YEARLY";
+export type AgreementArrangement = "ONE_TIME" | "RETAINER" | "SAAS" | "HOSTING" | "DOMAIN" | "MAINTENANCE" | "HYBRID" | "CUSTOM";
+
+export interface AgreementChargeComponentEntity {
+  id: string;
+  description: string;
+  amountPaise: number;
+  quantity: number;
+  frequency: AgreementFrequency;
+  billingTrigger: "SCHEDULED" | "MILESTONE" | "MANUAL";
+  anchorDate: string;
+  startDate: string;
+  endDate?: string;
+  dueTermsDays: number;
+  milestoneId?: string;
+  status: "ACTIVE" | "PAUSED" | "ENDED";
+}
+
+export interface BillingScheduleEntity {
+  id: string;
+  componentId: string;
+  frequency: AgreementFrequency;
+  anchorDate: string;
+  nextBillingDate: string;
+  lastProcessedPeriod?: string;
+  timezone: string;
+  status: "ACTIVE" | "PAUSED" | "COMPLETED" | "FAILED";
+  lastError?: string;
+}
+
+export interface BillingOccurrenceEntity {
+  id: string;
+  agreementId: string;
+  agreementCode?: string;
+  customerId: string;
+  componentId: string;
+  servicePeriodStart: string;
+  servicePeriodEnd: string;
+  amountPaise: number;
+  dueDate: string;
+  state: "ELIGIBLE" | "INVOICED" | "CANCELLED" | "FAILED";
+  invoiceId?: string;
+  triggerKey: string;
+}
+
+export interface CommercialAgreementEntity {
+  id: string;
+  agreementCode: string;
+  customerId: string;
+  customerName: string;
+  name: string;
+  arrangementType: AgreementArrangement;
+  businessDivision: "WEB_DEV" | "DIGITAL_MKT";
+  serviceId?: string;
+  projectId?: string;
+  responsibleWorkerId?: string;
+  startDate: string;
+  endDate?: string;
+  status: AgreementStatus;
+  paymentTermsDays: number;
+  renewalType: "NONE" | "MONTHLY" | "YEARLY" | "CUSTOM";
+  renewalNoticeDays: number;
+  timezone: string;
+  notes?: string;
+  versionId: string;
+  versionNumber: number;
+  components: AgreementChargeComponentEntity[];
+  schedules: BillingScheduleEntity[];
+  occurrences: BillingOccurrenceEntity[];
   createdAt: string;
   updatedAt: string;
 }
@@ -292,6 +375,8 @@ export interface ProjectEntity {
   customerName: string;
   businessDivision: "WEB_DEV" | "DIGITAL_MKT";
   description: string;
+  projectManagerId?: string;
+  projectManagerName?: string;
   services: ProjectServiceAssignment[];
   assignedWorkers: ProjectWorkerAssignment[];
   startDate: string;

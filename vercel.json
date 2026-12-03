@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/internal/billing/scheduler",
+      "schedule": "*/15 * * * *"
+    }
+  ]
+}

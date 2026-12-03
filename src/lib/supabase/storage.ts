@@ -19,11 +19,7 @@ export async function getSignedDocumentUrl(
   try {
     const supabase = await createServerSupabase();
     if (!supabase) {
-      // In demo/offline mode, return simulated signed asset URL
-      return {
-        signedUrl: `/mock-storage/${bucket}/${path}?signed_demo_token=valid&exp=${Date.now() + expiresInSeconds * 1000}`,
-        error: null,
-      };
+      return { signedUrl: null, error: "Supabase storage is not configured." };
     }
 
     const { data, error } = await supabase.storage

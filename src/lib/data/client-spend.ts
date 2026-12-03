@@ -5,12 +5,21 @@ import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
 import { generateNextCode } from "./code-seq";
 
-export async function getClientSpends(): Promise<ClientSpendEntity[]> {
+export interface ExtendedClientSpendEntity extends ClientSpendEntity {
+  projectId?: string;
+  entryKind: "DEPOSIT" | "EXPENDITURE" | "RETURN_UNUSED" | "REIMBURSEMENT";
+  recoveredPaise: number;
+  remainingRecoverablePaise: number;
+  receiptPath?: string;
+}
+
+export async function getClientSpends(): Promise<ExtendedClientSpendEntity[]> {
   const { supabase } = await requireAdminSession();
 
-  const [{ data: rows, error }, { data: cusRows }] = await Promise.all([
+  const [{ data: rows, error }, { data: cusRows }, { data: invRows }] = await Promise.all([
     supabase.from("client_spends").select("*").order("spend_date", { ascending: false }),
     supabase.from("customers").select("id, company_name"),
+    supabase.from("invoices").select("id, invoice_number"),
   ]);
 
   if (error) throw new Error(`Failed to fetch client ad spends: ${error.message}`);
@@ -18,62 +27,134 @@ export async function getClientSpends(): Promise<ClientSpendEntity[]> {
   const cusMap = new Map<string, string>(
     ((cusRows || []) as { id: string; company_name: string }[]).map((c) => [c.id, c.company_name])
   );
+  const invMap = new Map<string, string>(
+    ((invRows || []) as { id: string; invoice_number: string }[]).map((i) => [i.id, i.invoice_number])
+  );
 
-  return ((rows || []) as Record<string, unknown>[]).map((r) => ({
-    id: String(r.id),
-    spendCode: String(r.spend_code),
-    customerId: String(r.customer_id),
-    customerName: cusMap.get(String(r.customer_id)) || "Unknown Customer",
-    adAccountPlatform: String(r.ad_account_platform) as ClientSpendEntity["adAccountPlatform"],
-    fundingType: String(r.funding_type) as ClientSpendEntity["fundingType"],
-    allocatedBudgetPaise: Number(r.allocated_budget_paise || 0),
-    spentPaise: Number(r.spent_paise || 0),
-    spendDate: String(r.spend_date),
-    reBilledInvoiceNumber: r.rebilled_invoice_id ? String(r.rebilled_invoice_id) : null,
-    status: String(r.status) as ClientSpendEntity["status"],
-    createdAt: String(r.created_at),
-  }));
+  return ((rows || []) as Record<string, unknown>[]).map((r) => {
+    const amt = Number(r.amount_paise || 0);
+    const recovered = Number(r.recovered_paise || 0);
+    return {
+      id: String(r.id),
+      spendCode: String(r.spend_code),
+      customerId: String(r.customer_id),
+      customerName:
+        cusMap.get(String(r.customer_id)) ||
+        (r.customer_name ? String(r.customer_name) : "Unknown Customer"),
+      projectId: r.project_id ? String(r.project_id) : undefined,
+      projectName: r.project_name ? String(r.project_name) : "",
+      platformVendor: r.platform_vendor ? String(r.platform_vendor) : "Meta Ads Manager",
+      description: r.description ? String(r.description) : "",
+      adAccountPlatform: "META_ADS",
+      fundingType: String(r.funding_type) as ClientSpendEntity["fundingType"],
+      entryKind: String(r.entry_kind || "EXPENDITURE") as ExtendedClientSpendEntity["entryKind"],
+      allocatedBudgetPaise: Number(r.budget_deposited_paise || 0),
+      budgetDepositedPaise: Number(r.budget_deposited_paise || 0),
+      spentPaise: amt,
+      amountPaise: amt,
+      amountSpentPaise: amt,
+      recoveredPaise: recovered,
+      remainingRecoverablePaise:
+        String(r.funding_type) === "RECOVERABLE_POST_PAY" ? Math.max(0, amt - recovered) : 0,
+      spendDate: String(r.spend_date),
+      reBilledInvoiceNumber: r.re_billed_invoice_id
+        ? invMap.get(String(r.re_billed_invoice_id)) || String(r.re_billed_invoice_id)
+        : null,
+      receiptRef: r.receipt_ref ? String(r.receipt_ref) : undefined,
+      receiptPath: r.receipt_path ? String(r.receipt_path) : undefined,
+      status: String(r.status) as ClientSpendEntity["status"],
+      createdAt: String(r.created_at),
+    };
+  });
 }
 
 export async function recordClientSpend(input: {
   customerId: string;
   customerName?: string;
+  projectId?: string;
   projectName?: string;
   description?: string;
   adAccountPlatform?: ClientSpendEntity["adAccountPlatform"];
   platformVendor?: string;
   fundingType: ClientSpendEntity["fundingType"];
+  entryKind?: "DEPOSIT" | "EXPENDITURE" | "RETURN_UNUSED" | "REIMBURSEMENT";
   allocatedBudgetPaise?: number;
   budgetDepositedPaise?: number;
   spentPaise?: number;
   amountPaise?: number;
   spendDate?: string;
   receiptRef?: string;
-}): Promise<ClientSpendEntity> {
+  receiptPath?: string;
+  idempotencyKey?: string;
+}): Promise<ExtendedClientSpendEntity> {
   const { supabase } = await requireAdminSession();
+
+  if (input.idempotencyKey) {
+    const { data: existing } = await supabase
+      .from("client_spends")
+      .select("id")
+      .eq("idempotency_key", input.idempotencyKey)
+      .maybeSingle();
+    if (existing) {
+      const list = await getClientSpends();
+      return list.find((s) => s.id === String((existing as { id: string }).id))!;
+    }
+  }
+
   const spendCode = await generateNextCode(supabase, "client_spends", "spend_code", "ADS-");
-  const allocated = input.allocatedBudgetPaise ?? input.budgetDepositedPaise ?? input.amountPaise ?? 0;
-  const spent = input.spentPaise ?? input.amountPaise ?? 0;
+  const deposited = input.budgetDepositedPaise ?? input.allocatedBudgetPaise ?? 0;
+  const amount = input.amountPaise ?? input.spentPaise ?? 0;
+  if (amount <= 0 && deposited <= 0) {
+    throw new Error("Either deposited budget or expenditure amount must be greater than zero.");
+  }
+
+  const { data: cus } = await supabase
+    .from("customers")
+    .select("company_name")
+    .eq("id", input.customerId)
+    .maybeSingle();
 
   const { data, error } = await supabase
     .from("client_spends")
     .insert({
       spend_code: spendCode,
       customer_id: input.customerId,
-      ad_account_platform: input.adAccountPlatform || "META_ADS",
-      funding_type: input.fundingType,
-      allocated_budget_paise: allocated,
-      spent_paise: spent,
+      customer_name:
+        (cus as { company_name?: string } | null)?.company_name ||
+        input.customerName ||
+        "Customer",
+      project_id: input.projectId || null,
+      project_name: input.projectName?.trim() || "Ad Campaign",
       spend_date: input.spendDate || new Date().toISOString().split("T")[0],
+      platform_vendor: input.platformVendor?.trim() || input.adAccountPlatform || "Meta Ads Manager",
+      description: input.description?.trim() || "Client advertising fund entry",
+      amount_paise: amount,
+      funding_type: input.fundingType,
+      entry_kind: input.entryKind || "EXPENDITURE",
+      budget_deposited_paise: input.fundingType === "PASS_THROUGH_FUND" ? deposited : 0,
+      receipt_ref: input.receiptRef?.trim() || null,
+      receipt_path: input.receiptPath || null,
       status: "ACTIVE",
+      idempotency_key: input.idempotencyKey || null,
     } as never)
     .select("*")
     .single();
 
-  if (error || !data) throw new Error(error?.message || "Failed to record client ad spend.");
+  if (error || !data) {
+    if (error?.code === "23505" && input.idempotencyKey) {
+      const list = await getClientSpends();
+      return list[0];
+    }
+    throw new Error(error?.message || "Failed to record client ad spend.");
+  }
 
   const id = String((data as { id: string }).id);
-  await recordAudit({ action: "RECORD_CLIENT_SPEND", entityType: "FINANCE", entityId: id });
+  await recordAudit({
+    action: "RECORD_CLIENT_SPEND",
+    entityType: "FINANCE",
+    entityId: id,
+    metadata: { spendCode, fundingType: input.fundingType, amountPaise: amount, depositedPaise: deposited },
+  });
   const list = await getClientSpends();
   return list.find((s) => s.id === id)!;
 }
@@ -81,15 +162,89 @@ export async function recordClientSpend(input: {
 export async function markSpendReBilled(
   spendId: string,
   invoiceId: string
-): Promise<ClientSpendEntity | null> {
+): Promise<ExtendedClientSpendEntity | null> {
   const { supabase } = await requireAdminSession();
   const { error } = await supabase
     .from("client_spends")
-    .update({ status: "RE_BILLED", rebilled_invoice_id: invoiceId } as never)
+    .update({ status: "RE_BILLED", re_billed_invoice_id: invoiceId } as never)
     .eq("id", spendId);
 
   if (error) throw new Error(error.message);
-  await recordAudit({ action: "MARK_SPEND_REBILLED", entityType: "FINANCE", entityId: spendId });
+  await recordAudit({
+    action: "MARK_SPEND_REBILLED",
+    entityType: "FINANCE",
+    entityId: spendId,
+    metadata: { invoiceId },
+  });
   const list = await getClientSpends();
   return list.find((s) => s.id === spendId) || null;
+}
+
+export async function recordRecoverableReimbursement(input: {
+  spendId: string;
+  invoiceId?: string;
+  amountPaise: number;
+  referenceNote?: string;
+  idempotencyKey?: string;
+}): Promise<ExtendedClientSpendEntity | null> {
+  const { session, supabase } = await requireAdminSession();
+  const list = await getClientSpends();
+  const spend = list.find((s) => s.id === input.spendId);
+  if (!spend) return null;
+
+  if (spend.fundingType !== "RECOVERABLE_POST_PAY") {
+    throw new Error("Reimbursement recovery only applies to agency-funded recoverable expenditure.");
+  }
+
+  if (input.idempotencyKey) {
+    const { data: existing } = await supabase
+      .from("client_spend_recoveries")
+      .select("id")
+      .eq("idempotency_key", input.idempotencyKey)
+      .maybeSingle();
+    if (existing) return spend;
+  }
+
+  const remaining = Math.max(0, (spend.amountPaise || 0) - spend.recoveredPaise);
+  if (input.amountPaise <= 0 || input.amountPaise > remaining) {
+    throw new Error(
+      `Invalid reimbursement: ${input.amountPaise} paise exceeds remaining recoverable amount (${remaining} paise).`
+    );
+  }
+
+  const { error: recErr } = await supabase.from("client_spend_recoveries").insert({
+    spend_id: input.spendId,
+    invoice_id: input.invoiceId || null,
+    amount_paise: input.amountPaise,
+    recovery_date: new Date().toISOString().split("T")[0],
+    reference_note: input.referenceNote?.trim() || null,
+    idempotency_key: input.idempotencyKey || null,
+    actor_email: session.profile.email,
+  } as never);
+
+  if (recErr) {
+    if (recErr.code === "23505" && input.idempotencyKey) return spend;
+    throw new Error(recErr.message);
+  }
+
+  const newRecovered = spend.recoveredPaise + input.amountPaise;
+  const newStatus = newRecovered >= (spend.amountPaise || 0) ? "SETTLED" : "RE_BILLED";
+
+  await supabase
+    .from("client_spends")
+    .update({
+      recovered_paise: newRecovered,
+      status: newStatus,
+    } as never)
+    .eq("id", input.spendId);
+
+  await recordAudit({
+    action: "RECORD_SPEND_RECOVERY",
+    entityType: "FINANCE",
+    entityId: input.spendId,
+    metadata: { amountPaise: input.amountPaise, newRecovered, newStatus },
+  });
+
+  const updated = await getClientSpends();
+  return updated.find((s) => s.id === input.spendId) || null;
 }

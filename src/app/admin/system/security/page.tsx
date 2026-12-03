@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
-import { ShieldCheck, Key, Smartphone, Lock, CheckCircle2, Loader2, QrCode, AlertCircle } from "lucide-react";
+import { ShieldCheck, Key, Smartphone, Lock, CheckCircle2, Loader2, QrCode, AlertCircle, Eye, EyeOff, Copy } from "lucide-react";
 import { MfaStepUpDialog } from "@/components/admin/mfa-stepup-dialog";
 import {
   enrollTotpFactor,
@@ -19,6 +19,8 @@ export default function SecurityPage() {
   // TOTP Enrolment State
   const [enrolling, setEnrolling] = useState(false);
   const [enrollData, setEnrollData] = useState<{ factorId: string; qrCode: string; uri: string } | null>(null);
+  const [setupSecret, setSetupSecret] = useState("");
+  const [showSetupSecret, setShowSetupSecret] = useState(false);
   const [enrollCode, setEnrollCode] = useState("");
   const [enrollError, setEnrollError] = useState<string | null>(null);
   const [verifyingEnroll, setVerifyingEnroll] = useState(false);
@@ -35,6 +37,8 @@ export default function SecurityPage() {
 
   useEffect(() => {
     loadStatus();
+    const timer = window.setInterval(() => { void loadStatus(); }, 30_000);
+    return () => window.clearInterval(timer);
   }, []);
 
   const handleStartEnroll = async () => {
@@ -42,11 +46,15 @@ export default function SecurityPage() {
     setEnrolling(true);
     try {
       const res = await enrollTotpFactor();
-      if (!res.success || !res.factorId || !res.qrCode) {
+      if (!res.success || !res.factorId || !res.qrCode || !res.secret) {
         setEnrollError(res.error || "Unable to start MFA enrolment.");
       } else {
         setEnrollData({ factorId: res.factorId, qrCode: res.qrCode, uri: res.uri || "" });
+        setSetupSecret(res.secret);
+        setShowSetupSecret(false);
       }
+    } catch {
+      setEnrollError("Unable to reach Supabase Auth. Please try again.");
     } finally {
       setEnrolling(false);
     }
@@ -63,9 +71,13 @@ export default function SecurityPage() {
         setEnrollError(res.error || "Invalid authenticator code.");
       } else {
         setEnrollData(null);
+        setSetupSecret("");
+        setShowSetupSecret(false);
         setEnrollCode("");
         await loadStatus();
       }
+    } catch {
+      setEnrollError("Unable to reach Supabase Auth. Please try again.");
     } finally {
       setVerifyingEnroll(false);
     }
@@ -163,10 +175,21 @@ export default function SecurityPage() {
                   Scan the QR code in your authenticator app, then enter the generated 6-digit code
                   to activate MFA on your Cenexa administrator account.
                 </p>
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-900">
+                  <div className="font-bold">Manual setup key</div>
+                  <div className="mt-1 flex items-center gap-2">
+                    <code className="min-w-0 flex-1 break-all font-mono">{showSetupSecret ? setupSecret : "••••••••••••••••"}</code>
+                    <button type="button" aria-label={showSetupSecret ? "Hide setup key" : "Show setup key"} onClick={() => setShowSetupSecret((value) => !value)} className="rounded-lg p-1.5 hover:bg-amber-100">{showSetupSecret ? <EyeOff size={14} /> : <Eye size={14} />}</button>
+                    <button type="button" aria-label="Copy setup key" onClick={() => navigator.clipboard?.writeText(setupSecret)} className="rounded-lg p-1.5 hover:bg-amber-100"><Copy size={14} /></button>
+                  </div>
+                  <p className="mt-1">Use this only if QR scanning is unavailable. Do not share it.</p>
+                </div>
                 <div className="flex items-center gap-2">
                   <input
                     type="text"
                     maxLength={6}
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
                     placeholder="000000"
                     value={enrollCode}
                     onChange={(e) => setEnrollCode(e.target.value.replace(/\D/g, ""))}
@@ -214,7 +237,7 @@ export default function SecurityPage() {
             </p>
             <div className="pt-2 flex items-center justify-between">
               <span className="text-slate-400">Public Sign-up:</span>
-              <span className="font-bold text-rose-600 bg-rose-50 px-2 py-0.5 rounded">Permanently Disabled</span>
+              <span className={`font-bold px-2 py-0.5 rounded ${status?.publicSignUpDisabled === true ? "text-emerald-700 bg-emerald-50" : "text-amber-700 bg-amber-50"}`}>{status?.publicSignUpDisabled === true ? "Verified Disabled" : status?.publicSignUpDisabled === false ? "Enabled — action required" : "Unable to verify"}</span>
             </div>
           </div>
         </div>

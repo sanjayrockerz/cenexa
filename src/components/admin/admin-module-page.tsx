@@ -116,9 +116,9 @@ export function AdminModulePage({
         <div className="px-5 py-3 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between text-[11px] text-slate-400">
           <div className="flex items-center gap-1.5">
             <Sparkles size={13} className="text-[#124BFF]" />
-            <span>Interactive Phase 1 layout connected to local demo state.</span>
+            <span>Workspace data is protected by authenticated server actions.</span>
           </div>
-          <span>Full Supabase CRUD in Phase 2</span>
+          <span>Persistent Supabase-backed operations</span>
         </div>
       </div>
     </div>

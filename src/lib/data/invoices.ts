@@ -8,6 +8,7 @@ import { generateNextCode } from "./code-seq";
 
 const invoiceItemSchema = z.object({
   serviceId: z.string().optional(),
+  occurrenceId: z.string().optional(),
   description: z.string().min(1, "Item description is required"),
   ratePaise: z.number().int().nonnegative(),
   quantity: z.number().int().positive(),
@@ -24,6 +25,8 @@ const splitPaymentSchema = z.object({
 
 const createInvoiceSchema = z.object({
   customerId: z.string().min(1, "Customer is required"),
+  projectId: z.string().optional(),
+  agreementId: z.string().optional(),
   businessDivision: z.enum(["WEB_DEV", "DIGITAL_MKT"]),
   invoiceType: z.enum(["TAX_INVOICE", "ADVANCE_INVOICE", "CREDIT", "EMI"]),
   items: z.array(invoiceItemSchema).min(1, "At least one line item is required"),
@@ -34,6 +37,8 @@ const createInvoiceSchema = z.object({
   gstRatePercent: z.number().min(0).max(28).default(18),
   issueDate: z.string().min(1),
   dueDate: z.string().min(1),
+  paymentTerms: z.string().optional(),
+  termsAndConditions: z.string().optional(),
   paymentMode: z
     .enum(["CASH", "CARD", "UPI_QR", "BANK_TRANSFER", "CHEQUE", "CREDIT", "SPLIT"])
     .optional(),
@@ -61,12 +66,14 @@ function mapInvoiceRow(
 ): InvoiceEntity {
   const id = String(row.id);
   const cus = customerMap.get(String(row.customer_id));
+  const cusSnap = (row.customer_snapshot as Record<string, unknown> | null) || null;
+  const compSnap = (row.company_snapshot as Record<string, unknown> | null) || null;
   return {
     id,
     invoiceNumber: String(row.invoice_number),
     customerId: String(row.customer_id),
-    customerName: cus?.company_name || "Unknown Customer",
-    customerGstin: cus?.gstin || undefined,
+    customerName: String(cusSnap?.companyName || cus?.company_name || "Unknown Customer"),
+    customerGstin: (cusSnap?.gstin ? String(cusSnap.gstin) : undefined) || cus?.gstin || undefined,
     businessDivision: String(row.business_division) as InvoiceEntity["businessDivision"],
     invoiceType: String(row.invoice_type) as InvoiceEntity["invoiceType"],
     status: String(row.status) as InvoiceEntity["status"],
@@ -83,15 +90,24 @@ function mapInvoiceRow(
     totalTaxPaise: Number(row.total_tax_paise || 0),
     totalPaise: Number(row.total_paise || 0),
     paidPaise: Number(row.paid_paise || 0),
+    advanceAppliedPaise: Number(row.advance_applied_paise || 0),
     balancePaise: Number(row.balance_paise || 0),
     issueDate: String(row.issue_date),
     dueDate: String(row.due_date),
     paymentMode: row.payment_mode ? (String(row.payment_mode) as InvoiceEntity["paymentMode"]) : undefined,
     splitDetails: (row.split_details as SplitPaymentDetail[]) || undefined,
+    companySnapshot: compSnap || undefined,
+    customerSnapshot: cusSnap || undefined,
+    projectId: row.project_id ? String(row.project_id) : undefined,
+    agreementId: row.agreement_id ? String(row.agreement_id) : undefined,
     items: itemsMap.get(id) || [],
     notes: row.notes ? String(row.notes) : undefined,
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
+  } as InvoiceEntity & {
+    advanceAppliedPaise?: number;
+    companySnapshot?: Record<string, unknown>;
+    customerSnapshot?: Record<string, unknown>;
   };
 }
 
@@ -175,15 +191,48 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceE
   const parsed = createInvoiceSchema.parse(input);
   const { supabase } = await requireAdminSession();
 
-  const { data: customer } = await supabase
-    .from("customers")
-    .select("id")
-    .eq("id", parsed.customerId)
-    .maybeSingle();
+  const [{ data: customer }, { data: agency }] = await Promise.all([
+    supabase
+      .from("customers")
+      .select("id, code, company_name, contact_person, phone, email, billing_address, gstin")
+      .eq("id", parsed.customerId)
+      .maybeSingle(),
+    supabase.from("agency_settings").select("*").limit(1).maybeSingle(),
+  ]);
 
   if (!customer) {
     throw new Error("Customer not found. Cannot issue invoice for nonexistent customer.");
   }
+
+  const cusRow = customer as Record<string, unknown>;
+  const agRow = (agency || {}) as Record<string, unknown>;
+  const companySnapshot = {
+    companyName: String(agRow.company_name || agRow.agency_name || "Cenexa Systems"),
+    legalName: String(agRow.legal_name || agRow.company_name || "Cenexa Systems"),
+    address: String(
+      agRow.address ||
+        [agRow.address_line1, agRow.address_city, agRow.address_state, agRow.address_pincode]
+          .filter(Boolean)
+          .join(", ") ||
+        ""
+    ),
+    email: String(agRow.email || agRow.billing_email || agRow.support_email || ""),
+    phone: String(agRow.phone || ""),
+    gstin: String(agRow.gstin || ""),
+    bankName: String(agRow.bank_name || ""),
+    accountNumber: String(agRow.account_number || ""),
+    ifscCode: String(agRow.ifsc_code || ""),
+    upiId: String(agRow.upi_id || ""),
+  };
+  const customerSnapshot = {
+    code: String(cusRow.code || ""),
+    companyName: String(cusRow.company_name || ""),
+    contactPerson: String(cusRow.contact_person || ""),
+    phone: String(cusRow.phone || ""),
+    email: String(cusRow.email || ""),
+    billingAddress: String(cusRow.billing_address || ""),
+    gstin: cusRow.gstin ? String(cusRow.gstin) : "",
+  };
 
   const computedItems = parsed.items.map((item) => ({
     ...item,
@@ -220,14 +269,16 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceE
   const totalPaise = taxablePaise + totalTaxPaise;
 
   // R7 Financial Integrity:
-  // Selecting a payment mode on invoice creation NEVER automatically marks an invoice PAID.
-  // Payment collection is a separate, explicit transaction in recordPayment().
+  // Selecting a payment mode or applying an advance NEVER creates a fake cash payment row.
+  // Cash collections are recorded strictly via recordPayment().
   const advanceApplied = Math.min(parsed.advanceAppliedPaise || 0, totalPaise);
-  const paidPaise = advanceApplied;
-  const balancePaise = totalPaise - paidPaise;
+  const paidPaise = 0;
+  const balancePaise = totalPaise - advanceApplied;
   const status: InvoiceEntity["status"] = parsed.isDraft
     ? "DRAFT"
-    : paidPaise > 0 && balancePaise > 0
+    : advanceApplied > 0 && balancePaise === 0
+    ? "PAID"
+    : advanceApplied > 0
     ? "PART_PAID"
     : "PENDING";
 
@@ -239,6 +290,8 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceE
     .insert({
       invoice_number: invoiceNumber,
       customer_id: parsed.customerId,
+      project_id: parsed.projectId || null,
+      agreement_id: parsed.agreementId || null,
       business_division: parsed.businessDivision,
       invoice_type: parsed.invoiceType,
       status,
@@ -255,11 +308,16 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceE
       total_tax_paise: totalTaxPaise,
       total_paise: totalPaise,
       paid_paise: paidPaise,
+      advance_applied_paise: advanceApplied,
       balance_paise: balancePaise,
       issue_date: parsed.issueDate,
       due_date: parsed.dueDate,
+      payment_terms: parsed.paymentTerms || null,
+      terms_and_conditions: parsed.termsAndConditions || null,
       payment_mode: parsed.paymentMode || null,
       split_details: parsed.splitDetails || null,
+      company_snapshot: companySnapshot,
+      customer_snapshot: customerSnapshot,
       notes: parsed.notes || null,
     } as never)
     .select("*")
@@ -274,6 +332,7 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceE
     computedItems.map((i) => ({
       invoice_id: invoiceId,
       service_id: i.serviceId || null,
+      occurrence_id: i.occurrenceId || null,
       description: i.description,
       rate_paise: i.ratePaise,
       quantity: i.quantity,
@@ -283,6 +342,20 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceE
       amount_paise: i.amountPaise,
     })) as never
   );
+
+  // Claim any linked billing_occurrences so they cannot be invoiced twice
+  const occIds = computedItems.map((i) => i.occurrenceId).filter((x): x is string => Boolean(x));
+  if (occIds.length > 0) {
+    await supabase
+      .from("billing_occurrences")
+      .update({
+        state: "INVOICED",
+        invoice_id: invoiceId,
+        generated_at: new Date().toISOString(),
+      } as never)
+      .in("id", occIds)
+      .eq("state", "ELIGIBLE");
+  }
 
   await recordAudit({
     action: parsed.isDraft ? "CREATE_INVOICE_DRAFT" : "ISSUE_INVOICE",
@@ -333,28 +406,65 @@ export async function recordInvoicePartPayment(
     throw new Error("Invalid payment amount: exceeds invoice balance.");
   }
 
-  const newPaid = inv.paidPaise + amountPaise;
-  const newBalance = Math.max(0, inv.totalPaise - newPaid);
-  const nextStatus: InvoiceEntity["status"] = newBalance === 0 ? "PAID" : "PART_PAID";
-
-  const { error } = await supabase
-    .from("invoices")
-    .update({
-      paid_paise: newPaid,
-      balance_paise: newBalance,
-      status: nextStatus,
-      updated_at: new Date().toISOString(),
-    } as never)
-    .eq("id", invoiceId);
-
-  if (error) throw new Error(error.message);
+  const { data: paymentId, error } = await supabase.rpc("record_payment_atomic", {
+    p_invoice_id: invoiceId,
+    p_customer_id: inv.customerId,
+    p_business_division: inv.businessDivision,
+    p_amount_paise: amountPaise,
+    p_payment_mode: _paymentMode || "BANK_TRANSFER",
+    p_payment_date: new Date().toISOString().slice(0, 10),
+    p_reference_note: _referenceNote || "Invoice part payment",
+    p_allocation_type: "DIRECT_INVOICE",
+    p_idempotency_key: null,
+  } as never);
+  if (error || !paymentId) throw new Error(error?.message || "Could not record payment.");
 
   await recordAudit({
     action: "RECORD_INVOICE_PART_PAYMENT",
     entityType: "INVOICE",
     entityId: invoiceId,
-    metadata: { amountPaise, nextStatus },
+    metadata: { amountPaise, paymentId },
   });
 
   return (await getInvoiceById(invoiceId))!;
+}
+
+export async function cancelInvoice(id: string): Promise<InvoiceEntity> {
+  const { supabase } = await requireAdminSession();
+  const { error } = await supabase.rpc("cancel_invoice_atomic", {
+    p_invoice_id: id,
+  } as never);
+  if (error) {
+    throw new Error(error.message);
+  }
+  await recordAudit({ action: "CANCEL_INVOICE", entityType: "INVOICE", entityId: id });
+  return (await getInvoiceById(id))!;
+}
+
+export async function duplicateInvoiceToDraft(id: string): Promise<InvoiceEntity> {
+  const inv = await getInvoiceById(id);
+  if (!inv) throw new Error("Source invoice not found.");
+  return createInvoice({
+    customerId: inv.customerId,
+    businessDivision: inv.businessDivision,
+    invoiceType: inv.invoiceType,
+    items: inv.items.map((i) => ({
+      serviceId: i.serviceId,
+      description: i.description,
+      ratePaise: i.ratePaise,
+      quantity: i.quantity,
+      billingTimeline: i.billingTimeline,
+      startDate: i.startDate,
+      endDate: i.endDate,
+    })),
+    discountType: inv.discountType,
+    discountValue: inv.discountValue,
+    gstEnabled: inv.gstEnabled,
+    gstType: inv.gstType,
+    gstRatePercent: inv.gstRatePercent ?? 18,
+    issueDate: new Date().toISOString().split("T")[0],
+    dueDate: new Date(Date.now() + 15 * 86400000).toISOString().split("T")[0],
+    isDraft: true,
+    notes: inv.notes,
+  });
 }

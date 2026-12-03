@@ -3,8 +3,15 @@
 import { useState, useEffect } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { ProjectEntity, formatPaise } from "@/types/admin";
-import { getProjectById, updateProjectStatus } from "@/lib/data/projects";
+import { ProjectEntity, WorkerEntity, formatPaise } from "@/types/admin";
+import {
+  getProjectById,
+  updateProjectStatus,
+  reassignProjectManager,
+  updateProjectMilestoneStatus,
+} from "@/lib/data/projects";
+import { getWorkers } from "@/lib/data/workers";
+import { getCustomerResponsibilityHistory } from "@/lib/data/agreements";
 import {
   FolderGit2,
   ArrowLeft,
@@ -21,12 +28,32 @@ export default function ProjectDetailPage() {
   const projectId = params?.id as string;
 
   const [project, setProject] = useState<ProjectEntity | null>(null);
+  const [workers, setWorkers] = useState<WorkerEntity[]>([]);
+  const [pmHistory, setPmHistory] = useState<Record<string, unknown>[]>([]);
+  const [selectedPmId, setSelectedPmId] = useState("");
+  const [pmReason, setPmReason] = useState("");
+  const [pmSaving, setPmSaving] = useState(false);
+  const [pmMessage, setPmMessage] = useState<string | null>(null);
+  const [pmError, setPmError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   const fetchProject = async () => {
     if (!projectId) return;
-    const p = await getProjectById(projectId);
+    const [p, wrks] = await Promise.all([
+      getProjectById(projectId),
+      getWorkers({ status: "ACTIVE" }),
+    ]);
     setProject(p);
+    setWorkers(wrks);
+    if (p) {
+      setSelectedPmId(p.projectManagerId || wrks[0]?.id || "");
+      const hist = await getCustomerResponsibilityHistory(p.customerId).catch(() => []);
+      setPmHistory(
+        (hist as Record<string, unknown>[]).filter(
+          (h) => String(h.responsibility_type) === "PROJECT_MANAGER"
+        )
+      );
+    }
     setLoading(false);
   };
 
@@ -37,6 +64,35 @@ export default function ProjectDetailPage() {
   const handleStatusUpdate = async (newStatus: ProjectEntity["status"]) => {
     if (!project) return;
     await updateProjectStatus(project.id, newStatus);
+    await fetchProject();
+  };
+
+  const handleReassignPm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!project || !selectedPmId || pmSaving) return;
+    setPmSaving(true);
+    setPmMessage(null);
+    setPmError(null);
+    try {
+      const res = await reassignProjectManager(project.id, selectedPmId, pmReason);
+      if (!res.success) {
+        setPmError(res.error || "Failed to reassign project manager.");
+      } else {
+        setPmReason("");
+        setPmMessage("Project manager updated and recorded in history.");
+        await fetchProject();
+      }
+    } finally {
+      setPmSaving(false);
+    }
+  };
+
+  const handleMilestoneChange = async (
+    milestoneId: string,
+    status: "PENDING" | "IN_PROGRESS" | "COMPLETED"
+  ) => {
+    if (!project) return;
+    await updateProjectMilestoneStatus(project.id, milestoneId, status);
     await fetchProject();
   };
 
@@ -151,19 +207,93 @@ export default function ProjectDetailPage() {
             </h3>
             <div className="space-y-2.5">
               {project.milestones.map((m) => (
-                <div key={m.id} className="p-2.5 rounded-lg border border-slate-100 bg-slate-50/50 flex items-start justify-between text-xs">
+                <div key={m.id} className="p-2.5 rounded-lg border border-slate-100 bg-slate-50/50 flex items-center justify-between gap-2 text-xs">
                   <div>
                     <p className="font-semibold text-slate-800">{m.title}</p>
                     <span className="text-[11px] text-slate-400">Target: {m.targetDate}</span>
                   </div>
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                    m.status === "COMPLETED" ? "bg-emerald-50 text-emerald-700" : "bg-blue-50 text-blue-700"
-                  }`}>
-                    {m.status}
-                  </span>
+                  <select
+                    aria-label={`Milestone status for ${m.title}`}
+                    value={m.status}
+                    onChange={(e) =>
+                      handleMilestoneChange(
+                        m.id,
+                        e.target.value as "PENDING" | "IN_PROGRESS" | "COMPLETED"
+                      )
+                    }
+                    className="h-7 px-2 rounded-lg border border-slate-200 bg-white text-[10px] font-bold"
+                  >
+                    <option value="PENDING">PENDING</option>
+                    <option value="IN_PROGRESS">IN_PROGRESS</option>
+                    <option value="COMPLETED">COMPLETED</option>
+                  </select>
                 </div>
               ))}
             </div>
+          </div>
+
+          {/* Dedicated Project Manager Reassignment (G2.1) */}
+          <div className="p-5 bg-white rounded-xl border border-slate-200 space-y-3">
+            <h3 className="font-bold text-xs uppercase tracking-wider text-[#0B1F40]">
+              Project Manager &amp; Reassignment
+            </h3>
+            <p className="text-xs text-slate-600">
+              Current PM:{" "}
+              <strong>
+                {workers.find((w) => w.id === project.projectManagerId)?.fullName ||
+                  project.projectManagerName ||
+                  "Unassigned"}
+              </strong>
+            </p>
+            {pmMessage && (
+              <div className="p-2 rounded bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-700 font-semibold">
+                {pmMessage}
+              </div>
+            )}
+            {pmError && (
+              <div className="p-2 rounded bg-rose-50 border border-rose-200 text-[11px] text-rose-700 font-semibold">
+                {pmError}
+              </div>
+            )}
+            <form onSubmit={handleReassignPm} className="space-y-2 text-xs">
+              <select
+                value={selectedPmId}
+                onChange={(e) => setSelectedPmId(e.target.value)}
+                className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white"
+              >
+                <option value="">Select active worker</option>
+                {workers.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.fullName} ({w.designation})
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                placeholder="Reason for reassignment"
+                value={pmReason}
+                onChange={(e) => setPmReason(e.target.value)}
+                className="w-full h-9 px-2.5 rounded-lg border border-slate-200"
+              />
+              <button
+                type="submit"
+                disabled={!selectedPmId || pmSaving}
+                className="w-full h-9 rounded-lg bg-[#124BFF] text-white font-bold disabled:opacity-50 cursor-pointer"
+              >
+                {pmSaving ? "Reassigning..." : "Reassign Project Manager"}
+              </button>
+            </form>
+            {pmHistory.length > 0 && (
+              <div className="pt-2 border-t border-slate-100 space-y-1 text-[11px] text-slate-500">
+                <p className="font-bold text-slate-700">Assignment History</p>
+                {pmHistory.slice(0, 5).map((h, idx) => (
+                  <div key={idx} className="flex justify-between">
+                    <span>{String(h.reason || "Reassigned")}</span>
+                    <span className="font-mono">{String(h.created_at || "").slice(0, 10)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Assigned Workers */}

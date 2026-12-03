@@ -114,12 +114,15 @@ export async function convertLeadToCustomer(leadId: string): Promise<CustomerEnt
   const leads = await getLeads();
   const lead = leads.find((l) => l.id === leadId);
   if (!lead) return null;
+  if (!lead.email?.trim()) {
+    throw new Error("Customer conversion requires a real email address; confirm it before converting this lead.");
+  }
 
   const res = await createCustomer({
     companyName: lead.company || lead.name,
     contactPerson: lead.name,
     phone: lead.phone,
-    email: lead.email || `${lead.name.toLowerCase().replace(/\s+/g, ".")}@example.com`,
+    email: lead.email.trim(),
     billingAddress: "Pending address confirmation",
     businessDivisions: [lead.businessDivision],
     notes: lead.remarks,

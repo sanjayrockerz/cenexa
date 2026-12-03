@@ -7,17 +7,22 @@ import {
   getClientSpends,
   recordClientSpend,
   markSpendReBilled,
+  recordRecoverableReimbursement,
+  type ExtendedClientSpendEntity,
 } from "@/lib/data/client-spend";
 import { getCustomers } from "@/lib/data/customers";
 import { getInvoices } from "@/lib/data/invoices";
 import { Plus, CheckCircle2, FileText, AlertTriangle, X, ArrowUpRight } from "lucide-react";
 
 export default function ClientSpendPage() {
-  const [spends, setSpends] = useState<ClientSpendEntity[]>([]);
+  const [spends, setSpends] = useState<ExtendedClientSpendEntity[]>([]);
   const [customers, setCustomers] = useState<CustomerEntity[]>([]);
   const [invoices, setInvoices] = useState<InvoiceEntity[]>([]);
   const [rebillSpendId, setRebillSpendId] = useState<string | null>(null);
   const [rebillInvoiceId, setRebillInvoiceId] = useState<string>("");
+  const [recoverySpend, setRecoverySpend] = useState<ExtendedClientSpendEntity | null>(null);
+  const [recoveryRupees, setRecoveryRupees] = useState(0);
+  const [recoveryNote, setRecoveryNote] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
   const [fundingFilter, setFundingFilter] = useState<"ALL" | "PASS_THROUGH_FUND" | "RECOVERABLE_POST_PAY">("ALL");
 
@@ -101,6 +106,25 @@ export default function ClientSpendPage() {
       await loadData();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Failed to link re-billed invoice.");
+    }
+  };
+
+  const confirmRecovery = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!recoverySpend || recoveryRupees <= 0) return;
+    setActionError(null);
+    try {
+      await recordRecoverableReimbursement({
+        spendId: recoverySpend.id,
+        amountPaise: rupeesToPaise(recoveryRupees),
+        referenceNote: recoveryNote || undefined,
+        idempotencyKey: `rec-${recoverySpend.id}-${recoveryRupees}-${Date.now()}`,
+      });
+      setRecoverySpend(null);
+      setRecoveryNote("");
+      await loadData();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to record recovery.");
     }
   };
 
@@ -230,18 +254,38 @@ export default function ClientSpendPage() {
                             <span className="font-extrabold text-emerald-700 tabular-nums">
                               {formatPaise(balancePaise)}
                             </span>
-                          ) : s.status === "RE_BILLED" ? (
+                          ) : s.status === "SETTLED" ? (
                             <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                              <CheckCircle2 size={12} /> {s.reBilledInvoiceNumber || "Re-billed"}
+                              <CheckCircle2 size={12} /> Settled ({s.reBilledInvoiceNumber || "Re-billed"})
                             </span>
                           ) : (
-                            <button
-                              type="button"
-                              onClick={() => handleMarkReBilled(s.id)}
-                              className="px-2.5 py-1 rounded bg-[#124BFF] hover:bg-blue-700 text-white font-bold text-[10px] shadow-2xs"
-                            >
-                              Add to Invoice
-                            </button>
+                            <div className="inline-flex items-center gap-1.5 justify-end">
+                              {s.status === "RE_BILLED" ? (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
+                                  {s.reBilledInvoiceNumber || "Re-billed"} • Rem: {formatPaise(s.remainingRecoverablePaise)}
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleMarkReBilled(s.id)}
+                                  className="px-2 py-1 rounded bg-[#124BFF] hover:bg-blue-700 text-white font-bold text-[10px] cursor-pointer"
+                                >
+                                  Add to Invoice
+                                </button>
+                              )}
+                              {s.remainingRecoverablePaise > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRecoverySpend(s);
+                                    setRecoveryRupees(s.remainingRecoverablePaise / 100);
+                                  }}
+                                  className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] cursor-pointer"
+                                >
+                                  Recover
+                                </button>
+                              )}
+                            </div>
                           )}
                         </td>
                       </tr>
@@ -476,6 +520,52 @@ export default function ClientSpendPage() {
                   className="px-4 py-2 rounded-lg bg-[#124BFF] text-white font-bold"
                 >
                   Confirm Re-Billed
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {recoverySpend && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+          <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-bold text-[#0B1F40]">Record Recoverable Reimbursement</h3>
+              <button type="button" onClick={() => setRecoverySpend(null)} className="text-slate-400 hover:text-slate-600">
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={confirmRecovery} className="space-y-3 text-xs">
+              <p className="text-slate-500">
+                Remaining recoverable balance:{" "}
+                <strong className="text-[#0B1F40]">{formatPaise(recoverySpend.remainingRecoverablePaise)}</strong>
+              </p>
+              <input
+                type="number"
+                required
+                min={1}
+                max={recoverySpend.remainingRecoverablePaise / 100}
+                value={recoveryRupees}
+                onChange={(e) => setRecoveryRupees(Number(e.target.value))}
+                className="w-full h-9 px-3 rounded-lg border border-slate-200"
+              />
+              <input
+                type="text"
+                placeholder="Reimbursement reference / UTR"
+                value={recoveryNote}
+                onChange={(e) => setRecoveryNote(e.target.value)}
+                className="w-full h-9 px-3 rounded-lg border border-slate-200"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRecoverySpend(null)}
+                  className="px-4 py-2 rounded-lg border border-slate-200 text-slate-600 font-semibold"
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="px-4 py-2 rounded-lg bg-emerald-600 text-white font-bold">
+                  Confirm Recovery
                 </button>
               </div>
             </form>

@@ -4,7 +4,6 @@ import { z } from "zod";
 import type { WorkerEntity } from "@/types/admin";
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
-import { generateNextCode } from "./code-seq";
 
 type BusinessDivisionCode = "WEB_DEV" | "DIGITAL_MKT";
 
@@ -187,12 +186,9 @@ export async function createWorker(
   }
 
   const { supabase } = await requireAdminSession();
-  const code = await generateNextCode(supabase, "workers", "code", "WRK-");
-
   const { data, error } = await supabase
     .from("workers")
     .insert({
-      code,
       full_name: parsed.data.fullName.trim(),
       phone: parsed.data.phone.trim(),
       email: parsed.data.email.trim().toLowerCase(),
@@ -238,7 +234,7 @@ export async function createWorker(
     action: "CREATE_WORKER",
     entityType: "WORKER",
     entityId: workerId,
-    metadata: { code, fullName: parsed.data.fullName },
+    metadata: { code: String((data as { code: string }).code), fullName: parsed.data.fullName },
   });
 
   return {
@@ -312,11 +308,78 @@ export async function updateWorker(
   return { success: true, worker: (await getWorkerById(id, true)) || undefined };
 }
 
+export async function getWorkerActiveResponsibilities(workerId: string): Promise<{
+  customers: Array<{ id: string; code: string; companyName: string; role: string }>;
+  projects: Array<{ id: string; code: string; name: string; status: string }>;
+  agreements: Array<{ id: string; agreementCode: string; name: string; status: string }>;
+}> {
+  const { supabase } = await requireAdminSession();
+
+  const [{ data: cusRows }, { data: prjRows }, { data: agRows }] = await Promise.all([
+    supabase
+      .from("customers")
+      .select("id, code, company_name, original_acquisition_owner_id, account_manager_id, sales_representative_id")
+      .or(`original_acquisition_owner_id.eq.${workerId},account_manager_id.eq.${workerId},sales_representative_id.eq.${workerId}`),
+    supabase
+      .from("projects")
+      .select("id, code, name, status")
+      .eq("project_manager_id", workerId)
+      .not("status", "in", "(COMPLETED,CANCELLED)"),
+    supabase
+      .from("commercial_agreements")
+      .select("id, agreement_code, name, status")
+      .eq("responsible_worker_id", workerId)
+      .in("status", ["DRAFT", "ACTIVE", "PAUSED"]),
+  ]);
+
+  const customers = ((cusRows || []) as Record<string, unknown>[]).map((c) => {
+    const roles: string[] = [];
+    if (c.original_acquisition_owner_id === workerId) roles.push("ACQUISITION_OWNER");
+    if (c.account_manager_id === workerId) roles.push("ACCOUNT_MANAGER");
+    if (c.sales_representative_id === workerId) roles.push("SALES_REPRESENTATIVE");
+    return {
+      id: String(c.id),
+      code: String(c.code),
+      companyName: String(c.company_name),
+      role: roles.join(", "),
+    };
+  });
+
+  const projects = ((prjRows || []) as Record<string, unknown>[]).map((p) => ({
+    id: String(p.id),
+    code: String(p.code),
+    name: String(p.name),
+    status: String(p.status),
+  }));
+
+  const agreements = ((agRows || []) as Record<string, unknown>[]).map((a) => ({
+    id: String(a.id),
+    agreementCode: String(a.agreement_code),
+    name: String(a.name),
+    status: String(a.status),
+  }));
+
+  return { customers, projects, agreements };
+}
+
 export async function setWorkerStatus(
   id: string,
   status: "ACTIVE" | "INACTIVE" | "ARCHIVED"
 ): Promise<{ success: boolean; error?: string }> {
   const { supabase } = await requireAdminSession();
+
+  if (status === "INACTIVE") {
+    const deps = await getWorkerActiveResponsibilities(id);
+    if (deps.customers.length > 0) {
+      return { success: false, error: "Reassign all customer responsibilities before deactivation." };
+    }
+    if (deps.projects.length > 0) {
+      return { success: false, error: "Reassign active project management before deactivation." };
+    }
+    if (deps.agreements.length > 0) {
+      return { success: false, error: "Reassign active agreement ownership before deactivation." };
+    }
+  }
 
   const { error } = await supabase
     .from("workers")

@@ -4,7 +4,6 @@ import { z } from "zod";
 import type { ServiceEntity, ServiceTimelineOption } from "@/types/admin";
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
-import { generateNextCode } from "./code-seq";
 
 type BusinessDivisionCode = "WEB_DEV" | "DIGITAL_MKT";
 type BillingTimeline = "ONE_TIME" | "WEEKLY" | "MONTHLY" | "YEARLY";
@@ -144,7 +143,6 @@ export async function createService(
   }
 
   const { supabase } = await requireAdminSession();
-  const code = await generateNextCode(supabase, "services", "code", "SRV-");
   const pricePaise =
     parsed.data.defaultPricePaise ??
     Math.round((parsed.data.defaultPriceRupees || 0) * 100);
@@ -152,7 +150,6 @@ export async function createService(
   const { data, error } = await supabase
     .from("services")
     .insert({
-      code,
       name: parsed.data.name.trim(),
       description: parsed.data.description?.trim() || "",
       business_division: parsed.data.businessDivision,
@@ -187,7 +184,7 @@ export async function createService(
     action: "CREATE_SERVICE",
     entityType: "SERVICE",
     entityId: serviceId,
-    metadata: { code, name: parsed.data.name },
+    metadata: { code: String((data as { code: string }).code), name: parsed.data.name },
   });
 
   return { success: true, service: (await getServiceById(serviceId)) || undefined };

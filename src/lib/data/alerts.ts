@@ -4,6 +4,10 @@ import { requireAdminSession } from "@/lib/auth/require-admin";
 import { getInvoices } from "./invoices";
 import { getAdvanceOrders } from "./advances";
 import { getInquiries } from "./inquiries";
+import { getCalendarEvents } from "./calendar";
+import { getInternshipApplications } from "./internships";
+import { getWorkerPayrollSummaries } from "./payroll";
+import { getClientSpends } from "./client-spend";
 import { recordAudit } from "./audit";
 
 export interface SystemAlert {
@@ -35,12 +39,17 @@ export async function getSystemAlerts(): Promise<{
 }> {
   const { supabase } = await requireAdminSession();
 
-  const [invoices, advances, inquiries, { data: stateRows }] = await Promise.all([
-    getInvoices(),
-    getAdvanceOrders(),
-    getInquiries(),
-    supabase.from("notification_states").select("alert_key, state, snoozed_until"),
-  ]);
+  const [invoices, advances, inquiries, meetings, applications, payrollSummaries, clientSpends, { data: stateRows }] =
+    await Promise.all([
+      getInvoices(),
+      getAdvanceOrders(),
+      getInquiries(),
+      getCalendarEvents().catch(() => []),
+      getInternshipApplications().catch(() => []),
+      getWorkerPayrollSummaries().catch(() => []),
+      getClientSpends().catch(() => []),
+      supabase.from("notification_states").select("alert_key, state, snoozed_until"),
+    ]);
 
   const nowMs = Date.now();
   const suppressedKeys = new Set<string>();
@@ -154,6 +163,99 @@ export async function getSystemAlerts(): Promise<{
         href: "/admin/inquiries",
         link: "/admin/inquiries",
         timestamp: inq.createdAt,
+      });
+    }
+  }
+
+  for (const mtg of meetings) {
+    if (mtg.status === "PLANNED" && mtg.eventDate >= todayStr && mtg.eventDate <= leadLimitStr) {
+      upcomingDueCount++;
+      const desc = `${mtg.eventType} with ${mtg.customerName} on ${mtg.eventDate} at ${mtg.eventTime}`;
+      alerts.push({
+        id: `alert-mtg-${mtg.id}`,
+        category: "UPCOMING_DUE",
+        type: "UPCOMING_DUE",
+        severity: "INFO",
+        title: `Scheduled: ${mtg.title}`,
+        subtitle: desc,
+        description: desc,
+        entityId: mtg.id,
+        href: "/admin/calendar",
+        link: "/admin/calendar",
+        dueDate: mtg.eventDate,
+        timestamp: mtg.eventDate,
+      });
+    }
+  }
+
+  for (const app of applications) {
+    if (app.status === "NEW") {
+      unreadInquiriesCount++;
+      const desc = `${app.roleApplied} (${app.email})`;
+      alerts.push({
+        id: `alert-app-${app.id}`,
+        category: "NEW_INQUIRY",
+        type: "INQUIRY",
+        severity: "INFO",
+        title: `New Application: ${app.fullName}`,
+        subtitle: desc,
+        description: desc,
+        entityId: app.id,
+        href: "/admin/management/internships",
+        link: "/admin/management/internships",
+        timestamp: app.appliedDate,
+      });
+    }
+  }
+
+  for (const w of payrollSummaries) {
+    if (w.outstandingLiabilityPaise > 0) {
+      upcomingDueCount++;
+      const desc = `Outstanding compensation liability ₹${(w.outstandingLiabilityPaise / 100).toLocaleString("en-IN")}`;
+      alerts.push({
+        id: `alert-pay-${w.workerId}`,
+        category: "UPCOMING_DUE",
+        type: "UPCOMING_DUE",
+        severity: "WARNING",
+        title: `Payroll Obligation: ${w.workerName}`,
+        subtitle: desc,
+        description: desc,
+        amountPaise: w.outstandingLiabilityPaise,
+        entityId: w.workerId,
+        href: "/admin/finance/payroll",
+        link: "/admin/finance/payroll",
+        timestamp: todayStr,
+      });
+    }
+  }
+
+  const fundByCustomer = new Map<string, { name: string; deposited: number; spent: number }>();
+  for (const sp of clientSpends) {
+    if (sp.fundingType !== "PASS_THROUGH_FUND" || !sp.customerId) continue;
+    const custName = sp.customerName || "Customer";
+    const cur = fundByCustomer.get(sp.customerId) || { name: custName, deposited: 0, spent: 0 };
+    cur.deposited += sp.budgetDepositedPaise || 0;
+    cur.spent += sp.amountPaise || 0;
+    fundByCustomer.set(sp.customerId, cur);
+  }
+  for (const [cid, f] of fundByCustomer.entries()) {
+    const rem = f.deposited - f.spent;
+    if (f.deposited > 0 && rem < 500000) {
+      upcomingDueCount++;
+      const desc = `Remaining client ad fund ₹${(Math.max(0, rem) / 100).toLocaleString("en-IN")}`;
+      alerts.push({
+        id: `alert-fund-${cid}`,
+        category: "UPCOMING_DUE",
+        type: "UPCOMING_DUE",
+        severity: "WARNING",
+        title: `Low Ad Fund: ${f.name}`,
+        subtitle: desc,
+        description: desc,
+        amountPaise: Math.max(0, rem),
+        entityId: cid,
+        href: "/admin/management/client-spend",
+        link: "/admin/management/client-spend",
+        timestamp: todayStr,
       });
     }
   }
