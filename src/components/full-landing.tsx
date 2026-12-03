@@ -1,5 +1,4 @@
-import Link from "next/link";
-import { ArrowRight, CheckSquare, Globe2, Headphones, Layers3, MessageSquare } from "lucide-react";
+import { CheckSquare, Globe2, Headphones, Layers3, MessageSquare } from "lucide-react";
 import { CorporatePage } from "./corporate-page";
 import { GlobalMarketsStrip, HeroSection, IndustriesStrip, OurServicesSection } from "./landing/sections";
 import { SelectedWorkSection, ProcessSection } from "./landing/portfolio-process";

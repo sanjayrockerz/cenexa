@@ -3,6 +3,7 @@
 import { z } from "zod";
 import type { WorkerEntity } from "@/types/admin";
 import { requireAdminSession } from "@/lib/auth/require-admin";
+import { requireMfaStepUpIfEnrolled } from "@/lib/auth/mfa";
 import { recordAudit } from "./audit";
 
 type BusinessDivisionCode = "WEB_DEV" | "DIGITAL_MKT";
@@ -105,6 +106,10 @@ export async function getWorkers(options?: {
 
   const compMap = new Map<string, Record<string, unknown>>();
   if (options?.includeCompensation) {
+    const mfa = await requireMfaStepUpIfEnrolled();
+    if (!mfa.allowed) {
+      throw new Error(mfa.requiresEnrollment ? "MFA_ENROLLMENT_REQUIRED" : "MFA_STEP_UP_REQUIRED");
+    }
     const { data: compRows } = await supabase.from("worker_compensation").select("*");
     for (const c of (compRows || []) as Record<string, unknown>[]) {
       compMap.set(String(c.worker_id), c);
@@ -166,6 +171,10 @@ export async function getWorkerById(
 
   let compRow: Record<string, unknown> | null = null;
   if (includeCompensation) {
+    const mfa = await requireMfaStepUpIfEnrolled();
+    if (!mfa.allowed) {
+      throw new Error(mfa.requiresEnrollment ? "MFA_ENROLLMENT_REQUIRED" : "MFA_STEP_UP_REQUIRED");
+    }
     const { data: c } = await supabase
       .from("worker_compensation")
       .select("*")

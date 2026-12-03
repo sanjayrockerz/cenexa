@@ -309,3 +309,86 @@ export async function updateNotificationState(
 
   return { success: true };
 }
+
+export interface PaymentFollowupRecord {
+  id: string;
+  alertKey: string;
+  customerId?: string;
+  channel: "NOTE" | "CALL" | "MESSAGE";
+  remark: string;
+  promisedDate?: string;
+  actorEmail: string;
+  createdAt: string;
+}
+
+export async function getPaymentFollowups(alertKey?: string): Promise<PaymentFollowupRecord[]> {
+  const { supabase } = await requireAdminSession();
+  let query = supabase
+    .from("payment_followups")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (alertKey) {
+    query = query.eq("alert_key", alertKey);
+  }
+  const { data, error } = await query;
+  if (error) {
+    throw new Error(`Failed to fetch payment follow-ups: ${error.message}`);
+  }
+  return ((data || []) as Record<string, unknown>[]).map((r) => ({
+    id: String(r.id),
+    alertKey: String(r.alert_key),
+    customerId: r.customer_id ? String(r.customer_id) : undefined,
+    channel: String(r.channel) as PaymentFollowupRecord["channel"],
+    remark: String(r.remark),
+    promisedDate: r.promised_date ? String(r.promised_date) : undefined,
+    actorEmail: String(r.actor_email),
+    createdAt: String(r.created_at),
+  }));
+}
+
+export async function recordPaymentFollowup(input: {
+  alertKey: string;
+  customerId?: string;
+  channel: "NOTE" | "CALL" | "MESSAGE";
+  remark: string;
+  promisedDate?: string;
+}): Promise<PaymentFollowupRecord> {
+  const { session, supabase } = await requireAdminSession();
+  const remark = input.remark.trim();
+  if (!remark) {
+    throw new Error("Follow-up remark is required.");
+  }
+  const { data, error } = await supabase
+    .from("payment_followups")
+    .insert({
+      alert_key: input.alertKey,
+      customer_id: input.customerId || null,
+      channel: input.channel,
+      remark,
+      promised_date: input.promisedDate || null,
+      actor_email: session.profile.email,
+    } as never)
+    .select("*")
+    .single();
+  if (error || !data) {
+    throw new Error(error?.message || "Failed to record follow-up.");
+  }
+  await recordAudit({
+    action: `FOLLOWUP_${input.channel}`,
+    entityType: "NOTIFICATION",
+    entityId: input.alertKey,
+    metadata: { promisedDate: input.promisedDate || null },
+  });
+  const r = data as Record<string, unknown>;
+  return {
+    id: String(r.id),
+    alertKey: String(r.alert_key),
+    customerId: r.customer_id ? String(r.customer_id) : undefined,
+    channel: String(r.channel) as PaymentFollowupRecord["channel"],
+    remark: String(r.remark),
+    promisedDate: r.promised_date ? String(r.promised_date) : undefined,
+    actorEmail: String(r.actor_email),
+    createdAt: String(r.created_at),
+  };
+}

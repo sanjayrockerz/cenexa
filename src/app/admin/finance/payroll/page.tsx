@@ -100,7 +100,9 @@ export default function PayrollPage() {
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to load compensation config.";
-      if (msg.includes("MFA_STEP_UP_REQUIRED")) {
+      if (msg.includes("MFA_ENROLLMENT_REQUIRED")) {
+        setError("TOTP MFA enrolment is required before viewing or editing confidential compensation records. Please enrol at Security & MFA (/admin/system/security).");
+      } else if (msg.includes("MFA_STEP_UP_REQUIRED")) {
         setMfaRequired(true);
         setShowMfaDialog(true);
       } else {

@@ -1,4 +1,4 @@
-
+﻿
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
 
 export type Database = {
@@ -823,6 +823,26 @@ isOneToOne: true
                   Relationships: [
                     
                   ]
+                },"payment_followups": {
+                  Row: {
+                    "actor_email": string,"alert_key": string,"channel": string,"created_at": string,"customer_id": string | null,"id": string,"promised_date": string | null,"remark": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "actor_email": string,"alert_key": string,"channel": string,"created_at"?: string,"customer_id"?: string | null,"id"?: string,"promised_date"?: string | null,"remark": string
+                  }
+                  Update: {
+                    "actor_email"?: string,"alert_key"?: string,"channel"?: string,"created_at"?: string,"customer_id"?: string | null,"id"?: string,"promised_date"?: string | null,"remark"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "payment_followups_customer_id_fkey"
+      columns: ["customer_id"]
+isOneToOne: false
+      referencedRelation: "customers"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"payments": {
                   Row: {
                     "allocation_type": string,"amount_paise": number,"business_division": string,"created_at": string,"customer_id": string,"id": string,"idempotency_key": string | null,"invoice_id": string | null,"payment_date": string,"payment_mode": string,"payment_number": string,"reference_note": string | null
@@ -944,6 +964,52 @@ isOneToOne: false
       columns: ["project_manager_id"]
 isOneToOne: false
       referencedRelation: "workers"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"recurring_expense_job_runs": {
+                  Row: {
+                    "created_at": string,"error_message": string | null,"generated_expense_id": string | null,"id": string,"occurrence_date": string,"schedule_id": string,"status": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"error_message"?: string | null,"generated_expense_id"?: string | null,"id"?: string,"occurrence_date": string,"schedule_id": string,"status": string
+                  }
+                  Update: {
+                    "created_at"?: string,"error_message"?: string | null,"generated_expense_id"?: string | null,"id"?: string,"occurrence_date"?: string,"schedule_id"?: string,"status"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "recurring_expense_job_runs_generated_expense_id_fkey"
+      columns: ["generated_expense_id"]
+isOneToOne: false
+      referencedRelation: "company_expenses"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "recurring_expense_job_runs_schedule_id_fkey"
+      columns: ["schedule_id"]
+isOneToOne: false
+      referencedRelation: "recurring_expense_schedules"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"recurring_expense_schedules": {
+                  Row: {
+                    "amount_paise": number,"anchor_day": number,"business_division": string,"category": string,"created_at": string,"description": string | null,"end_date": string | null,"expense_template_id": string | null,"frequency": string,"id": string,"last_run_at": string | null,"next_occurrence_date": string,"payment_mode": string,"start_date": string,"status": string,"updated_at": string,"vendor_name": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount_paise": number,"anchor_day": number,"business_division": string,"category": string,"created_at"?: string,"description"?: string | null,"end_date"?: string | null,"expense_template_id"?: string | null,"frequency": string,"id"?: string,"last_run_at"?: string | null,"next_occurrence_date": string,"payment_mode": string,"start_date": string,"status"?: string,"updated_at"?: string,"vendor_name"?: string | null
+                  }
+                  Update: {
+                    "amount_paise"?: number,"anchor_day"?: number,"business_division"?: string,"category"?: string,"created_at"?: string,"description"?: string | null,"end_date"?: string | null,"expense_template_id"?: string | null,"frequency"?: string,"id"?: string,"last_run_at"?: string | null,"next_occurrence_date"?: string,"payment_mode"?: string,"start_date"?: string,"status"?: string,"updated_at"?: string,"vendor_name"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "recurring_expense_schedules_expense_template_id_fkey"
+      columns: ["expense_template_id"]
+isOneToOne: false
+      referencedRelation: "company_expenses"
       referencedColumns: ["id"]
     }
                   ]
@@ -1290,6 +1356,9 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
 "process_due_billing_schedules":
+{ Args: { "p_limit"?: number,"p_now"?: string }; Returns: number
+                           },
+"process_due_recurring_expenses":
 { Args: { "p_limit"?: number,"p_now"?: string }; Returns: number
                            },
 "process_refund_atomic":

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { CreditCard, Plus, Search, Filter, CheckCircle2, ArrowDownLeft } from "lucide-react";
+import { CreditCard, Plus, ArrowDownLeft } from "lucide-react";
 import { PaymentEntity, CustomerEntity, formatPaise, rupeesToPaise } from "@/types/admin";
 import { getPayments, recordPayment, RecordPaymentInput } from "@/lib/data/payments";
 import { getCustomers } from "@/lib/data/customers";

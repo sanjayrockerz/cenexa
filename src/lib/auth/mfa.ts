@@ -105,6 +105,7 @@ export async function isMfaStepUpActive(): Promise<boolean> {
  */
 export async function requireMfaStepUpIfEnrolled(): Promise<{
   allowed: boolean;
+  requiresEnrollment?: boolean;
   reason?: string;
 }> {
   const session = await getAdminSession();
@@ -121,7 +122,11 @@ export async function requireMfaStepUpIfEnrolled(): Promise<{
   const hasVerifiedTotp = Boolean(factors?.totp?.some((f) => f.status === "verified"));
 
   if (!hasVerifiedTotp && !session.profile.mfa_enabled) {
-    return { allowed: true };
+    return {
+      allowed: false,
+      requiresEnrollment: true,
+      reason: "MFA_ENROLLMENT_REQUIRED: Enrol TOTP MFA at /admin/system/security before accessing confidential records.",
+    };
   }
 
   const active = await isMfaStepUpActive();

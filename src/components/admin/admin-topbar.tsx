@@ -11,7 +11,6 @@ import {
   User,
   Shield,
   LogOut,
-  CheckCircle2,
   AlertTriangle,
   Info,
   Clock,

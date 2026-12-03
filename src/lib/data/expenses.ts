@@ -187,6 +187,31 @@ export async function createExpense(
   }
 
   const id = String((data as { id: string }).id);
+  if (parsed.isRecurring && parsed.recurringFrequency) {
+    const startDt = new Date(parsed.expenseDate);
+    const anchorDay = Number.isNaN(startDt.getTime()) ? 1 : startDt.getUTCDate();
+    const { data: nextDt } = await (supabase as unknown as {
+      rpc: (n: string, a: Record<string, unknown>) => Promise<{ data: string | null }>;
+    }).rpc("advance_billing_date", {
+      p_date: parsed.expenseDate,
+      p_frequency: parsed.recurringFrequency,
+      p_anchor_day: anchorDay,
+    });
+    await supabase.from("recurring_expense_schedules").insert({
+      expense_template_id: id,
+      category: parsed.category,
+      vendor_name: parsed.vendorName.trim(),
+      business_division: parsed.businessDivision,
+      amount_paise: parsed.amountPaise,
+      payment_mode: parsed.paymentMode,
+      description: parsed.notes?.trim() || null,
+      frequency: parsed.recurringFrequency,
+      anchor_day: anchorDay,
+      start_date: parsed.expenseDate,
+      next_occurrence_date: nextDt || parsed.expenseDate,
+      status: "ACTIVE",
+    } as never);
+  }
   await recordAudit({
     action: "RECORD_EXPENSE",
     entityType: "EXPENSE",

@@ -114,7 +114,7 @@ export async function getWorkerCompensationHistory(
   const { supabase } = await requireAdminSession();
   const mfa = await requireMfaStepUpIfEnrolled();
   if (!mfa.allowed) {
-    throw new Error("MFA_STEP_UP_REQUIRED");
+    throw new Error(mfa.requiresEnrollment ? "MFA_ENROLLMENT_REQUIRED" : "MFA_STEP_UP_REQUIRED");
   }
 
   const { data, error } = await supabase
@@ -157,7 +157,7 @@ export async function upsertWorkerCompensationConfig(
   const { session, supabase } = await requireAdminSession();
   const mfa = await requireMfaStepUpIfEnrolled();
   if (!mfa.allowed) {
-    throw new Error("MFA_STEP_UP_REQUIRED");
+    throw new Error(mfa.requiresEnrollment ? "MFA_ENROLLMENT_REQUIRED" : "MFA_STEP_UP_REQUIRED");
   }
 
   // Close previous current configuration without deleting historical terms
@@ -343,6 +343,10 @@ export async function recordPayrollEntry(
 ): Promise<WorkerPayrollEntryEntity> {
   const parsed = ledgerEntrySchema.parse(input);
   const { session, supabase } = await requireAdminSession();
+  const mfa = await requireMfaStepUpIfEnrolled();
+  if (!mfa.allowed) {
+    throw new Error(mfa.requiresEnrollment ? "MFA_ENROLLMENT_REQUIRED" : "MFA_STEP_UP_REQUIRED");
+  }
 
   // Idempotency deduplication
   if (parsed.idempotencyKey) {

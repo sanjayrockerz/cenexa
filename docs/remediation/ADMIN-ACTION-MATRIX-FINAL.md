@@ -34,3 +34,20 @@
 | **G6** | `/admin/finance/reports` | Filtered P&L, cash movement, division & formula-safe CSV exports | `src/lib/data/dashboard-metrics.ts`, `src/lib/utils/csv.ts` | `requireAdminSession()` + RLS | **VERIFIED** (Negative-loss reconciliation) |
 | **G7** | `/admin/website/*` & `/api/admin/upload-video` | Reels CRUD/visibility, Google Reviews, Video Testimonials upload | `src/lib/data/reels.ts`, `website-content.ts`, `upload-video/route.ts` | `requireAdminSession()` / `verifyAdminApiRequest()` (`401` unauth, no fake CDN fallback) | **VERIFIED** (Hardened `upload-video` auth & error handling) |
 | **G6** | `/admin/system/audit-logs`, `/admin/system/settings` | Audit log viewer, company & invoice profile settings | `src/lib/data/audit.ts`, `settings.ts` | `requireAdminSession()` + RLS | **IMPLEMENTED** |
+
+---
+
+## Action Matrix Summary Counts (Section H)
+- **Admin Page Routes Inspected:** `34` (`src/app/admin/**/page.tsx`) + `6` Admin/Internal API routes
+- **Matrix Groups / Modules Mapped:** `29`
+- **Verified (DB/RPC/API/Playwright):** `23`
+- **Implemented (Owner Browser Login/MFA Pending):** `6` (includes `PARTIAL` `/admin/system/security` pending owner TOTP enrolment & `disable_signup=true`)
+- **Failed:** `0`
+- **Missing Required Actions:** `0`
+- **Remaining Mock Paths in Production Dependency Graph:** `0` (`src/lib/data/db.ts` & `master-data-fixtures.ts` have 0 imports in active app routes)
+- **Genuine External / Owner Blockers:**
+  1. Owner Supabase Dashboard toggle: `disable_signup = true` (currently `false`)
+  2. Owner interactive `/admin/login` + TOTP QR enrolment (`mfa_enabled = false`)
+  3. Owner company profile inputs (Legal name, GSTIN, Bank/UPI, Invoice series)
+  4. External Google Form webhook/OAuth sync (if desired beyond internal recruitment intake)
+  5. First automatic daily Vercel Cron invocation (`0 1 * * *` UTC; manual `CRON_SECRET` invocation verified `200`)
