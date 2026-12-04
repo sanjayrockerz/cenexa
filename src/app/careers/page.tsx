@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { ArrowRight, BriefcaseBusiness, GraduationCap, Mail, MessageCircle } from "lucide-react";
 import { CorporatePage } from "@/components/corporate-page";
 import { ConsultationCta, PageHero } from "@/components/site-primitives";
+import { InternshipApplicationForm } from "@/components/public/internship-application-form";
 import { getWebsitePublicSettings } from "@/lib/data/website-content";
 
 export const dynamic = "force-dynamic";
@@ -80,7 +81,8 @@ export default async function CareersPage() {
                 Open Internship Application Form <ArrowRight size={15} />
               </a>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-4">
+                <InternshipApplicationForm />
                 <a
                   href={whatsappUrl}
                   target="_blank"
@@ -90,9 +92,6 @@ export default async function CareersPage() {
                   <MessageCircle size={15} />
                   Inquire via WhatsApp (+91 9994981576)
                 </a>
-                <p className="text-[11px] text-slate-500">
-                  Internship Google Form endpoint can be updated in real-time in Admin Settings.
-                </p>
               </div>
             )}
           </div>

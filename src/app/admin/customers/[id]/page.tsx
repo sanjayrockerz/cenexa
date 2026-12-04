@@ -614,8 +614,28 @@ export default function CustomerDetailPage() {
                 <p className="text-slate-400">No client advertising fund entries recorded.</p>
               ) : (
                 clientSpends.map((s) => (
-                  <div key={s.id} className="p-2.5 rounded-lg bg-slate-50 border border-slate-100 flex justify-between">
-                    <span><strong className="font-mono">{s.spendCode}</strong> · {s.platformVendor} ({s.fundingType} · {s.status})</span>
+                  <div key={s.id} className="p-2.5 rounded-lg bg-slate-50 border border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span><strong className="font-mono">{s.spendCode}</strong> · {s.platformVendor} ({s.fundingType} · {s.status})</span>
+                      {s.receiptRef && (
+                        <span className="text-[10px] font-mono text-slate-500 bg-white px-1.5 py-0.5 rounded border border-slate-200">
+                          Ref: {s.receiptRef}
+                        </span>
+                      )}
+                      {s.receiptPath && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await fetch(`/api/admin/client-spend/receipt?path=${encodeURIComponent(s.receiptPath!)}`);
+                            const json = (await res.json()) as { signedUrl?: string };
+                            if (res.ok && json.signedUrl) window.open(json.signedUrl, "_blank", "noopener,noreferrer");
+                          }}
+                          className="text-[10px] font-semibold text-[#124BFF] hover:underline"
+                        >
+                          View Receipt
+                        </button>
+                      )}
+                    </div>
                     <span className="font-mono font-bold">
                       {s.fundingType === "PASS_THROUGH_FUND"
                         ? `Dep ${formatPaise(s.budgetDepositedPaise || 0)} / Spend ${formatPaise(s.amountPaise || 0)}`

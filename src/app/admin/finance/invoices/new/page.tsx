@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   Plus,
@@ -19,13 +19,16 @@ import { getCustomers } from "@/lib/data/customers";
 import { getServices } from "@/lib/data/services";
 import { getProjects } from "@/lib/data/projects";
 import { getAgreements } from "@/lib/data/agreements";
-import { createInvoice } from "@/lib/data/invoices";
+import { createInvoice, getInvoiceById, updateDraftInvoice } from "@/lib/data/invoices";
 import { saveCustomFieldValues } from "@/lib/data/custom-fields";
 import { DynamicCustomFields } from "@/components/admin/custom-fields/dynamic-custom-fields";
 import { numberToIndianRupeesWords, formatIndianRupees } from "@/lib/utils/currency";
 
 export default function NewInvoiceWorkspacePage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const draftId = searchParams.get("draftId");
+  const initialCustomerId = searchParams.get("customerId");
 
   const [customers, setCustomers] = useState<CustomerEntity[]>([]);
   const [services, setServices] = useState<ServiceEntity[]>([]);
@@ -54,6 +57,10 @@ export default function NewInvoiceWorkspacePage() {
       occurrenceId?: string;
       description: string;
       timeline: "One-time" | "Weekly" | "Monthly" | "Yearly";
+      startDate?: string;
+      endDate?: string;
+      discountType?: "NONE" | "FLAT_RUPEE" | "PERCENTAGE";
+      discountValue?: number;
       quantity: number;
       rate: number;
     }[]
@@ -62,10 +69,18 @@ export default function NewInvoiceWorkspacePage() {
       id: "item-1",
       description: "",
       timeline: "One-time",
+      discountType: "NONE",
+      discountValue: 0,
       quantity: 1,
       rate: 0,
     },
   ]);
+
+  // Inline Split Payments (P1.3 — only recorded on ISSUED when explicitly confirmed)
+  const [confirmSplitPayments, setConfirmSplitPayments] = useState(false);
+  const [splitRows, setSplitRows] = useState<
+    { id: string; mode: "CASH" | "CARD" | "UPI_QR" | "BANK_TRANSFER" | "CHEQUE"; amountRupees: number; paymentDate: string; reference: string }[]
+  >([]);
 
   // Discounts & Tax
   const [discountType, setDiscountType] = useState<"NONE" | "FLAT" | "PERCENT">("NONE");
@@ -92,7 +107,37 @@ export default function NewInvoiceWorkspacePage() {
         setProjects(prjRes);
         setAgreements(agRes);
 
-        if (cusRes.customers.length > 0) {
+        if (draftId) {
+          const draft = await getInvoiceById(draftId);
+          if (draft && draft.status === "DRAFT") {
+            setSelectedCustomerId(draft.customerId);
+            setInvoiceType(draft.invoiceType === "CREDIT" ? "CREDIT" : draft.invoiceType === "ADVANCE_INVOICE" ? "ADVANCE_INVOICE" : "TAX_INVOICE");
+            setIssueDate(draft.issueDate);
+            setDueDate(draft.dueDate);
+            setDiscountType(draft.discountType === "FLAT_RUPEE" ? "FLAT" : draft.discountType === "PERCENTAGE" ? "PERCENT" : "NONE");
+            setDiscountValue(draft.discountValue || 0);
+            setGstMode(draft.gstEnabled ? (draft.gstType === "INTER_STATE" ? "INTER_STATE" : "INTRA_STATE") : "NONE");
+            setNotes(draft.notes || "");
+            if (draft.items.length > 0) {
+              setItems(
+                draft.items.map((it) => ({
+                  id: it.id,
+                  serviceId: it.serviceId,
+                  description: it.description,
+                  timeline: it.billingTimeline === "MONTHLY" ? "Monthly" : it.billingTimeline === "YEARLY" ? "Yearly" : it.billingTimeline === "WEEKLY" ? "Weekly" : "One-time",
+                  startDate: it.startDate || "",
+                  endDate: it.endDate || "",
+                  discountType: it.discountType || "NONE",
+                  discountValue: it.discountValue || 0,
+                  quantity: it.quantity,
+                  rate: it.ratePaise / 100,
+                }))
+              );
+            }
+          }
+        } else if (initialCustomerId) {
+          setSelectedCustomerId(initialCustomerId);
+        } else if (cusRes.customers.length > 0) {
           setSelectedCustomerId(cusRes.customers[0].id);
         }
       } finally {
@@ -100,7 +145,7 @@ export default function NewInvoiceWorkspacePage() {
       }
     }
     loadMasterData();
-  }, []);
+  }, [draftId, initialCustomerId]);
 
   const filteredCustomers = customers.filter((c) => {
     if (!customerSearch.trim()) return true;
@@ -189,8 +234,16 @@ export default function NewInvoiceWorkspacePage() {
     );
   };
 
-  // Financial Calculations
-  const subtotal = items.reduce((sum, itm) => sum + (itm.rate || 0) * (itm.quantity || 1), 0);
+  // Financial Calculations (line-level discount -> subtotal -> invoice discount -> GST)
+  const getLineNet = (itm: (typeof items)[number]) => {
+    const gross = (itm.rate || 0) * (itm.quantity || 1);
+    const dType = itm.discountType || "NONE";
+    const dVal = itm.discountValue || 0;
+    const dAmt =
+      dType === "FLAT_RUPEE" ? dVal : dType === "PERCENTAGE" ? Math.round((gross * dVal) / 100) : 0;
+    return Math.max(0, gross - Math.min(dAmt, gross));
+  };
+  const subtotal = items.reduce((sum, itm) => sum + getLineNet(itm), 0);
 
   let discount = 0;
   if (discountType === "FLAT") {
@@ -226,32 +279,56 @@ export default function NewInvoiceWorkspacePage() {
     try {
       const division = selectedCustomer?.businessDivisions?.[0] || "WEB_DEV";
 
-      const created = await createInvoice({
+      const payload = {
         customerId: selectedCustomerId,
         projectId: selectedProjectId || undefined,
         agreementId: selectedAgreementId || undefined,
         businessDivision: division,
-        invoiceType: invoiceType === "CREDIT" ? "CREDIT" : invoiceType === "ADVANCE_INVOICE" ? "ADVANCE_INVOICE" : "TAX_INVOICE",
+        invoiceType: (invoiceType === "CREDIT" ? "CREDIT" : invoiceType === "ADVANCE_INVOICE" ? "ADVANCE_INVOICE" : "TAX_INVOICE") as "TAX_INVOICE" | "ADVANCE_INVOICE" | "CREDIT",
         items: items.map((i) => ({
           serviceId: i.serviceId,
           occurrenceId: i.occurrenceId,
           description: i.description,
           ratePaise: Math.round(i.rate * 100),
           quantity: i.quantity,
-          billingTimeline: i.timeline === "One-time" ? "ONE_TIME" : i.timeline === "Monthly" ? "MONTHLY" : i.timeline === "Yearly" ? "YEARLY" : "WEEKLY",
+          billingTimeline: (i.timeline === "One-time" ? "ONE_TIME" : i.timeline === "Monthly" ? "MONTHLY" : i.timeline === "Yearly" ? "YEARLY" : "WEEKLY") as "ONE_TIME" | "WEEKLY" | "MONTHLY" | "YEARLY",
+          startDate: i.startDate || undefined,
+          endDate: i.endDate || undefined,
+          discountType: i.discountType || "NONE",
+          discountValue: i.discountValue || 0,
         })),
-        discountType: discountType === "FLAT" ? "FLAT_RUPEE" : discountType === "PERCENT" ? "PERCENTAGE" : undefined,
+        discountType: discountType === "FLAT" ? ("FLAT_RUPEE" as const) : discountType === "PERCENT" ? ("PERCENTAGE" as const) : undefined,
         discountValue: discountType !== "NONE" ? discountValue : undefined,
         gstEnabled: gstMode !== "NONE",
-        gstType: gstMode === "INTER_STATE" ? "INTER_STATE" : "INTRA_STATE",
+        gstType: gstMode === "INTER_STATE" ? ("INTER_STATE" as const) : ("INTRA_STATE" as const),
         gstRatePercent: gstMode !== "NONE" ? 18 : 0,
         issueDate,
         dueDate,
-        paymentMode: invoiceType === "CREDIT" ? "CREDIT" : undefined,
+        paymentMode:
+          invoiceType === "CREDIT"
+            ? ("CREDIT" as const)
+            : confirmSplitPayments && splitRows.length > 0
+            ? ("SPLIT" as const)
+            : undefined,
+        splitDetails:
+          splitRows.length > 0
+            ? splitRows.map((s) => ({
+                mode: s.mode,
+                amountPaise: Math.round((s.amountRupees || 0) * 100),
+                paymentDate: s.paymentDate || issueDate,
+                reference: s.reference || undefined,
+              }))
+            : undefined,
+        confirmSplitPayments: status === "ISSUED" && confirmSplitPayments,
         advanceAppliedPaise: advanceApplied * 100,
         isDraft: status === "DRAFT",
         notes,
-      });
+      };
+
+      const created =
+        draftId && status === "DRAFT"
+          ? await updateDraftInvoice(draftId, payload)
+          : await createInvoice(payload);
 
       if (created) {
         if (Object.keys(customFields).length > 0) {
@@ -495,18 +572,18 @@ export default function NewInvoiceWorkspacePage() {
               <table className="w-full text-xs text-left">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold">
                   <tr>
-                    <th className="py-2.5 px-3">Service</th>
+                    <th className="py-2.5 px-3">Service &amp; Period / Line Discount</th>
                     <th className="py-2.5 px-2 w-24">Timeline</th>
                     <th className="py-2.5 px-2 w-14">Qty</th>
                     <th className="py-2.5 px-2 w-24">Rate (₹)</th>
-                    <th className="py-2.5 px-3 w-24 text-right">Amount</th>
+                    <th className="py-2.5 px-3 w-24 text-right">Net</th>
                     <th className="py-2.5 px-2 w-8"></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {items.map((item) => (
-                    <tr key={item.id} className="hover:bg-slate-50/50">
-                      <td className="p-2">
+                    <tr key={item.id} className="hover:bg-slate-50/50 align-top">
+                      <td className="p-2 space-y-1.5">
                         <input
                           type="text"
                           value={item.description}
@@ -515,6 +592,45 @@ export default function NewInvoiceWorkspacePage() {
                           }
                           className="w-full h-8 px-2 rounded-lg border border-slate-200 text-xs text-slate-800 font-medium focus:outline-none focus:border-[#124BFF]"
                         />
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                          <input
+                            type="date"
+                            aria-label="Line service start date"
+                            value={item.startDate || ""}
+                            onChange={(e) => handleItemChange(item.id, "startDate", e.target.value)}
+                            className="h-7 px-1.5 rounded border border-slate-200 bg-white text-slate-600"
+                          />
+                          <span className="text-slate-400">→</span>
+                          <input
+                            type="date"
+                            aria-label="Line service end date"
+                            value={item.endDate || ""}
+                            onChange={(e) => handleItemChange(item.id, "endDate", e.target.value)}
+                            className="h-7 px-1.5 rounded border border-slate-200 bg-white text-slate-600"
+                          />
+                          <select
+                            aria-label="Line discount type"
+                            value={item.discountType || "NONE"}
+                            onChange={(e) => handleItemChange(item.id, "discountType", e.target.value)}
+                            className="h-7 px-1.5 rounded border border-slate-200 bg-white text-slate-600"
+                          >
+                            <option value="NONE">No line disc</option>
+                            <option value="FLAT_RUPEE">Line ₹</option>
+                            <option value="PERCENTAGE">Line %</option>
+                          </select>
+                          {(item.discountType || "NONE") !== "NONE" && (
+                            <input
+                              type="number"
+                              min="0"
+                              aria-label="Line discount value"
+                              value={item.discountValue || 0}
+                              onChange={(e) =>
+                                handleItemChange(item.id, "discountValue", parseFloat(e.target.value) || 0)
+                              }
+                              className="w-16 h-7 px-1.5 rounded border border-slate-200 bg-white text-right font-mono"
+                            />
+                          )}
+                        </div>
                       </td>
                       <td className="p-2">
                         <select
@@ -553,7 +669,7 @@ export default function NewInvoiceWorkspacePage() {
                         />
                       </td>
                       <td className="p-2 text-right font-mono font-bold text-slate-800">
-                        ₹{(item.rate * item.quantity).toLocaleString("en-IN")}
+                        ₹{getLineNet(item).toLocaleString("en-IN")}
                       </td>
                       <td className="p-2 text-center">
                         <button
@@ -663,6 +779,93 @@ export default function NewInvoiceWorkspacePage() {
                 ₹{balancePayable.toLocaleString("en-IN")}
               </span>
             </div>
+
+            {invoiceType !== "CREDIT" && (
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={confirmSplitPayments}
+                      onChange={(e) => setConfirmSplitPayments(e.target.checked)}
+                      className="rounded border-slate-300"
+                    />
+                    <span>Record confirmed split payments upon Issue (never for Draft)</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSplitRows((prev) => [
+                        ...prev,
+                        { id: `sp-${Date.now()}`, mode: "CASH", amountRupees: 0, paymentDate: issueDate, reference: "" },
+                      ])
+                    }
+                    className="text-[11px] font-bold text-[#124BFF] hover:underline"
+                  >
+                    + Add payment row
+                  </button>
+                </div>
+                {splitRows.map((sp) => (
+                  <div key={sp.id} className="grid grid-cols-12 gap-1.5 items-center">
+                    <select
+                      value={sp.mode}
+                      onChange={(e) =>
+                        setSplitRows((prev) =>
+                          prev.map((r) => (r.id === sp.id ? { ...r, mode: e.target.value as typeof sp.mode } : r))
+                        )
+                      }
+                      className="col-span-3 h-7 px-1.5 rounded border border-slate-200 bg-white text-[11px]"
+                    >
+                      <option value="CASH">Cash</option>
+                      <option value="CARD">Card</option>
+                      <option value="UPI_QR">UPI / QR</option>
+                      <option value="BANK_TRANSFER">Bank Transfer</option>
+                      <option value="CHEQUE">Cheque</option>
+                    </select>
+                    <input
+                      type="number"
+                      min="1"
+                      placeholder="₹"
+                      value={sp.amountRupees || ""}
+                      onChange={(e) =>
+                        setSplitRows((prev) =>
+                          prev.map((r) => (r.id === sp.id ? { ...r, amountRupees: parseFloat(e.target.value) || 0 } : r))
+                        )
+                      }
+                      className="col-span-3 h-7 px-2 rounded border border-slate-200 bg-white text-[11px] font-mono text-right"
+                    />
+                    <input
+                      type="date"
+                      value={sp.paymentDate}
+                      onChange={(e) =>
+                        setSplitRows((prev) =>
+                          prev.map((r) => (r.id === sp.id ? { ...r, paymentDate: e.target.value } : r))
+                        )
+                      }
+                      className="col-span-3 h-7 px-1 rounded border border-slate-200 bg-white text-[11px]"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Ref"
+                      value={sp.reference}
+                      onChange={(e) =>
+                        setSplitRows((prev) =>
+                          prev.map((r) => (r.id === sp.id ? { ...r, reference: e.target.value } : r))
+                        )
+                      }
+                      className="col-span-2 h-7 px-1.5 rounded border border-slate-200 bg-white text-[11px]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setSplitRows((prev) => prev.filter((r) => r.id !== sp.id))}
+                      className="col-span-1 text-rose-500 text-center font-bold"
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
@@ -807,6 +1010,7 @@ export default function NewInvoiceWorkspacePage() {
 
             <DynamicCustomFields
               targetModule="BILLING"
+              entityId={draftId || undefined}
               values={customFields}
               onChange={setCustomFields}
             />

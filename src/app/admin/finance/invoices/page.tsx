@@ -14,6 +14,7 @@ import {
   XCircle,
   Send,
   Copy,
+  Pencil,
 } from "lucide-react";
 import { InvoiceEntity, CustomerEntity, ServiceEntity, formatPaise } from "@/types/admin";
 import {
@@ -40,6 +41,12 @@ export default function InvoicesPage() {
   const [gstFilter, setGstFilter] = useState<"ALL" | "GST" | "NON_GST">("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [typeFilter, setTypeFilter] = useState("ALL");
+  const [paymentModeFilter, setPaymentModeFilter] = useState("ALL");
+  const [customerFilter, setCustomerFilter] = useState("ALL");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [minAmountRupees, setMinAmountRupees] = useState("");
+  const [maxAmountRupees, setMaxAmountRupees] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
 
   // Modals
@@ -56,6 +63,12 @@ export default function InvoicesPage() {
           gstFilter,
           status: statusFilter !== "ALL" ? statusFilter : undefined,
           invoiceType: typeFilter !== "ALL" ? typeFilter : undefined,
+          paymentMode: paymentModeFilter !== "ALL" ? paymentModeFilter : undefined,
+          customerId: customerFilter !== "ALL" ? customerFilter : undefined,
+          dateFrom: dateFrom || undefined,
+          dateTo: dateTo || undefined,
+          minAmountPaise: minAmountRupees ? Math.round(Number(minAmountRupees) * 100) : undefined,
+          maxAmountPaise: maxAmountRupees ? Math.round(Number(maxAmountRupees) * 100) : undefined,
           search: searchQuery || undefined,
         }),
         getCustomers(),
@@ -71,7 +84,38 @@ export default function InvoicesPage() {
 
   useEffect(() => {
     loadData();
-  }, [division, gstFilter, statusFilter, typeFilter, searchQuery]);
+  }, [division, gstFilter, statusFilter, typeFilter, paymentModeFilter, customerFilter, dateFrom, dateTo, minAmountRupees, maxAmountRupees, searchQuery]);
+
+  const handleExportCsv = () => {
+    const sanitize = (v: unknown) => {
+      const s = String(v ?? "");
+      const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
+    const header = ["Invoice No", "Issue Date", "Due Date", "Customer", "Division", "Type", "GST", "Total (INR)", "Paid (INR)", "Balance (INR)", "Status", "Payment Mode"];
+    const rows = invoices.map((i) => [
+      i.invoiceNumber,
+      i.issueDate,
+      i.dueDate,
+      i.customerName || "",
+      i.businessDivision,
+      i.invoiceType,
+      i.gstEnabled ? "GST" : "NON_GST",
+      (i.totalPaise / 100).toFixed(2),
+      (i.paidPaise / 100).toFixed(2),
+      (i.balancePaise / 100).toFixed(2),
+      i.status,
+      i.paymentMode || "",
+    ]);
+    const csv = [header, ...rows].map((r) => r.map(sanitize).join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `cenexa-invoices-${division.toLowerCase()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const handleCreateSuccess = async (input: CreateInvoiceInput) => {
     await createInvoice(input);
@@ -194,11 +238,85 @@ export default function InvoicesPage() {
             className="text-xs px-2.5 py-1.5 bg-slate-50 rounded-lg border border-slate-200"
           >
             <option value="ALL">All Statuses</option>
+            <option value="DRAFT">Draft</option>
             <option value="PAID">Paid</option>
             <option value="PART_PAID">Part Paid</option>
             <option value="PENDING">Pending</option>
             <option value="OVERDUE">Overdue</option>
+            <option value="CANCELLED">Cancelled</option>
+            <option value="REFUNDED">Refunded</option>
           </select>
+
+          <select
+            value={paymentModeFilter}
+            onChange={(e) => setPaymentModeFilter(e.target.value)}
+            aria-label="Filter by payment mode"
+            className="text-xs px-2.5 py-1.5 bg-slate-50 rounded-lg border border-slate-200"
+          >
+            <option value="ALL">All Modes</option>
+            <option value="CASH">Cash</option>
+            <option value="CARD">Card</option>
+            <option value="UPI_QR">UPI / QR</option>
+            <option value="BANK_TRANSFER">Bank Transfer</option>
+            <option value="CHEQUE">Cheque</option>
+            <option value="CREDIT">Credit</option>
+          </select>
+
+          <select
+            value={customerFilter}
+            onChange={(e) => setCustomerFilter(e.target.value)}
+            aria-label="Filter by customer"
+            className="text-xs px-2.5 py-1.5 bg-slate-50 rounded-lg border border-slate-200 max-w-[160px]"
+          >
+            <option value="ALL">All Customers</option>
+            {customers.map((c) => (
+              <option key={c.id} value={c.id}>{c.companyName}</option>
+            ))}
+          </select>
+
+          <input
+            type="date"
+            aria-label="Date from"
+            value={dateFrom}
+            onChange={(e) => setDateFrom(e.target.value)}
+            className="text-xs px-2 py-1.5 bg-slate-50 rounded-lg border border-slate-200"
+          />
+          <input
+            type="date"
+            aria-label="Date to"
+            value={dateTo}
+            onChange={(e) => setDateTo(e.target.value)}
+            className="text-xs px-2 py-1.5 bg-slate-50 rounded-lg border border-slate-200"
+          />
+          <input
+            type="number"
+            placeholder="Min ₹"
+            value={minAmountRupees}
+            onChange={(e) => setMinAmountRupees(e.target.value)}
+            className="w-20 text-xs px-2 py-1.5 bg-slate-50 rounded-lg border border-slate-200"
+          />
+          <input
+            type="number"
+            placeholder="Max ₹"
+            value={maxAmountRupees}
+            onChange={(e) => setMaxAmountRupees(e.target.value)}
+            className="w-20 text-xs px-2 py-1.5 bg-slate-50 rounded-lg border border-slate-200"
+          />
+
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="text-xs px-2.5 py-1.5 bg-[#0B1F40] text-white rounded-lg font-semibold inline-flex items-center gap-1"
+          >
+            <Download size={12} /> Export CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="text-xs px-2.5 py-1.5 bg-slate-100 text-slate-700 rounded-lg font-semibold inline-flex items-center gap-1"
+          >
+            <Printer size={12} /> Print
+          </button>
 
           {/* Search Box */}
           <div className="relative min-w-[200px]">
@@ -331,22 +449,31 @@ export default function InvoicesPage() {
                               <Printer size={14} />
                             </button>
                             {inv.status === "DRAFT" && (
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  if (!window.confirm(`Issue draft invoice ${inv.invoiceNumber}?`)) return;
-                                  try {
-                                    await issueDraftInvoice(inv.id);
-                                    await loadData();
-                                  } catch (err) {
-                                    window.alert(err instanceof Error ? err.message : "Failed to issue draft.");
-                                  }
-                                }}
-                                className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition-colors"
-                                title="Issue Draft Invoice"
-                              >
-                                <Send size={14} />
-                              </button>
+                              <>
+                                <Link
+                                  href={`/admin/finance/invoices/new?draftId=${inv.id}`}
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-[#124BFF] hover:bg-blue-50 transition-colors"
+                                  title="Edit Draft Invoice"
+                                >
+                                  <Pencil size={14} />
+                                </Link>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    if (!window.confirm(`Issue draft invoice ${inv.invoiceNumber}?`)) return;
+                                    try {
+                                      await issueDraftInvoice(inv.id);
+                                      await loadData();
+                                    } catch (err) {
+                                      window.alert(err instanceof Error ? err.message : "Failed to issue draft.");
+                                    }
+                                  }}
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition-colors"
+                                  title="Issue Draft Invoice"
+                                >
+                                  <Send size={14} />
+                                </button>
+                              </>
                             )}
                             <button
                               type="button"

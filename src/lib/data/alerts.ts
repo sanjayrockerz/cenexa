@@ -227,7 +227,7 @@ export async function getSystemAlerts(): Promise<{
   }
 
   for (const mtg of meetings) {
-    if (mtg.status === "PLANNED" && mtg.eventDate >= todayStr && mtg.eventDate <= leadLimitStr) {
+    if ((mtg.status === "PLANNED" || mtg.status === "RESCHEDULED") && mtg.eventDate >= todayStr && mtg.eventDate <= leadLimitStr) {
       upcomingDueCount++;
       const desc = `${mtg.eventType} with ${mtg.customerName} on ${mtg.eventDate} at ${mtg.eventTime}`;
       alerts.push({

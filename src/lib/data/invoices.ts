@@ -6,20 +6,28 @@ import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
 import { generateNextCode } from "./code-seq";
 
-const invoiceItemSchema = z.object({
-  serviceId: z.string().optional(),
-  occurrenceId: z.string().optional(),
-  description: z.string().min(1, "Item description is required"),
-  ratePaise: z.number().int().nonnegative(),
-  quantity: z.number().int().positive(),
-  billingTimeline: z.enum(["ONE_TIME", "WEEKLY", "MONTHLY", "YEARLY"]),
-  startDate: z.string().optional(),
-  endDate: z.string().optional(),
-});
+const invoiceItemSchema = z
+  .object({
+    serviceId: z.string().optional(),
+    occurrenceId: z.string().optional(),
+    description: z.string().min(1, "Item description is required"),
+    ratePaise: z.number().int().nonnegative(),
+    quantity: z.number().int().positive(),
+    billingTimeline: z.enum(["ONE_TIME", "WEEKLY", "MONTHLY", "YEARLY"]),
+    startDate: z.string().optional(),
+    endDate: z.string().optional(),
+    discountType: z.enum(["NONE", "FLAT_RUPEE", "PERCENTAGE"]).optional().default("NONE"),
+    discountValue: z.number().nonnegative().optional().default(0),
+  })
+  .refine(
+    (it) => !it.startDate || !it.endDate || it.endDate >= it.startDate,
+    "Line end date cannot be earlier than line start date"
+  );
 
 const splitPaymentSchema = z.object({
   mode: z.enum(["CASH", "CARD", "UPI_QR", "BANK_TRANSFER", "CHEQUE"]),
   amountPaise: z.number().int().positive(),
+  paymentDate: z.string().optional(),
   reference: z.string().optional(),
 });
 
@@ -43,18 +51,24 @@ const createInvoiceSchema = z.object({
     .enum(["CASH", "CARD", "UPI_QR", "BANK_TRANSFER", "CHEQUE", "CREDIT", "SPLIT"])
     .optional(),
   splitDetails: z.array(splitPaymentSchema).optional(),
+  confirmSplitPayments: z.boolean().optional().default(false),
   advanceAppliedPaise: z.number().int().nonnegative().optional(),
   isDraft: z.boolean().optional(),
   notes: z.string().optional(),
 });
 
-export type CreateInvoiceInput = z.infer<typeof createInvoiceSchema>;
+export type CreateInvoiceInput = z.input<typeof createInvoiceSchema>;
 
 export interface InvoiceFilters {
   division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT";
   status?: InvoiceEntity["status"] | "ALL" | string;
   invoiceType?: string;
   gstFilter?: string;
+  paymentMode?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  minAmountPaise?: number;
+  maxAmountPaise?: number;
   customerId?: string;
   search?: string;
 }
@@ -131,11 +145,31 @@ export async function getInvoices(filters?: InvoiceFilters): Promise<InvoiceEnti
   if (filters?.customerId) {
     query = query.eq("customer_id", filters.customerId);
   }
+  if (filters?.gstFilter === "GST") {
+    query = query.eq("gst_enabled", true);
+  } else if (filters?.gstFilter === "NON_GST") {
+    query = query.eq("gst_enabled", false);
+  }
+  if (filters?.dateFrom) {
+    query = query.gte("issue_date", filters.dateFrom);
+  }
+  if (filters?.dateTo) {
+    query = query.lte("issue_date", filters.dateTo);
+  }
+  if (filters?.minAmountPaise !== undefined && filters.minAmountPaise >= 0) {
+    query = query.gte("total_paise", filters.minAmountPaise);
+  }
+  if (filters?.maxAmountPaise !== undefined && filters.maxAmountPaise >= 0) {
+    query = query.lte("total_paise", filters.maxAmountPaise);
+  }
 
-  const [{ data: rows, error }, { data: cusRows }, { data: itemRows }] = await Promise.all([
+  const [{ data: rows, error }, { data: cusRows }, { data: itemRows }, { data: payRows }] = await Promise.all([
     query,
     supabase.from("customers").select("id, company_name, gstin"),
     supabase.from("invoice_items").select("*"),
+    filters?.paymentMode && filters.paymentMode !== "ALL"
+      ? supabase.from("payments").select("invoice_id, payment_mode").eq("payment_mode", filters.paymentMode)
+      : Promise.resolve({ data: [] as { invoice_id: string | null; payment_mode: string }[] }),
   ]);
 
   if (error) {
@@ -161,6 +195,9 @@ export async function getInvoices(filters?: InvoiceFilters): Promise<InvoiceEnti
       billingTimeline: String(it.billing_timeline) as InvoiceItemEntity["billingTimeline"],
       startDate: it.start_date ? String(it.start_date) : undefined,
       endDate: it.end_date ? String(it.end_date) : undefined,
+      discountType: it.discount_type ? (String(it.discount_type) as InvoiceItemEntity["discountType"]) : "NONE",
+      discountValue: it.discount_value !== null && it.discount_value !== undefined ? Number(it.discount_value) : 0,
+      discountPaise: Number(it.discount_paise || 0),
       amountPaise: Number(it.amount_paise || 0),
     });
     itemsMap.set(invId, arr);
@@ -169,6 +206,20 @@ export async function getInvoices(filters?: InvoiceFilters): Promise<InvoiceEnti
   let list = ((rows || []) as Record<string, unknown>[]).map((r) =>
     mapInvoiceRow(r, cusMap, itemsMap)
   );
+
+  if (filters?.paymentMode && filters.paymentMode !== "ALL") {
+    const paidInvIds = new Set(
+      ((payRows || []) as { invoice_id: string | null }[])
+        .map((p) => p.invoice_id)
+        .filter((x): x is string => Boolean(x))
+    );
+    list = list.filter(
+      (i) =>
+        i.paymentMode === filters.paymentMode ||
+        paidInvIds.has(i.id) ||
+        (i.splitDetails || []).some((s) => s.mode === filters.paymentMode)
+    );
+  }
 
   if (filters?.search && filters.search.trim() !== "") {
     const q = filters.search.toLowerCase().trim();
@@ -234,10 +285,26 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceE
     gstin: cusRow.gstin ? String(cusRow.gstin) : "",
   };
 
-  const computedItems = parsed.items.map((item) => ({
-    ...item,
-    amountPaise: Math.round(item.ratePaise * item.quantity),
-  }));
+  const computedItems = parsed.items.map((item) => {
+    const grossPaise = Math.round(item.ratePaise * item.quantity);
+    let lineDisc = 0;
+    if (item.discountType === "FLAT_RUPEE" && item.discountValue) {
+      lineDisc = Math.round(item.discountValue * 100);
+    } else if (item.discountType === "PERCENTAGE" && item.discountValue) {
+      if (item.discountValue > 100) {
+        throw new Error(`Line percentage discount cannot exceed 100% for "${item.description}".`);
+      }
+      lineDisc = Math.round((grossPaise * item.discountValue) / 100);
+    }
+    if (lineDisc > grossPaise) {
+      throw new Error(`Line discount exceeds gross amount for "${item.description}".`);
+    }
+    return {
+      ...item,
+      discountPaise: lineDisc,
+      amountPaise: grossPaise - lineDisc,
+    };
+  });
   const subtotalPaise = computedItems.reduce((sum, i) => sum + i.amountPaise, 0);
 
   let discountPaise = 0;
@@ -339,9 +406,36 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceE
       billing_timeline: i.billingTimeline,
       start_date: i.startDate || null,
       end_date: i.endDate || null,
+      discount_type: i.discountType || "NONE",
+      discount_value: i.discountValue ?? 0,
+      discount_paise: i.discountPaise || 0,
       amount_paise: i.amountPaise,
     })) as never
   );
+
+  // Inline split-payment execution ONLY when issued (never for DRAFT) AND explicitly confirmed
+  if (!parsed.isDraft && parsed.confirmSplitPayments && parsed.splitDetails && parsed.splitDetails.length > 0) {
+    const totalSplit = parsed.splitDetails.reduce((s, r) => s + r.amountPaise, 0);
+    if (totalSplit > balancePaise) {
+      throw new Error(`Confirmed split payments (${totalSplit} paise) exceed invoice payable balance (${balancePaise} paise).`);
+    }
+    for (const [idx, sp] of parsed.splitDetails.entries()) {
+      const { error: spErr } = await supabase.rpc("record_payment_atomic", {
+        p_invoice_id: invoiceId,
+        p_customer_id: parsed.customerId,
+        p_business_division: parsed.businessDivision,
+        p_amount_paise: sp.amountPaise,
+        p_payment_mode: sp.mode,
+        p_payment_date: sp.paymentDate || parsed.issueDate,
+        p_reference_note: sp.reference?.trim() || `Split #${idx + 1}`,
+        p_allocation_type: "DIRECT_INVOICE",
+        p_idempotency_key: `inv:${invoiceId}:split:${idx}:${sp.mode}:${sp.amountPaise}`,
+      } as never);
+      if (spErr) {
+        throw new Error(`Invoice ${invoiceNumber} issued, but split payment #${idx + 1} failed: ${spErr.message}`);
+      }
+    }
+  }
 
   // Claim any linked billing_occurrences so they cannot be invoiced twice
   const occIds = computedItems.map((i) => i.occurrenceId).filter((x): x is string => Boolean(x));
@@ -388,6 +482,130 @@ export async function issueDraftInvoice(id: string): Promise<InvoiceEntity> {
     entityType: "INVOICE",
     entityId: id,
     metadata: { invoiceNumber: inv.invoiceNumber },
+  });
+
+  return (await getInvoiceById(id))!;
+}
+
+export async function updateDraftInvoice(
+  id: string,
+  input: CreateInvoiceInput
+): Promise<InvoiceEntity> {
+  const parsed = createInvoiceSchema.parse({ ...input, isDraft: true });
+  const { supabase } = await requireAdminSession();
+
+  const existing = await getInvoiceById(id);
+  if (!existing) throw new Error("Draft invoice not found.");
+  if (existing.status !== "DRAFT") {
+    throw new Error("Issued invoices cannot be edited directly; cancel and reissue instead.");
+  }
+
+  const computedItems = parsed.items.map((item) => {
+    const grossPaise = Math.round(item.ratePaise * item.quantity);
+    let lineDisc = 0;
+    if (item.discountType === "FLAT_RUPEE" && item.discountValue) {
+      lineDisc = Math.round(item.discountValue * 100);
+    } else if (item.discountType === "PERCENTAGE" && item.discountValue) {
+      if (item.discountValue > 100) {
+        throw new Error(`Line percentage discount cannot exceed 100% for "${item.description}".`);
+      }
+      lineDisc = Math.round((grossPaise * item.discountValue) / 100);
+    }
+    if (lineDisc > grossPaise) {
+      throw new Error(`Line discount exceeds gross amount for "${item.description}".`);
+    }
+    return {
+      ...item,
+      discountPaise: lineDisc,
+      amountPaise: grossPaise - lineDisc,
+    };
+  });
+  const subtotalPaise = computedItems.reduce((sum, i) => sum + i.amountPaise, 0);
+
+  let discountPaise = 0;
+  if (parsed.discountType === "FLAT_RUPEE" && parsed.discountValue) {
+    discountPaise = Math.round(parsed.discountValue * 100);
+  } else if (parsed.discountType === "PERCENTAGE" && parsed.discountValue) {
+    discountPaise = Math.round((subtotalPaise * parsed.discountValue) / 100);
+  }
+  discountPaise = Math.min(discountPaise, subtotalPaise);
+
+  const taxablePaise = subtotalPaise - discountPaise;
+  let cgstPaise = 0;
+  let sgstPaise = 0;
+  let igstPaise = 0;
+  let totalTaxPaise = 0;
+  if (parsed.gstEnabled) {
+    const rate = parsed.gstRatePercent ?? 18;
+    totalTaxPaise = Math.round((taxablePaise * rate) / 100);
+    if (parsed.gstType === "INTER_STATE") {
+      igstPaise = totalTaxPaise;
+    } else {
+      cgstPaise = Math.floor(totalTaxPaise / 2);
+      sgstPaise = totalTaxPaise - cgstPaise;
+    }
+  }
+  const totalPaise = taxablePaise + totalTaxPaise;
+
+  const { error: updErr } = await supabase
+    .from("invoices")
+    .update({
+      customer_id: parsed.customerId,
+      project_id: parsed.projectId || null,
+      agreement_id: parsed.agreementId || null,
+      business_division: parsed.businessDivision,
+      invoice_type: parsed.invoiceType,
+      subtotal_paise: subtotalPaise,
+      discount_type: parsed.discountType || null,
+      discount_value: parsed.discountValue ?? null,
+      discount_paise: discountPaise,
+      gst_enabled: parsed.gstEnabled,
+      gst_type: parsed.gstType || null,
+      gst_rate_percent: parsed.gstRatePercent ?? 18,
+      cgst_paise: cgstPaise,
+      sgst_paise: sgstPaise,
+      igst_paise: igstPaise,
+      total_tax_paise: totalTaxPaise,
+      total_paise: totalPaise,
+      balance_paise: totalPaise,
+      issue_date: parsed.issueDate,
+      due_date: parsed.dueDate,
+      payment_terms: parsed.paymentTerms || null,
+      terms_and_conditions: parsed.termsAndConditions || null,
+      payment_mode: parsed.paymentMode || null,
+      split_details: parsed.splitDetails || null,
+      notes: parsed.notes || null,
+      updated_at: new Date().toISOString(),
+    } as never)
+    .eq("id", id)
+    .eq("status", "DRAFT");
+
+  if (updErr) throw new Error(updErr.message);
+
+  await supabase.from("invoice_items").delete().eq("invoice_id", id);
+  await supabase.from("invoice_items").insert(
+    computedItems.map((i) => ({
+      invoice_id: id,
+      service_id: i.serviceId || null,
+      occurrence_id: i.occurrenceId || null,
+      description: i.description,
+      rate_paise: i.ratePaise,
+      quantity: i.quantity,
+      billing_timeline: i.billingTimeline,
+      start_date: i.startDate || null,
+      end_date: i.endDate || null,
+      discount_type: i.discountType || "NONE",
+      discount_value: i.discountValue ?? 0,
+      discount_paise: i.discountPaise || 0,
+      amount_paise: i.amountPaise,
+    })) as never
+  );
+
+  await recordAudit({
+    action: "UPDATE_INVOICE_DRAFT",
+    entityType: "INVOICE",
+    entityId: id,
+    metadata: { invoiceNumber: existing.invoiceNumber, oldTotalPaise: existing.totalPaise, newTotalPaise: totalPaise },
   });
 
   return (await getInvoiceById(id))!;

@@ -1,12 +1,13 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Clock, Plus, CheckCircle2, AlertCircle, ChevronDown, ChevronRight, Check } from "lucide-react";
+import { Clock, Plus, CheckCircle2, AlertCircle, ChevronDown, ChevronRight, Check, Pencil } from "lucide-react";
 import { AdvanceOrderEntity, CustomerEntity, formatPaise, rupeesToPaise } from "@/types/admin";
 import {
   getAdvanceOrders,
   createAdvanceOrder,
   markAdvanceInstalmentPaid,
+  editAdvanceOrder,
   CreateAdvanceOrderInput,
 } from "@/lib/data/advances";
 import { getCustomers } from "@/lib/data/customers";
@@ -31,6 +32,12 @@ export default function AdvancesPage() {
     return d.toISOString().split("T")[0];
   });
   const [notes, setNotes] = useState("");
+  const [editingAdv, setEditingAdv] = useState<AdvanceOrderEntity | null>(null);
+  const [editTotalRupees, setEditTotalRupees] = useState(0);
+  const [editNotes, setEditNotes] = useState("");
+  const [editReason, setEditReason] = useState("");
+  const [editPendingInsts, setEditPendingInsts] = useState<{ amountRupees: number; dueDate: string }[]>([]);
+  const [editError, setEditError] = useState<string | null>(null);
 
   const loadData = async () => {
     const [advData, cusData] = await Promise.all([getAdvanceOrders(division), getCustomers()]);
@@ -304,12 +311,154 @@ export default function AdvancesPage() {
                       <strong>Notes:</strong> {adv.notes}
                     </div>
                   )}
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingAdv(adv);
+                        setEditTotalRupees(adv.totalOrderValuePaise / 100);
+                        setEditNotes(adv.notes || "");
+                        setEditReason("");
+                        setEditError(null);
+                        setEditPendingInsts(
+                          adv.instalments
+                            .filter((i) => i.status !== "PAID")
+                            .map((i) => ({ amountRupees: i.amountPaise / 100, dueDate: i.dueDate }))
+                        );
+                      }}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      <Pencil size={12} /> Edit Order / Schedule
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
           );
         })}
       </div>
+
+      {/* Edit Advance Order Modal (P1.6) */}
+      {editingAdv && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-lg p-6 space-y-4">
+            <h2 className="text-base font-bold text-slate-900">Edit Advance Order {editingAdv.advanceNumber}</h2>
+            {editError && <div className="p-2 rounded bg-rose-50 text-xs text-rose-700 font-semibold">{editError}</div>}
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setEditError(null);
+                try {
+                  await editAdvanceOrder({
+                    advanceId: editingAdv.id,
+                    totalOrderValuePaise: rupeesToPaise(editTotalRupees),
+                    notes: editNotes,
+                    reason: editReason,
+                    pendingInstalments: editPendingInsts.map((x) => ({
+                      amountPaise: rupeesToPaise(x.amountRupees),
+                      dueDate: x.dueDate,
+                    })),
+                  });
+                  setEditingAdv(null);
+                  await loadData();
+                } catch (err) {
+                  setEditError(err instanceof Error ? err.message : "Failed to update advance order.");
+                }
+              }}
+              className="space-y-3 text-xs"
+            >
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Total Order Value (₹)</label>
+                  <input
+                    type="number"
+                    required
+                    min={editingAdv.receivedPaise / 100}
+                    value={editTotalRupees}
+                    onChange={(e) => setEditTotalRupees(Number(e.target.value))}
+                    className="w-full h-9 px-3 rounded-lg border border-slate-200 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Audit Reason *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Reason for amendment"
+                    value={editReason}
+                    onChange={(e) => setEditReason(e.target.value)}
+                    className="w-full h-9 px-3 rounded-lg border border-slate-200"
+                  />
+                </div>
+              </div>
+              <div className="space-y-2">
+                <div className="flex justify-between items-center">
+                  <span className="font-semibold text-slate-700">Pending Instalments</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditPendingInsts((p) => [
+                        ...p,
+                        { amountRupees: 0, dueDate: new Date().toISOString().slice(0, 10) },
+                      ])
+                    }
+                    className="text-[#124BFF] font-bold hover:underline"
+                  >
+                    + Add Instalment
+                  </button>
+                </div>
+                {editPendingInsts.map((inst, idx) => (
+                  <div key={idx} className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min="1"
+                      value={inst.amountRupees}
+                      onChange={(e) =>
+                        setEditPendingInsts((p) =>
+                          p.map((r, i) => (i === idx ? { ...r, amountRupees: Number(e.target.value) } : r))
+                        )
+                      }
+                      className="flex-1 h-8 px-2 rounded border border-slate-200 font-mono"
+                    />
+                    <input
+                      type="date"
+                      value={inst.dueDate}
+                      onChange={(e) =>
+                        setEditPendingInsts((p) =>
+                          p.map((r, i) => (i === idx ? { ...r, dueDate: e.target.value } : r))
+                        )
+                      }
+                      className="h-8 px-2 rounded border border-slate-200"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setEditPendingInsts((p) => p.filter((_, i) => i !== idx))}
+                      className="text-rose-500 font-bold px-1"
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <input
+                type="text"
+                placeholder="Notes"
+                value={editNotes}
+                onChange={(e) => setEditNotes(e.target.value)}
+                className="w-full h-9 px-3 rounded-lg border border-slate-200"
+              />
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setEditingAdv(null)} className="px-4 py-2 rounded-lg border border-slate-200 font-semibold">
+                  Cancel
+                </button>
+                <button type="submit" className="px-4 py-2 rounded-lg bg-[#124BFF] text-white font-bold">
+                  Save Changes
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Create Advance Modal */}
       {isModalOpen && (

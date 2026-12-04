@@ -439,6 +439,7 @@ export function formatPaise(paise: number): string {
 export interface SplitPaymentDetail {
   mode: "CASH" | "CARD" | "UPI_QR" | "BANK_TRANSFER" | "CHEQUE";
   amountPaise: number;
+  paymentDate?: string;
   reference?: string;
 }
 
@@ -452,6 +453,9 @@ export interface InvoiceItemEntity {
   billingTimeline: "ONE_TIME" | "WEEKLY" | "MONTHLY" | "YEARLY";
   startDate?: string;
   endDate?: string;
+  discountType?: "NONE" | "FLAT_RUPEE" | "PERCENTAGE";
+  discountValue?: number;
+  discountPaise?: number;
   amountPaise: number;
 }
 

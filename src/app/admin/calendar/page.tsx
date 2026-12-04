@@ -3,7 +3,12 @@
 import { useState, useEffect } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
 import { CalendarEventEntity, CustomerEntity } from "@/types/admin";
-import { getCalendarEvents, createCalendarEvent, updateCalendarEventStatus } from "@/lib/data/calendar";
+import {
+  getCalendarEvents,
+  createCalendarEvent,
+  updateCalendarEventStatus,
+  rescheduleCalendarEvent,
+} from "@/lib/data/calendar";
 import { getCustomers } from "@/lib/data/customers";
 import {
   Clock,
@@ -11,6 +16,7 @@ import {
   Camera,
   FileCheck,
   Calendar as CalendarIcon,
+  CalendarClock,
   Plus,
   X,
   MapPin,
@@ -34,6 +40,38 @@ export default function CalendarPage() {
   const [formWorker, setFormWorker] = useState("Kiran S.");
   const [formLocation, setFormLocation] = useState("");
   const [formNotes, setFormNotes] = useState("");
+
+  // Reschedule Modal State
+  const [rescheduleEvent, setRescheduleEvent] = useState<CalendarEventEntity | null>(null);
+  const [rescheduleDate, setRescheduleDate] = useState("");
+  const [rescheduleTime, setRescheduleTime] = useState("");
+  const [rescheduleNotes, setRescheduleNotes] = useState("");
+  const [rescheduling, setRescheduling] = useState(false);
+
+  const openRescheduleModal = (ev: CalendarEventEntity) => {
+    setRescheduleEvent(ev);
+    setRescheduleDate(ev.eventDate);
+    setRescheduleTime(ev.eventTime || "");
+    setRescheduleNotes(ev.notes || "");
+  };
+
+  const handleRescheduleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rescheduleEvent || !rescheduleDate || rescheduling) return;
+    setRescheduling(true);
+    try {
+      await rescheduleCalendarEvent(
+        rescheduleEvent.id,
+        rescheduleDate,
+        rescheduleTime || undefined,
+        rescheduleNotes || undefined
+      );
+      setRescheduleEvent(null);
+      await loadData();
+    } finally {
+      setRescheduling(false);
+    }
+  };
 
   const loadData = async () => {
     const [evs, custs] = await Promise.all([getCalendarEvents(), getCustomers()]);
@@ -237,6 +275,16 @@ export default function CalendarPage() {
                       {ev.status}
                     </span>
 
+                    {ev.status !== "DONE" && (
+                      <button
+                        type="button"
+                        onClick={() => openRescheduleModal(ev)}
+                        className="px-2.5 py-1 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100 text-[11px] font-semibold inline-flex items-center gap-1"
+                      >
+                        <CalendarClock size={12} /> Reschedule
+                      </button>
+                    )}
+
                     {ev.status !== "DONE" ? (
                       <button
                         type="button"
@@ -407,6 +455,74 @@ export default function CalendarPage() {
                   className="px-5 py-2 rounded-lg bg-[#124BFF] hover:bg-blue-700 text-white font-bold shadow-2xs"
                 >
                   Schedule Event
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Reschedule Event Modal */}
+      {rescheduleEvent && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-100 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <h3 className="font-bold text-base text-[#0B1F40]">Reschedule Event</h3>
+              <button
+                type="button"
+                onClick={() => setRescheduleEvent(null)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleRescheduleSubmit} className="space-y-3.5 text-xs">
+              <p className="text-slate-600 font-semibold">{rescheduleEvent.title}</p>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1">New Date *</label>
+                  <input
+                    type="date"
+                    required
+                    value={rescheduleDate}
+                    onChange={(e) => setRescheduleDate(e.target.value)}
+                    className="w-full h-9 rounded-lg border border-slate-200 px-3 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1">New Time</label>
+                  <input
+                    type="text"
+                    value={rescheduleTime}
+                    onChange={(e) => setRescheduleTime(e.target.value)}
+                    placeholder="e.g. 03:30 PM"
+                    className="w-full h-9 rounded-lg border border-slate-200 px-3"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">Reschedule Reason / Notes</label>
+                <textarea
+                  rows={2}
+                  value={rescheduleNotes}
+                  onChange={(e) => setRescheduleNotes(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 p-2.5"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setRescheduleEvent(null)}
+                  className="px-4 py-2 rounded-lg border border-slate-200 text-slate-600 font-semibold hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={rescheduling}
+                  className="px-5 py-2 rounded-lg bg-[#124BFF] hover:bg-blue-700 text-white font-bold shadow-2xs disabled:opacity-50"
+                >
+                  {rescheduling ? "Rescheduling..." : "Confirm Reschedule"}
                 </button>
               </div>
             </form>

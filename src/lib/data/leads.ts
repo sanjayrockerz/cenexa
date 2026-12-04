@@ -110,6 +110,79 @@ export async function updateLeadStage(
   return all.find((l) => l.id === id) || null;
 }
 
+export async function updateLead(
+  id: string,
+  input: {
+    name: string;
+    company: string;
+    phone: string;
+    email?: string;
+    source: string;
+    businessDivision: LeadEntity["businessDivision"];
+    stage: LeadEntity["stage"];
+    estimatedValuePaise: number;
+    nextFollowUpDate?: string;
+    remarks?: string;
+    callNote?: string;
+    callLogType?: "CALL" | "MESSAGE" | "NOTE";
+    assignedWorkerId?: string | null;
+  }
+): Promise<LeadEntity | null> {
+  if (!input.name.trim() || !input.company.trim() || !input.phone.trim()) {
+    throw new Error("Lead name, company, and phone are required.");
+  }
+  if (!Number.isInteger(input.estimatedValuePaise) || input.estimatedValuePaise < 0) {
+    throw new Error("Estimated value must be a non-negative integer in paise.");
+  }
+
+  const { session, supabase } = await requireAdminSession();
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  const logTag = input.callLogType || "CALL";
+  const baseRemarks = input.remarks?.trim() || "";
+  const callLine = input.callNote?.trim() ? `[${dateStamp} ${logTag}] ${input.callNote.trim()}` : "";
+  const combinedRemarks = [callLine, baseRemarks].filter(Boolean).join("\n") || null;
+
+  const patch: Record<string, unknown> = {
+    name: input.name.trim(),
+    company: input.company.trim(),
+    phone: input.phone.trim(),
+    email: input.email?.trim() || null,
+    source: input.source.trim() || "DIRECT",
+    business_division: input.businessDivision,
+    stage: input.stage,
+    estimated_value_paise: input.estimatedValuePaise,
+    next_follow_up_date: input.nextFollowUpDate || null,
+    remarks: combinedRemarks,
+  };
+  if (input.assignedWorkerId !== undefined) {
+    patch.assigned_worker_id = input.assignedWorkerId || null;
+  }
+
+  const { error } = await supabase
+    .from("leads")
+    .update(patch as never)
+    .eq("id", id);
+
+  if (error) throw new Error(`Failed to update lead: ${error.message}`);
+
+  await recordAudit({
+    action: "UPDATE_LEAD",
+    entityType: "LEAD",
+    entityId: id,
+    metadata: {
+      actor: session.profile.email,
+      stage: input.stage,
+      nextFollowUpDate: input.nextFollowUpDate || null,
+      callLogType: logTag,
+      callNote: input.callNote?.trim() || null,
+      assignedWorkerId: input.assignedWorkerId ?? undefined,
+    },
+  });
+
+  const all = await getLeads();
+  return all.find((l) => l.id === id) || null;
+}
+
 export async function convertLeadToCustomer(leadId: string): Promise<CustomerEntity | null> {
   const { supabase } = await requireAdminSession();
   const { data: leadRow, error: leadErr } = await supabase

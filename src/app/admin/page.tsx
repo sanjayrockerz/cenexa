@@ -15,6 +15,8 @@ import {
   TrendingUp,
   UserCheck,
   AlertCircle,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { BusinessLine, Transaction, ProjectEntity, formatPaise } from "@/types/admin";
 import { getDashboardOverviewData } from "@/lib/data/dashboard-metrics";
@@ -37,6 +39,7 @@ export default function AdminDashboardPage() {
   const [error, setError] = useState<string | null>(null);
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [realProjects, setRealProjects] = useState<ProjectEntity[]>([]);
+  const [openBreakdown, setOpenBreakdown] = useState<"ADVANCE" | "CREDIT" | "EMI" | null>(null);
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
@@ -215,6 +218,180 @@ export default function AdminDashboardPage() {
           <UserCheck size={20} className="text-violet-600" />
         </Link>
       </div>
+
+      {/* Section 4.3 / 5.2 / 8.1: Interactive Advance, Credit & EMI Breakdown Dropdowns + Payment Modes */}
+      {overview && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {/* Advance Breakdown Card */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
+              <button
+                type="button"
+                onClick={() => setOpenBreakdown(openBreakdown === "ADVANCE" ? null : "ADVANCE")}
+                className="w-full flex items-center justify-between text-left"
+              >
+                <div>
+                  <p className="text-[11px] font-bold uppercase text-slate-400">
+                    Active Advance Orders ({overview.obligationBreakdowns.advances.activeCount})
+                  </p>
+                  <p className="text-lg font-black text-[#0B1F40] mt-0.5 tabular-nums">
+                    {formatPaise(overview.obligationBreakdowns.advances.activeRemainingPaise)} due
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Historical Collected: {formatPaise(overview.obligationBreakdowns.advances.historicalReceivedPaise)}
+                  </p>
+                </div>
+                {openBreakdown === "ADVANCE" ? <ChevronUp size={18} className="text-slate-500" /> : <ChevronDown size={18} className="text-slate-500" />}
+              </button>
+            </div>
+
+            {/* Credit / Receivables Breakdown Card */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
+              <button
+                type="button"
+                onClick={() => setOpenBreakdown(openBreakdown === "CREDIT" ? null : "CREDIT")}
+                className="w-full flex items-center justify-between text-left"
+              >
+                <div>
+                  <p className="text-[11px] font-bold uppercase text-slate-400">
+                    Active Credit &amp; Receivables ({overview.obligationBreakdowns.credits.activeCount})
+                  </p>
+                  <p className="text-lg font-black text-[#0B1F40] mt-0.5 tabular-nums">
+                    {formatPaise(overview.obligationBreakdowns.credits.activeRemainingPaise)} due
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Credit Collected: {formatPaise(overview.obligationBreakdowns.credits.historicalCollectedPaise)}
+                  </p>
+                </div>
+                {openBreakdown === "CREDIT" ? <ChevronUp size={18} className="text-slate-500" /> : <ChevronDown size={18} className="text-slate-500" />}
+              </button>
+            </div>
+
+            {/* EMI Breakdown Card */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
+              <button
+                type="button"
+                onClick={() => setOpenBreakdown(openBreakdown === "EMI" ? null : "EMI")}
+                className="w-full flex items-center justify-between text-left"
+              >
+                <div>
+                  <p className="text-[11px] font-bold uppercase text-slate-400">
+                    Active EMI Plans ({overview.obligationBreakdowns.emis.activeCount})
+                  </p>
+                  <p className="text-lg font-black text-[#0B1F40] mt-0.5 tabular-nums">
+                    {formatPaise(overview.obligationBreakdowns.emis.activeRemainingPaise)} due
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    EMI Collected: {formatPaise(overview.obligationBreakdowns.emis.historicalCollectedPaise)}
+                  </p>
+                </div>
+                {openBreakdown === "EMI" ? <ChevronUp size={18} className="text-slate-500" /> : <ChevronDown size={18} className="text-slate-500" />}
+              </button>
+            </div>
+          </div>
+
+          {openBreakdown && (
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3 text-xs">
+              <div className="flex items-center justify-between">
+                <h3 className="font-extrabold text-sm text-[#0B1F40]">
+                  {openBreakdown === "ADVANCE"
+                    ? "Active Advance Orders Breakdown"
+                    : openBreakdown === "CREDIT"
+                    ? "Active Credit & Outstanding Invoices Breakdown"
+                    : "Active EMI Plans Breakdown"}
+                </h3>
+                <Link
+                  href={
+                    openBreakdown === "ADVANCE"
+                      ? "/admin/finance/advances"
+                      : openBreakdown === "CREDIT"
+                      ? "/admin/finance/invoices"
+                      : "/admin/finance/credit-emi"
+                  }
+                  className="text-[11px] font-bold text-[#124BFF] hover:underline"
+                >
+                  Open Full Register →
+                </Link>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left">
+                  <thead className="border-b border-slate-100 text-[10px] uppercase text-slate-400">
+                    <tr>
+                      <th className="py-2 pr-3">Reference</th>
+                      <th className="py-2 pr-3">Customer</th>
+                      <th className="py-2 pr-3">Timeline / Due</th>
+                      <th className="py-2 pr-3 text-right">Collected</th>
+                      <th className="py-2 pr-3 text-right">Outstanding</th>
+                      <th className="py-2 text-right">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {openBreakdown === "ADVANCE" &&
+                      (overview.obligationBreakdowns.advances.items.length === 0 ? (
+                        <tr><td colSpan={6} className="py-4 text-center text-slate-400">No active unpaid advance orders.</td></tr>
+                      ) : (
+                        overview.obligationBreakdowns.advances.items.map((a) => (
+                          <tr key={a.id}>
+                            <td className="py-2 pr-3 font-mono font-bold text-[#124BFF]">{a.advanceNumber}</td>
+                            <td className="py-2 pr-3 font-semibold text-slate-800">{a.customerName}</td>
+                            <td className="py-2 pr-3 text-slate-500">{a.nextDueDate}</td>
+                            <td className="py-2 pr-3 text-right tabular-nums text-emerald-700">{formatPaise(a.receivedPaise)}</td>
+                            <td className="py-2 pr-3 text-right tabular-nums font-bold text-slate-900">{formatPaise(a.balancePaise)}</td>
+                            <td className="py-2 text-right text-[10px] font-bold text-slate-600">{a.status}</td>
+                          </tr>
+                        ))
+                      ))}
+                    {openBreakdown === "CREDIT" &&
+                      (overview.obligationBreakdowns.credits.items.length === 0 ? (
+                        <tr><td colSpan={6} className="py-4 text-center text-slate-400">No active unpaid credit/receivable invoices.</td></tr>
+                      ) : (
+                        overview.obligationBreakdowns.credits.items.map((i) => (
+                          <tr key={i.id}>
+                            <td className="py-2 pr-3 font-mono font-bold text-[#124BFF]">{i.invoiceNumber}</td>
+                            <td className="py-2 pr-3 font-semibold text-slate-800">{i.customerName}</td>
+                            <td className="py-2 pr-3 text-slate-500">{i.dueDate}</td>
+                            <td className="py-2 pr-3 text-right tabular-nums text-emerald-700">{formatPaise(i.paidPaise)}</td>
+                            <td className="py-2 pr-3 text-right tabular-nums font-bold text-slate-900">{formatPaise(i.balancePaise)}</td>
+                            <td className="py-2 text-right text-[10px] font-bold text-slate-600">{i.status}</td>
+                          </tr>
+                        ))
+                      ))}
+                    {openBreakdown === "EMI" &&
+                      (overview.obligationBreakdowns.emis.items.length === 0 ? (
+                        <tr><td colSpan={6} className="py-4 text-center text-slate-400">No active unpaid EMI plans.</td></tr>
+                      ) : (
+                        overview.obligationBreakdowns.emis.items.map((e) => (
+                          <tr key={e.id}>
+                            <td className="py-2 pr-3 font-mono font-bold text-[#124BFF]">{e.emiNumber}</td>
+                            <td className="py-2 pr-3 font-semibold text-slate-800">{e.customerName}</td>
+                            <td className="py-2 pr-3 text-slate-500">{e.nextDueDate} ({e.paidInstalments}/{e.totalInstalments})</td>
+                            <td className="py-2 pr-3 text-right tabular-nums text-emerald-700">{formatPaise(e.collectedPaise)}</td>
+                            <td className="py-2 pr-3 text-right tabular-nums font-bold text-slate-900">{formatPaise(e.remainingPaise)}</td>
+                            <td className="py-2 text-right text-[10px] font-bold text-slate-600">{e.status}</td>
+                          </tr>
+                        ))
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Payment-Mode Source Breakdown Bar */}
+          {fin && (
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <span className="font-bold text-[#0B1F40]">Collection Source Breakdown:</span>
+              <div className="flex flex-wrap items-center gap-4 text-slate-600 tabular-nums">
+                <span>UPI / QR: <strong>{formatPaise(fin.paymentMethodsBreakdown.upiPaise)}</strong></span>
+                <span>Bank Transfer: <strong>{formatPaise(fin.paymentMethodsBreakdown.bankPaise)}</strong></span>
+                <span>Cash: <strong>{formatPaise(fin.paymentMethodsBreakdown.cashPaise)}</strong></span>
+                <span>Card: <strong>{formatPaise(fin.paymentMethodsBreakdown.cardPaise)}</strong></span>
+                <span>Cheque: <strong>{formatPaise(fin.paymentMethodsBreakdown.chequePaise)}</strong></span>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Main Content Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

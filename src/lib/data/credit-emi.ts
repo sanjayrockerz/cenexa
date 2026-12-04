@@ -263,3 +263,105 @@ export async function recordEmiInstalmentCollection(input: {
     await supabase.from("emi_plans").update({ status: "COMPLETED" } as never).eq("id", p.id);
   }
 }
+
+export async function amendEmiSchedule(input: {
+  emiId: string;
+  reason: string;
+  updates: { instalmentId: string; dueDate: string; amountPaise: number }[];
+}): Promise<void> {
+  const { session, supabase } = await requireAdminSession();
+  if (!input.reason?.trim()) throw new Error("Audit reason is required to amend an EMI schedule.");
+
+  const { data: plan } = await supabase.from("emi_plans").select("*").eq("id", input.emiId).single();
+  if (!plan) throw new Error("EMI plan not found.");
+  if ((plan as { status: string }).status === "COMPLETED") {
+    throw new Error("Completed EMI plans cannot be amended.");
+  }
+
+  const { data: allInsts } = await supabase
+    .from("emi_instalments")
+    .select("*")
+    .eq("emi_id", input.emiId)
+    .order("instalment_number");
+
+  const rows = (allInsts || []) as { id: string; status: string; amount_paise: number; due_date: string }[];
+  const updateMap = new Map(input.updates.map((u) => [u.instalmentId, u]));
+
+  const editableRows = rows.filter((r) => r.status !== "PAID");
+  const oldEditableTotal = editableRows.reduce((s, r) => s + Number(r.amount_paise), 0);
+  const newEditableTotal = editableRows.reduce((s, r) => {
+    const u = updateMap.get(r.id);
+    return s + (u ? u.amountPaise : Number(r.amount_paise));
+  }, 0);
+
+  if (newEditableTotal !== oldEditableTotal) {
+    throw new Error(
+      `Amended future instalment total (${newEditableTotal} paise) must equal remaining unbilled schedule total (${oldEditableTotal} paise).`
+    );
+  }
+
+  for (const r of editableRows) {
+    const u = updateMap.get(r.id);
+    if (!u) continue;
+    if (u.amountPaise <= 0) throw new Error("Instalment amount must be positive.");
+    await supabase
+      .from("emi_instalments")
+      .update({ due_date: u.dueDate, amount_paise: u.amountPaise } as never)
+      .eq("id", r.id)
+      .neq("status", "PAID");
+  }
+
+  await recordAudit({
+    action: "AMEND_EMI_SCHEDULE",
+    entityType: "EMI_PLAN",
+    entityId: input.emiId,
+    metadata: {
+      actor: session.profile.email,
+      reason: input.reason.trim(),
+      oldSchedule: editableRows.map((r) => ({ id: r.id, dueDate: r.due_date, amountPaise: r.amount_paise })),
+      newSchedule: input.updates,
+    },
+  });
+}
+
+export async function settleEmiEarly(input: {
+  emiId: string;
+  paymentMode: "BANK_TRANSFER" | "UPI_QR" | "CASH" | "CARD" | "CHEQUE";
+  paymentDate?: string;
+  referenceNote?: string;
+}): Promise<number> {
+  const { session, supabase } = await requireAdminSession();
+  const { data: unpaid } = await supabase
+    .from("emi_instalments")
+    .select("id")
+    .eq("emi_id", input.emiId)
+    .neq("status", "PAID")
+    .order("instalment_number");
+
+  const list = (unpaid || []) as { id: string }[];
+  if (list.length === 0) throw new Error("No unpaid EMI instalments remaining.");
+
+  for (const inst of list) {
+    await recordEmiInstalmentCollection({
+      emiId: input.emiId,
+      instalmentId: inst.id,
+      paymentMode: input.paymentMode,
+      paymentDate: input.paymentDate,
+      referenceNote: input.referenceNote || "Early EMI settlement",
+    });
+  }
+
+  await recordAudit({
+    action: "EARLY_SETTLE_EMI",
+    entityType: "EMI_PLAN",
+    entityId: input.emiId,
+    metadata: {
+      actor: session.profile.email,
+      settledInstalments: list.length,
+      paymentMode: input.paymentMode,
+      referenceNote: input.referenceNote || null,
+    },
+  });
+
+  return list.length;
+}

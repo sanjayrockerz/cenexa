@@ -12,7 +12,7 @@ import {
 } from "@/lib/data/client-spend";
 import { getCustomers } from "@/lib/data/customers";
 import { getInvoices } from "@/lib/data/invoices";
-import { Plus, CheckCircle2, FileText, AlertTriangle, X, ArrowUpRight } from "lucide-react";
+import { Plus, CheckCircle2, FileText, AlertTriangle, X, ArrowUpRight, Download } from "lucide-react";
 
 export default function ClientSpendPage() {
   const [spends, setSpends] = useState<ExtendedClientSpendEntity[]>([]);
@@ -38,6 +38,22 @@ export default function ClientSpendPage() {
   const [fundingType, setFundingType] = useState<"PASS_THROUGH_FUND" | "RECOVERABLE_POST_PAY">("PASS_THROUGH_FUND");
   const [depositedRupees, setDepositedRupees] = useState(50000);
   const [receiptRef, setReceiptRef] = useState("");
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [savingSpend, setSavingSpend] = useState(false);
+
+  const handleViewReceipt = async (path: string) => {
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/admin/client-spend/receipt?path=${encodeURIComponent(path)}`);
+      const json = (await res.json()) as { signedUrl?: string; error?: string };
+      if (!res.ok || !json.signedUrl) {
+        throw new Error(json.error || "Unable to open receipt.");
+      }
+      window.open(json.signedUrl, "_blank", "noopener,noreferrer");
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to load receipt.");
+    }
+  };
 
   const loadData = async () => {
     const [sp, custs, invs] = await Promise.all([
@@ -63,25 +79,49 @@ export default function ClientSpendPage() {
 
   const handleRecordSpend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!customerId || !projectName || amountRupees <= 0) return;
+    if (!customerId || !projectName || amountRupees <= 0 || savingSpend) return;
+    setSavingSpend(true);
+    setActionError(null);
+    try {
+      let receiptPath: string | undefined;
+      if (receiptFile) {
+        const fd = new FormData();
+        fd.append("file", receiptFile);
+        const upRes = await fetch("/api/admin/client-spend/receipt", {
+          method: "POST",
+          body: fd,
+        });
+        const upJson = (await upRes.json()) as { path?: string; error?: string };
+        if (!upRes.ok || !upJson.path) {
+          throw new Error(upJson.error || "Receipt upload failed.");
+        }
+        receiptPath = upJson.path;
+      }
 
-    await recordClientSpend({
-      customerId,
-      customerName,
-      projectName,
-      spendDate: spendDate || new Date().toISOString().split("T")[0],
-      platformVendor,
-      description,
-      amountPaise: rupeesToPaise(amountRupees),
-      fundingType,
-      budgetDepositedPaise: fundingType === "PASS_THROUGH_FUND" ? rupeesToPaise(depositedRupees) : 0,
-      receiptRef: receiptRef || undefined,
-    });
+      await recordClientSpend({
+        customerId,
+        customerName,
+        projectName,
+        spendDate: spendDate || new Date().toISOString().split("T")[0],
+        platformVendor,
+        description,
+        amountPaise: rupeesToPaise(amountRupees),
+        fundingType,
+        budgetDepositedPaise: fundingType === "PASS_THROUGH_FUND" ? rupeesToPaise(depositedRupees) : 0,
+        receiptRef: receiptRef || undefined,
+        receiptPath,
+      });
 
-    setIsModalOpen(false);
-    setDescription("");
-    setReceiptRef("");
-    loadData();
+      setIsModalOpen(false);
+      setDescription("");
+      setReceiptRef("");
+      setReceiptFile(null);
+      await loadData();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to record spend.");
+    } finally {
+      setSavingSpend(false);
+    }
   };
 
   const handleMarkReBilled = async (spendId: string) => {
@@ -229,6 +269,22 @@ export default function ClientSpendPage() {
                         <td className="py-3 px-3">
                           <div className="font-semibold text-slate-800">{s.platformVendor}</div>
                           {s.description && <div className="text-[10px] text-slate-400 max-w-xs truncate">{s.description}</div>}
+                          <div className="flex flex-wrap items-center gap-2 mt-1">
+                            {s.receiptRef && (
+                              <span className="text-[10px] font-mono text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
+                                Ref: {s.receiptRef}
+                              </span>
+                            )}
+                            {s.receiptPath && (
+                              <button
+                                type="button"
+                                onClick={() => handleViewReceipt(s.receiptPath!)}
+                                className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#124BFF] hover:underline"
+                              >
+                                <Download size={10} /> View Receipt
+                              </button>
+                            )}
+                          </div>
                         </td>
                         <td className="py-3 px-3">
                           <span
@@ -443,6 +499,28 @@ export default function ClientSpendPage() {
                     />
                   </div>
                 )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1">External Receipt / Invoice Ref</label>
+                  <input
+                    type="text"
+                    value={receiptRef}
+                    onChange={(e) => setReceiptRef(e.target.value)}
+                    placeholder="e.g. GOOG-INV-99201"
+                    className="w-full h-9 rounded-lg border border-slate-200 px-3"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1">Attach Bill / Receipt (PDF/Image, max 15 MB)</label>
+                  <input
+                    type="file"
+                    accept="application/pdf,image/jpeg,image/png,image/webp"
+                    onChange={(e) => setReceiptFile(e.target.files?.[0] || null)}
+                    className="w-full text-[11px] text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-slate-100 file:font-semibold file:text-slate-700"
+                  />
+                </div>
               </div>
 
               <div>

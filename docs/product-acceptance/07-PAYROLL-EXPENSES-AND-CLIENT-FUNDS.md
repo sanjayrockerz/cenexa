@@ -20,3 +20,8 @@
 | **PAYR-01** | Block unenrolled admin & enforce TOTP step-up | `/admin/finance/payroll` before TOTP enrolment -> then after TOTP | Blocked with `MFA_ENROLLMENT_REQUIRED` until enrolled; unlocks for 15m after TOTP. **IMPLEMENTED** |
 | **EXP-01** | Recurring monthly expense execution | `/admin/finance/expenses` -> Create Recurring -> `Run Due Schedules` | Generates `EXP-...` with `INCURRED_UNPAID` (`paid_paise=0`). **IMPLEMENTED** (Local) |
 | **CSP-01** | Client recoverable spend rebilling & reimbursement | `/admin/management/client-spend` -> Record -> Rebill -> Reimburse | Remaining recoverable reduces; P&L unaffected by pass-through funds. **IMPLEMENTED** |
+
+---
+
+## 5. Part 2 Client-Spend Receipt Attachments (`RUN-P2-001`, 2026-12-04)
+- **Private Receipt Upload & Signed Retrieval:** `/api/admin/client-spend/receipt` (`POST` magic-byte upload to private `expense-receipts` bucket + `GET` 300s signed URL) wired into `/admin/management/client-spend` (both `PASS_THROUGH_FUND` and `RECOVERABLE_POST_PAY`) and Customer 360 (`src/app/admin/customers/[id]/page.tsx`) alongside external `receiptRef`. Verified in `verify-part2.mjs` (`P2-T08..P2-T10`).

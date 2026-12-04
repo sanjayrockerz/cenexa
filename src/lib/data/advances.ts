@@ -233,3 +233,82 @@ export async function allocateAdvanceToInvoice(
 
   return { success: true, allocationId: String(data) };
 }
+
+export async function editAdvanceOrder(input: {
+  advanceId: string;
+  totalOrderValuePaise: number;
+  notes?: string;
+  reason: string;
+  pendingInstalments: { amountPaise: number; dueDate: string }[];
+}): Promise<AdvanceOrderEntity> {
+  const { session, supabase } = await requireAdminSession();
+  const existing = await getAdvanceOrderById(input.advanceId);
+  if (!existing) throw new Error("Advance order not found.");
+  if (!input.reason?.trim()) throw new Error("Audit reason is required to edit an advance order.");
+  if (input.totalOrderValuePaise < existing.receivedPaise) {
+    throw new Error(
+      `Edited order value (${input.totalOrderValuePaise} paise) cannot be less than already received amount (${existing.receivedPaise} paise).`
+    );
+  }
+
+  const paidInstalments = existing.instalments.filter((i) => i.status === "PAID");
+  const nextNumberStart = paidInstalments.reduce((max, i) => Math.max(max, i.instalmentNumber), 0) + 1;
+
+  const newBalance = Math.max(0, input.totalOrderValuePaise - existing.receivedPaise);
+  const newStatus = newBalance === 0 ? "SETTLED" : existing.receivedPaise > 0 ? "PARTLY_PAID" : "OPEN";
+  const nextDue = input.pendingInstalments.map((x) => x.dueDate).sort()[0] || null;
+
+  await supabase
+    .from("advance_instalments")
+    .delete()
+    .eq("advance_id", input.advanceId)
+    .neq("status", "PAID");
+
+  if (input.pendingInstalments.length > 0) {
+    await supabase.from("advance_instalments").insert(
+      input.pendingInstalments.map((inst, idx) => ({
+        advance_id: input.advanceId,
+        instalment_number: nextNumberStart + idx,
+        amount_paise: inst.amountPaise,
+        due_date: inst.dueDate,
+        status: "PENDING",
+      })) as never
+    );
+  }
+
+  const { error: updErr } = await supabase
+    .from("advance_orders")
+    .update({
+      total_order_value_paise: input.totalOrderValuePaise,
+      balance_paise: newBalance,
+      status: newStatus,
+      next_due_date: nextDue,
+      notes: input.notes?.trim() || null,
+      updated_at: new Date().toISOString(),
+    } as never)
+    .eq("id", input.advanceId);
+
+  if (updErr) throw new Error(updErr.message);
+
+  await recordAudit({
+    action: "EDIT_ADVANCE_ORDER",
+    entityType: "ADVANCE_ORDER",
+    entityId: input.advanceId,
+    metadata: {
+      actor: session.profile.email,
+      reason: input.reason.trim(),
+      oldValue: {
+        totalOrderValuePaise: existing.totalOrderValuePaise,
+        notes: existing.notes,
+        pendingCount: existing.instalments.filter((i) => i.status !== "PAID").length,
+      },
+      newValue: {
+        totalOrderValuePaise: input.totalOrderValuePaise,
+        notes: input.notes?.trim() || null,
+        pendingCount: input.pendingInstalments.length,
+      },
+    },
+  });
+
+  return (await getAdvanceOrderById(input.advanceId))!;
+}

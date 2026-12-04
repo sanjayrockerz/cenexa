@@ -18,3 +18,10 @@
 | **CRM-01** | Contact inquiry -> Lead -> Customer conversion | `/contact` -> `/admin/inquiries` -> `/admin/leads` -> Convert | `CUS-...` created; duplicate conversion blocked. **IMPLEMENTED** |
 | **RPT-01** | GST CGST/SGST/IGST & Credit Ageing reports | `/admin/finance/reports` -> Select `GST` / `CREDIT_AGEING` -> Export CSV | Reconciled totals & formula-safe CSV downloaded. **IMPLEMENTED** (Local) |
 | **RPT-02** | Negative profit preservation | Expenses > Revenue -> `/admin` & `/admin/finance/reports` | Negative net profit displayed accurately (`-₹...`). **IMPLEMENTED** |
+
+---
+
+## 4. Part 2 Remediation Additions (`RUN-P2-001`, 2026-12-04)
+- **Leads Edit & Call Notes (`REQ-M10-01`):** `updateLead` (`src/lib/data/leads.ts`) + `Edit` modal in Sheet and Kanban views (`src/app/admin/leads/page.tsx`) with timestamped call/follow-up notes and `UPDATE_LEAD` audit logging.
+- **Calendar Reschedule (`REQ-M10-02`):** `rescheduleCalendarEvent` wired to `Reschedule` button & date/time/notes modal in `src/app/admin/calendar/page.tsx`.
+- **Private Internship Resume Storage (`REQ-M10-03`):** Public `/careers` (`InternshipApplicationForm` -> `/api/public/internships`, rate-limited, `%PDF-` magic-byte validated, private `internship-resumes` bucket with DB-failure cleanup) and admin `/api/admin/internships/resume` (`POST` + 300s `GET` signed URL) wired in `src/app/admin/management/internships/page.tsx`. Verified via `verify-part2.mjs` (`P2-T11..P2-T13`).

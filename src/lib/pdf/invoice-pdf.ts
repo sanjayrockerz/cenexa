@@ -158,7 +158,13 @@ export async function generateInvoicePdf(rawInvoice: InvoiceEntity): Promise<Uin
 
   for (let idx = 0; idx < invoice.items.length; idx++) {
     const item = invoice.items[idx];
-    const descLines = wrapText(item.description, font, 8.5, 215);
+    const periodLabel = item.startDate
+      ? item.endDate
+        ? ` [${item.startDate} to ${item.endDate}]`
+        : ` [From ${item.startDate}]`
+      : "";
+    const discLabel = item.discountPaise && item.discountPaise > 0 ? ` (-${fmtRs(item.discountPaise)} disc.)` : "";
+    const descLines = wrapText(`${item.description}${periodLabel}${discLabel}`, font, 8.5, 215);
     const rowHeight = Math.max(20, descLines.length * 11 + 8);
 
     if (y - rowHeight < 90) {

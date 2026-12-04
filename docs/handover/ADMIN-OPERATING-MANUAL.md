@@ -22,12 +22,12 @@
 ## 3. Billing, Payments & Financial Management (Group 4)
 - **Invoices (`/admin/finance/invoices` & `/admin/finance/invoices/new`):**
   - Search & autofill customer, optionally import a Project, Agreement, or due Billing Occurrence.
-  - Configure line items, quantities, rates, line/invoice-level discounts, and GST (`INTRA_STATE` CGST+SGST or `INTER_STATE` IGST).
-  - Save as **Draft**, preview, **Issue** (`PENDING` — never auto-marked `PAID`), duplicate into a new draft, or download the multi-page **PDF** (`/api/admin/invoices/[id]/pdf`).
+  - Configure line items, quantities, rates, per-line service `Start Date` / `End Date`, per-line discounts (`NONE`, `FLAT_RUPEE`, `PERCENTAGE`), invoice-level discounts, and GST (`INTRA_STATE` CGST+SGST or `INTER_STATE` IGST).
+  - Save as **Draft** (re-editable via `Edit Draft` -> `/admin/finance/invoices/new?draftId=...`), preview, **Issue** (`PENDING`), optionally record confirmed inline **Split Payments** on issuance, duplicate into a new draft, filter by payment mode/customer/date/amount/GST, export filtered CSV / Print, or download the multi-page **PDF** (`/api/admin/invoices/[id]/pdf`).
   - Unpaid `DRAFT`/`PENDING` invoices can be cancelled cleanly without creating fictitious refunds; linked billing occurrences are released.
 - **Payments (`/admin/finance/payments`):** Record full or split payments against invoices with idempotency protection.
-- **Booking Advances (`/admin/finance/advances`):** Record customer advances and allocate them to issued invoices without double-counting revenue.
-- **Credit & EMI (`/admin/finance/credit-emi`):** Track credit receivables, partial settlements, and EMI plans (down payment + exact-rounded monthly instalments).
+- **Booking Advances (`/admin/finance/advances`):** Record customer advances, edit order value & `PENDING` instalments via **Edit Order / Schedule** (preserving `PAID` instalments with mandatory audit reason), and allocate them to issued invoices without double-counting revenue.
+- **Credit & EMI (`/admin/finance/credit-emi`):** Track credit receivables, partial settlements, and EMI plans (down payment + exact-rounded monthly instalments), **Amend Schedule** on unpaid instalments, or **Early Settle** remaining instalments.
 - **Refunds (`/admin/finance/refunds`):** Process full or partial refunds linked to original payments.
 
 ---
@@ -36,7 +36,9 @@
 - **Payroll (`/admin/finance/payroll`):** Requires active MFA step-up. Configure effective-dated compensation, accrue monthly/project earnings, record payouts, and issue/recover worker advances.
 - **Expenses (`/admin/finance/expenses`):** Log division or project-linked expenses, allocate shared expenses, and upload private receipts (stored in `expense-receipts` and served only via authenticated `/api/admin/expenses/receipt`).
 - **Referrals (`/admin/management/referrals`):** Configure `FIRST_ORDER`, `RECURRING`, or `CAPPED` policies, accrue commissions on realized payments, record payouts, and automatically reverse on refunds.
-- **Client Ad Funds (`/admin/management/client-spend`):** Track Model A (client-held deposits) and Model B (agency-funded recoverable spend), rebill to invoices, and reconcile reimbursements.
+- **Client Ad Funds (`/admin/management/client-spend`):** Track Model A (client-held deposits) and Model B (agency-funded recoverable spend), attach receipt/bill files (PDF/JPEG/PNG/WEBP via private `expense-receipts` storage, viewable in Client Spend & Customer 360), rebill to invoices, and reconcile reimbursements.
+- **Private Custom `FILE` Fields (`/admin/system/settings` + 5 Forms):** Configure `FILE` custom fields for Customers, Workers, Expenses, Leads, or Billing; uploads are magic-byte validated and stored in private `custom-field-attachments` (`private_attachments` table) with short-lived signed URL viewing.
+- **Public & Admin Internship Resumes (`/careers` & `/admin/management/internships`):** Public `/careers` applicants upload PDF resumes via `/api/public/internships` into private `internship-resumes`; admins review and download via short-lived signed URLs.
 
 ---
 

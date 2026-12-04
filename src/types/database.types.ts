@@ -749,14 +749,14 @@ isOneToOne: false
                   ]
                 },"invoice_items": {
                   Row: {
-                    "amount_paise": number,"billing_timeline": string,"created_at": string,"description": string,"end_date": string | null,"id": string,"invoice_id": string,"occurrence_id": string | null,"quantity": number,"rate_paise": number,"service_id": string | null,"start_date": string | null
+                    "amount_paise": number,"billing_timeline": string,"created_at": string,"description": string,"discount_paise": number,"discount_type": string | null,"discount_value": number | null,"end_date": string | null,"id": string,"invoice_id": string,"occurrence_id": string | null,"quantity": number,"rate_paise": number,"service_id": string | null,"start_date": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "amount_paise": number,"billing_timeline": string,"created_at"?: string,"description": string,"end_date"?: string | null,"id"?: string,"invoice_id": string,"occurrence_id"?: string | null,"quantity"?: number,"rate_paise": number,"service_id"?: string | null,"start_date"?: string | null
+                    "amount_paise": number,"billing_timeline": string,"created_at"?: string,"description": string,"discount_paise"?: number,"discount_type"?: string | null,"discount_value"?: number | null,"end_date"?: string | null,"id"?: string,"invoice_id": string,"occurrence_id"?: string | null,"quantity"?: number,"rate_paise": number,"service_id"?: string | null,"start_date"?: string | null
                   }
                   Update: {
-                    "amount_paise"?: number,"billing_timeline"?: string,"created_at"?: string,"description"?: string,"end_date"?: string | null,"id"?: string,"invoice_id"?: string,"occurrence_id"?: string | null,"quantity"?: number,"rate_paise"?: number,"service_id"?: string | null,"start_date"?: string | null
+                    "amount_paise"?: number,"billing_timeline"?: string,"created_at"?: string,"description"?: string,"discount_paise"?: number,"discount_type"?: string | null,"discount_value"?: number | null,"end_date"?: string | null,"id"?: string,"invoice_id"?: string,"occurrence_id"?: string | null,"quantity"?: number,"rate_paise"?: number,"service_id"?: string | null,"start_date"?: string | null
                   }
                   Relationships: [
                     {
@@ -926,6 +926,26 @@ isOneToOne: false
       columns: ["invoice_id"]
 isOneToOne: false
       referencedRelation: "invoices"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"private_attachments": {
+                  Row: {
+                    "bound_at": string | null,"created_at": string,"field_definition_id": string | null,"id": string,"mime_type": string,"object_path": string,"original_filename": string,"record_id": string | null,"size_bytes": number,"status": string,"storage_bucket": string,"target_module": string,"uploaded_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "bound_at"?: string | null,"created_at"?: string,"field_definition_id"?: string | null,"id"?: string,"mime_type": string,"object_path": string,"original_filename": string,"record_id"?: string | null,"size_bytes": number,"status"?: string,"storage_bucket": string,"target_module": string,"uploaded_by"?: string | null
+                  }
+                  Update: {
+                    "bound_at"?: string | null,"created_at"?: string,"field_definition_id"?: string | null,"id"?: string,"mime_type"?: string,"object_path"?: string,"original_filename"?: string,"record_id"?: string | null,"size_bytes"?: number,"status"?: string,"storage_bucket"?: string,"target_module"?: string,"uploaded_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "private_attachments_field_definition_id_fkey"
+      columns: ["field_definition_id"]
+isOneToOne: false
+      referencedRelation: "custom_field_definitions"
       referencedColumns: ["id"]
     }
                   ]

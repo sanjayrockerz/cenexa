@@ -19,3 +19,12 @@
 | **PAY-01** | Split payment settlement | `/admin/finance/payments` -> Cash + UPI_QR | `paid_paise` updated atomically; `balance_paise=0` -> `PAID`. **IMPLEMENTED** |
 | **ADV-01** | Advance collection & invoice allocation | `/admin/finance/advances` -> Settle -> Allocate | Advance settled; invoice balance reduced without double-count. **IMPLEMENTED** |
 | **EMI-01** | ₹60,000 EMI + 5 invoices + Consolidated PDF | `/admin/finance/credit-emi` -> Create -> Invoice -> Collect -> Statement | 5 unique invoices; Consolidated Statement PDF unlocked on settlement. **IMPLEMENTED** (Local) |
+
+---
+
+## Part 1 Remediation Additions (`RUN-P1-001`, 2026-12-04)
+
+- **Line-Item Dates & Discounts (`P1.1–P1.2`):** `/admin/finance/invoices/new` supports per-line `startDate`/`endDate` and `NONE | FLAT_RUPEE | PERCENTAGE` discounts (`20261204000006`, integer-paise server calculation in `createInvoice` / `updateDraftInvoice`, rendered in `invoice-pdf.ts`).
+- **Inline Confirmed Split Payments (`P1.3`):** Multi-mode split payment builder executes `record_payment_atomic` only on non-`DRAFT` issuance when `confirmSplitPayments` is explicitly checked.
+- **Invoice List Filters, Export & Draft Edit (`P1.4–P1.5`):** `/admin/finance/invoices` supports `paymentMode`, `customerId`, `dateFrom`, `dateTo`, `minAmountPaise`, `maxAmountPaise`, `gstFilter`, formula-safe filtered CSV export, Print, and `Edit Draft` (`/admin/finance/invoices/new?draftId=...`).
+- **Advance & EMI Schedule Controls (`P1.6–P1.7`):** `editAdvanceOrder` (`/admin/finance/advances`) preserves `PAID` instalments and audits edits; `amendEmiSchedule` and `settleEmiEarly` (`/admin/finance/credit-emi`) manage active EMI plans. Verified via `verify-part1.mjs` and `test-part1-invoice.pdf`.

@@ -2,8 +2,9 @@
 
 import { useState, useEffect } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
-import { formatPaise, rupeesToPaise, LeadEntity, CustomerEntity } from "@/types/admin";
-import { getLeads, createLead, updateLeadStage, convertLeadToCustomer } from "@/lib/data/leads";
+import { formatPaise, rupeesToPaise, LeadEntity, CustomerEntity, WorkerEntity } from "@/types/admin";
+import { getLeads, createLead, updateLeadStage, updateLead, convertLeadToCustomer } from "@/lib/data/leads";
+import { getWorkers } from "@/lib/data/workers";
 import { saveCustomFieldValues } from "@/lib/data/custom-fields";
 import { DynamicCustomFields } from "@/components/admin/custom-fields/dynamic-custom-fields";
 import {
@@ -12,11 +13,13 @@ import {
   Plus,
   UserCheck,
   CheckCircle2,
+  Pencil,
   X,
 } from "lucide-react";
 
 export default function LeadsPage() {
   const [leads, setLeads] = useState<LeadEntity[]>([]);
+  const [workers, setWorkers] = useState<WorkerEntity[]>([]);
   const [loading, setLoading] = useState(true);
   const [division, setDivision] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
   const [viewMode, setViewMode] = useState<"KANBAN" | "SHEET">("SHEET");
@@ -38,11 +41,81 @@ export default function LeadsPage() {
   const stages: LeadEntity["stage"][] = ["NEW", "CONTACTED", "QUALIFIED", "PROPOSAL", "WON", "LOST"];
   const [customFields, setCustomFields] = useState<Record<string, string>>({});
 
+  // Edit Lead & Call Note Modal State
+  const [editingLead, setEditingLead] = useState<LeadEntity | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editCompany, setEditCompany] = useState("");
+  const [editPhone, setEditPhone] = useState("");
+  const [editEmail, setEditEmail] = useState("");
+  const [editSource, setEditSource] = useState("WEBSITE");
+  const [editDivision, setEditDivision] = useState<"WEB_DEV" | "DIGITAL_MKT">("WEB_DEV");
+  const [editStage, setEditStage] = useState<LeadEntity["stage"]>("NEW");
+  const [editRupees, setEditRupees] = useState(0);
+  const [editFollowUp, setEditFollowUp] = useState("");
+  const [editRemarks, setEditRemarks] = useState("");
+  const [editCallNote, setEditCallNote] = useState("");
+  const [editCallLogType, setEditCallLogType] = useState<"CALL" | "MESSAGE" | "NOTE">("CALL");
+  const [editAssignedWorkerId, setEditAssignedWorkerId] = useState("");
+  const [editCustomFields, setEditCustomFields] = useState<Record<string, string>>({});
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const openEditLead = (lead: LeadEntity) => {
+    setEditingLead(lead);
+    setEditName(lead.name);
+    setEditCompany(lead.company);
+    setEditPhone(lead.phone);
+    setEditEmail(lead.email || "");
+    setEditSource(lead.source);
+    setEditDivision(lead.businessDivision);
+    setEditStage(lead.stage);
+    setEditRupees(Math.round(lead.estimatedValuePaise / 100));
+    setEditFollowUp(lead.nextFollowUpDate || "");
+    setEditRemarks(lead.remarks || "");
+    setEditCallNote("");
+    setEditCallLogType("CALL");
+    setEditAssignedWorkerId(lead.assignedWorkerId || "");
+    setEditCustomFields({});
+  };
+
+  const handleSaveLeadEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingLead || savingEdit) return;
+    setSavingEdit(true);
+    try {
+      await updateLead(editingLead.id, {
+        name: editName,
+        company: editCompany,
+        phone: editPhone,
+        email: editEmail,
+        source: editSource,
+        businessDivision: editDivision,
+        stage: editStage,
+        estimatedValuePaise: rupeesToPaise(editRupees),
+        nextFollowUpDate: editFollowUp,
+        remarks: editRemarks,
+        callNote: editCallNote,
+        callLogType: editCallLogType,
+        assignedWorkerId: editAssignedWorkerId || null,
+      });
+      if (Object.keys(editCustomFields).length > 0) {
+        await saveCustomFieldValues("LEAD", editingLead.id, editCustomFields);
+      }
+      setEditingLead(null);
+      await fetchLeads();
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
   const fetchLeads = async () => {
     setLoading(true);
     try {
-      const data = await getLeads(division);
+      const [data, wrks] = await Promise.all([
+        getLeads(division),
+        getWorkers({ status: "ACTIVE" }).catch(() => []),
+      ]);
       setLeads(data);
+      setWorkers(wrks);
     } finally {
       setLoading(false);
     }
@@ -278,20 +351,30 @@ export default function LeadsPage() {
                           {lead.remarks || "—"}
                         </td>
                         <td className="py-3 px-3 text-right">
-                          {lead.stage === "WON" && lead.convertedCustomerId ? (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-1 rounded-md border border-emerald-200">
-                              <CheckCircle2 size={12} /> Converted
-                            </span>
-                          ) : (
+                          <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => handleConvertToCustomer(lead)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#124BFF] hover:bg-blue-700 text-white font-bold text-[10px] shadow-2xs transition-colors"
-                              title="Generate CUS code and add to Customer directory"
+                              onClick={() => openEditLead(lead)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-[10px]"
+                              title="Edit lead details or log call/follow-up note"
                             >
-                              <UserCheck size={12} /> Convert to Customer
+                              <Pencil size={11} /> Edit
                             </button>
-                          )}
+                            {lead.stage === "WON" && lead.convertedCustomerId ? (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-1 rounded-md border border-emerald-200">
+                                <CheckCircle2 size={12} /> Converted
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleConvertToCustomer(lead)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#124BFF] hover:bg-blue-700 text-white font-bold text-[10px] shadow-2xs transition-colors"
+                                title="Generate CUS code and add to Customer directory"
+                              >
+                                <UserCheck size={12} /> Convert to Customer
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))
@@ -349,15 +432,24 @@ export default function LeadsPage() {
                             <span className="text-[10px] text-slate-400">{lead.nextFollowUpDate}</span>
                           </div>
 
-                          {stage !== "WON" && (
+                          <div className="flex items-center gap-1 mt-1">
                             <button
                               type="button"
-                              onClick={() => handleConvertToCustomer(lead)}
-                              className="w-full mt-1 py-1 rounded bg-slate-100 hover:bg-[#124BFF] hover:text-white text-slate-700 text-[10px] font-bold transition-colors flex items-center justify-center gap-1"
+                              onClick={() => openEditLead(lead)}
+                              className="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-semibold inline-flex items-center gap-1"
                             >
-                              <UserCheck size={11} /> Convert to Customer
+                              <Pencil size={10} /> Edit
                             </button>
-                          )}
+                            {stage !== "WON" && (
+                              <button
+                                type="button"
+                                onClick={() => handleConvertToCustomer(lead)}
+                                className="flex-1 py-1 rounded bg-slate-100 hover:bg-[#124BFF] hover:text-white text-slate-700 text-[10px] font-bold transition-colors flex items-center justify-center gap-1"
+                              >
+                                <UserCheck size={11} /> Convert
+                              </button>
+                            )}
+                          </div>
                         </div>
                       ))
                     )}
@@ -533,6 +625,198 @@ export default function LeadsPage() {
                   className="px-5 py-2 rounded-lg bg-[#124BFF] hover:bg-blue-700 text-white font-bold shadow-2xs"
                 >
                   Save Lead
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Lead & Call Note Modal */}
+      {editingLead && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl border border-slate-100 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <h3 className="font-bold text-base text-[#0B1F40]">
+                Edit Lead • {editingLead.leadCode}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingLead(null)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleSaveLeadEdit} className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1">Contact Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    className="w-full h-9 rounded-lg border border-slate-200 px-3"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1">Company *</label>
+                  <input
+                    type="text"
+                    required
+                    value={editCompany}
+                    onChange={(e) => setEditCompany(e.target.value)}
+                    className="w-full h-9 rounded-lg border border-slate-200 px-3"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1">Phone *</label>
+                  <input
+                    type="text"
+                    required
+                    value={editPhone}
+                    onChange={(e) => setEditPhone(e.target.value)}
+                    className="w-full h-9 rounded-lg border border-slate-200 px-3"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1">Email</label>
+                  <input
+                    type="email"
+                    value={editEmail}
+                    onChange={(e) => setEditEmail(e.target.value)}
+                    className="w-full h-9 rounded-lg border border-slate-200 px-3"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1">Division</label>
+                  <select
+                    value={editDivision}
+                    onChange={(e) => setEditDivision(e.target.value as "WEB_DEV" | "DIGITAL_MKT")}
+                    className="w-full h-9 rounded-lg border border-slate-200 px-2.5 bg-white"
+                  >
+                    <option value="WEB_DEV">Web Dev</option>
+                    <option value="DIGITAL_MKT">Digital Mkt</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1">Stage</label>
+                  <select
+                    value={editStage}
+                    onChange={(e) => setEditStage(e.target.value as LeadEntity["stage"])}
+                    className="w-full h-9 rounded-lg border border-slate-200 px-2.5 bg-white"
+                  >
+                    {stages.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1">Source</label>
+                  <input
+                    type="text"
+                    value={editSource}
+                    onChange={(e) => setEditSource(e.target.value)}
+                    className="w-full h-9 rounded-lg border border-slate-200 px-3"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1">Est. Value (₹)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={editRupees}
+                    onChange={(e) => setEditRupees(Number(e.target.value || 0))}
+                    className="w-full h-9 rounded-lg border border-slate-200 px-3"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1">Next Follow-up</label>
+                  <input
+                    type="date"
+                    value={editFollowUp}
+                    onChange={(e) => setEditFollowUp(e.target.value)}
+                    className="w-full h-9 rounded-lg border border-slate-200 px-3 bg-white"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1">Assigned Worker</label>
+                  <select
+                    value={editAssignedWorkerId}
+                    onChange={(e) => setEditAssignedWorkerId(e.target.value)}
+                    className="w-full h-9 rounded-lg border border-slate-200 px-2.5 bg-white"
+                  >
+                    <option value="">Unassigned</option>
+                    {workers.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.fullName} ({w.code})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1">Activity Type</label>
+                  <select
+                    value={editCallLogType}
+                    onChange={(e) => setEditCallLogType(e.target.value as "CALL" | "MESSAGE" | "NOTE")}
+                    className="w-full h-9 rounded-lg border border-slate-200 px-2.5 bg-white"
+                  >
+                    <option value="CALL">Call Log</option>
+                    <option value="MESSAGE">Message Log</option>
+                    <option value="NOTE">Internal Note</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1">Log Entry (Timestamped)</label>
+                  <input
+                    type="text"
+                    value={editCallNote}
+                    onChange={(e) => setEditCallNote(e.target.value)}
+                    placeholder="e.g. Sent proposal on WhatsApp"
+                    className="w-full h-9 rounded-lg border border-slate-200 px-3"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">Scope / Remarks History</label>
+                <textarea
+                  rows={2}
+                  value={editRemarks}
+                  onChange={(e) => setEditRemarks(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 p-2.5"
+                />
+              </div>
+              <DynamicCustomFields
+                targetModule="LEAD"
+                entityId={editingLead.id}
+                values={editCustomFields}
+                onChange={setEditCustomFields}
+              />
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setEditingLead(null)}
+                  className="px-4 py-2 rounded-lg border border-slate-200 text-slate-600 font-semibold hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="px-5 py-2 rounded-lg bg-[#124BFF] hover:bg-blue-700 text-white font-bold shadow-2xs disabled:opacity-50"
+                >
+                  {savingEdit ? "Saving..." : "Save Changes"}
                 </button>
               </div>
             </form>

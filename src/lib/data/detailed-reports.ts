@@ -58,14 +58,14 @@ export async function getDetailedReportDataset(params: {
   toDate?: string;
 }) {
   const { supabase } = await requireAdminSession();
+  const mfa = await requireMfaStepUpIfEnrolled();
+  if (!mfa.allowed) {
+    throw new Error(mfa.requiresEnrollment ? "MFA_ENROLLMENT_REQUIRED" : "MFA_STEP_UP_REQUIRED");
+  }
   const { from, to } = resolveDateRange(params.period, params.fromDate, params.toDate);
   const inRange = (dt?: string) => Boolean(dt && dt.slice(0, 10) >= from && dt.slice(0, 10) <= to);
 
   if (params.reportKind === "WORKER_PAY") {
-    const mfa = await requireMfaStepUpIfEnrolled();
-    if (!mfa.allowed) {
-      throw new Error(mfa.requiresEnrollment ? "MFA_ENROLLMENT_REQUIRED" : "MFA_STEP_UP_REQUIRED");
-    }
     const summaries = await getWorkerPayrollSummaries(params.division);
     return {
       title: "Worker Payroll Report",

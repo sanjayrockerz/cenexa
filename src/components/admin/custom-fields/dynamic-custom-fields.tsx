@@ -7,6 +7,15 @@ import {
   getCustomFieldDefinitions,
   getCustomFieldValues,
 } from "@/lib/data/custom-fields";
+import { Download, Loader2, Upload } from "lucide-react";
+
+function parseFileDisplayName(val: string): string {
+  if (val.startsWith("att:")) {
+    const parts = val.slice(4).split("|");
+    return parts[1] || "Attached file";
+  }
+  return val;
+}
 
 export function DynamicCustomFields({
   targetModule,
@@ -20,6 +29,8 @@ export function DynamicCustomFields({
   onChange: (next: Record<string, string>) => void;
 }) {
   const [defs, setDefs] = useState<CustomFieldDefinition[]>([]);
+  const [uploadingId, setUploadingId] = useState<string | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -43,6 +54,51 @@ export function DynamicCustomFields({
     };
   }, [targetModule, entityId]);
 
+  const handleFileUpload = async (def: CustomFieldDefinition, file: File) => {
+    setUploadingId(def.id);
+    setFileError(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("definitionId", def.id);
+      fd.append("targetModule", targetModule);
+      if (entityId) fd.append("recordId", entityId);
+
+      const res = await fetch("/api/admin/attachments/custom-field", {
+        method: "POST",
+        body: fd,
+      });
+      const json = (await res.json()) as { valueToken?: string; error?: string };
+      if (!res.ok || !json.valueToken) {
+        throw new Error(json.error || `Failed to upload file for ${def.label}`);
+      }
+      onChange({ ...values, [def.id]: json.valueToken });
+    } catch (err) {
+      setFileError(err instanceof Error ? err.message : "File upload failed.");
+    } finally {
+      setUploadingId(null);
+    }
+  };
+
+  const handleDownload = async (val: string) => {
+    setFileError(null);
+    try {
+      const params = new URLSearchParams({
+        token: val,
+        targetModule,
+      });
+      if (entityId) params.set("recordId", entityId);
+      const res = await fetch(`/api/admin/attachments/custom-field?${params.toString()}`);
+      const json = (await res.json()) as { signedUrl?: string; error?: string };
+      if (!res.ok || !json.signedUrl) {
+        throw new Error(json.error || "Unable to open attachment.");
+      }
+      window.open(json.signedUrl, "_blank", "noopener,noreferrer");
+    } catch (err) {
+      setFileError(err instanceof Error ? err.message : "Unable to download attachment.");
+    }
+  };
+
   if (defs.length === 0) return null;
 
   return (
@@ -50,6 +106,11 @@ export function DynamicCustomFields({
       <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
         Custom Fields ({targetModule})
       </div>
+      {fileError && (
+        <div className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5">
+          {fileError}
+        </div>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {defs.map((d) => {
           const val = values[d.id] || "";
@@ -74,15 +135,53 @@ export function DynamicCustomFields({
                   ))}
                 </select>
               ) : d.fieldType === "FILE" ? (
-                <input
-                  type="file"
-                  required={d.isRequired && !val}
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) setVal(f.name);
-                  }}
-                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white"
-                />
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer">
+                      {uploadingId === d.id ? (
+                        <Loader2 size={12} className="animate-spin" />
+                      ) : (
+                        <Upload size={12} />
+                      )}
+                      {uploadingId === d.id ? "Uploading..." : val ? "Replace File" : "Upload File"}
+                      <input
+                        type="file"
+                        accept="application/pdf,image/jpeg,image/png,image/webp"
+                        disabled={uploadingId === d.id}
+                        className="hidden"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) handleFileUpload(d, f);
+                        }}
+                      />
+                    </label>
+                    {val && val.startsWith("att:") && (
+                      <button
+                        type="button"
+                        onClick={() => handleDownload(val)}
+                        className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-blue-50 text-[#124BFF] text-[11px] font-semibold hover:bg-blue-100"
+                      >
+                        <Download size={11} /> View
+                      </button>
+                    )}
+                  </div>
+                  {val && (
+                    <div className="text-[10px] text-slate-500 truncate" title={parseFileDisplayName(val)}>
+                      Attached: {parseFileDisplayName(val)}
+                    </div>
+                  )}
+                  {d.isRequired && !val && (
+                    <input
+                      type="text"
+                      required
+                      value=""
+                      onChange={() => {}}
+                      tabIndex={-1}
+                      className="sr-only"
+                      aria-label={`${d.label} required`}
+                    />
+                  )}
+                </div>
               ) : (
                 <input
                   type={d.fieldType === "NUMBER" ? "number" : d.fieldType === "DATE" ? "date" : "text"}

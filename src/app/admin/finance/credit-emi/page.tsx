@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { PiggyBank, Plus, FileText, Download, CheckCircle2 } from "lucide-react";
+import { PiggyBank, Plus, FileText, Download, CheckCircle2, Pencil } from "lucide-react";
 import { InvoiceEntity, EmiPlanEntity, CustomerEntity, formatPaise, rupeesToPaise } from "@/types/admin";
 import { getInvoices, recordInvoicePartPayment } from "@/lib/data/invoices";
 import {
@@ -10,6 +10,8 @@ import {
   getCreditAgingReport,
   generateEmiInstalmentInvoice,
   recordEmiInstalmentCollection,
+  amendEmiSchedule,
+  settleEmiEarly,
   CreditAgingReport,
   CreateEmiPlanInput,
 } from "@/lib/data/credit-emi";
@@ -32,6 +34,10 @@ export default function CreditEmiPage() {
   const [payRupees, setPayRupees] = useState(10000);
   const [payMode, setPayMode] = useState<"BANK_TRANSFER" | "UPI_QR" | "CASH" | "CARD" | "CHEQUE">("UPI_QR");
   const [payReference, setPayReference] = useState("");
+  const [editingEmi, setEditingEmi] = useState<EmiPlanEntity | null>(null);
+  const [emiAmendReason, setEmiAmendReason] = useState("");
+  const [emiAmendRows, setEmiAmendRows] = useState<{ instalmentId: string; instalmentNumber: number; dueDate: string; amountRupees: number }[]>([]);
+  const [emiError, setEmiError] = useState<string | null>(null);
 
   // EMI Plan Modal
   const [isEmiModalOpen, setIsEmiModalOpen] = useState(false);
@@ -375,28 +381,147 @@ export default function CreditEmiPage() {
                   </div>
                 </div>
 
-                {/* Consolidated Settlement Statement Control */}
-                <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                {/* Consolidated Settlement Statement, Amend Schedule & Early Settlement Controls */}
+                <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] text-slate-500">
                     Actual Received: <strong>{formatPaise(emi.downPaymentPaise + emi.instalments.filter((i) => i.status === "PAID").reduce((s, i) => s + i.amountPaise, 0))}</strong>
                   </span>
-                  {emi.status === "COMPLETED" || emi.instalments.every((i) => i.status === "PAID") ? (
-                    <a
-                      href={`/api/admin/emi/${emi.id}/consolidated-pdf`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="px-3 py-1.5 rounded-xl bg-[#0B1F40] text-white text-xs font-semibold hover:bg-slate-800 inline-flex items-center gap-1.5"
-                    >
-                      <Download size={12} /> Final Consolidated Statement (PDF)
-                    </a>
-                  ) : (
-                    <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-400 text-xs font-medium">
-                      Final consolidated document — available after settlement
-                    </span>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {emi.status !== "COMPLETED" && !emi.instalments.every((i) => i.status === "PAID") && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingEmi(emi);
+                            setEmiAmendReason("");
+                            setEmiError(null);
+                            setEmiAmendRows(
+                              emi.instalments
+                                .filter((i) => i.status !== "PAID")
+                                .map((i) => ({
+                                  instalmentId: i.id,
+                                  instalmentNumber: i.instalmentNumber,
+                                  dueDate: i.dueDate,
+                                  amountRupees: i.amountPaise / 100,
+                                }))
+                            );
+                          }}
+                          className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1"
+                        >
+                          <Pencil size={11} /> Amend Schedule
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!window.confirm(`Settle all remaining unpaid instalments for ${emi.emiNumber} via Bank Transfer?`)) return;
+                            try {
+                              await settleEmiEarly({ emiId: emi.id, paymentMode: "BANK_TRANSFER" });
+                              await loadData();
+                            } catch (err) {
+                              window.alert(err instanceof Error ? err.message : "Early settlement failed.");
+                            }
+                          }}
+                          className="px-2.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 inline-flex items-center gap-1"
+                        >
+                          <CheckCircle2 size={11} /> Early Settle
+                        </button>
+                      </>
+                    )}
+                    {emi.status === "COMPLETED" || emi.instalments.every((i) => i.status === "PAID") ? (
+                      <a
+                        href={`/api/admin/emi/${emi.id}/consolidated-pdf`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-3 py-1.5 rounded-xl bg-[#0B1F40] text-white text-xs font-semibold hover:bg-slate-800 inline-flex items-center gap-1.5"
+                      >
+                        <Download size={12} /> Final Consolidated Statement (PDF)
+                      </a>
+                    ) : (
+                      <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-400 text-xs font-medium">
+                        Final consolidated document — available after settlement
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* Amend EMI Schedule Modal (P1.7) */}
+      {editingEmi && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-lg p-6 space-y-4">
+            <h2 className="text-base font-bold text-slate-900">Amend Future EMI Schedule — {editingEmi.emiNumber}</h2>
+            {emiError && <div className="p-2 rounded bg-rose-50 text-xs text-rose-700 font-semibold">{emiError}</div>}
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setEmiError(null);
+                try {
+                  await amendEmiSchedule({
+                    emiId: editingEmi.id,
+                    reason: emiAmendReason,
+                    updates: emiAmendRows.map((r) => ({
+                      instalmentId: r.instalmentId,
+                      dueDate: r.dueDate,
+                      amountPaise: rupeesToPaise(r.amountRupees),
+                    })),
+                  });
+                  setEditingEmi(null);
+                  await loadData();
+                } catch (err) {
+                  setEmiError(err instanceof Error ? err.message : "Failed to amend EMI schedule.");
+                }
+              }}
+              className="space-y-3 text-xs"
+            >
+              <input
+                type="text"
+                required
+                placeholder="Audit reason for schedule amendment *"
+                value={emiAmendReason}
+                onChange={(e) => setEmiAmendReason(e.target.value)}
+                className="w-full h-9 px-3 rounded-lg border border-slate-200"
+              />
+              <div className="space-y-2 max-h-60 overflow-y-auto">
+                {emiAmendRows.map((row, idx) => (
+                  <div key={row.instalmentId} className="flex items-center gap-2">
+                    <span className="w-16 font-mono font-bold text-slate-600">#{row.instalmentNumber}</span>
+                    <input
+                      type="date"
+                      value={row.dueDate}
+                      onChange={(e) =>
+                        setEmiAmendRows((prev) =>
+                          prev.map((x, i) => (i === idx ? { ...x, dueDate: e.target.value } : x))
+                        )
+                      }
+                      className="flex-1 h-8 px-2 rounded border border-slate-200"
+                    />
+                    <input
+                      type="number"
+                      min="1"
+                      value={row.amountRupees}
+                      onChange={(e) =>
+                        setEmiAmendRows((prev) =>
+                          prev.map((x, i) => (i === idx ? { ...x, amountRupees: Number(e.target.value) } : x))
+                        )
+                      }
+                      className="w-28 h-8 px-2 rounded border border-slate-200 font-mono text-right"
+                    />
+                  </div>
+                ))}
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setEditingEmi(null)} className="px-4 py-2 rounded-lg border border-slate-200 font-semibold">
+                  Cancel
+                </button>
+                <button type="submit" className="px-4 py-2 rounded-lg bg-[#124BFF] text-white font-bold">
+                  Save Schedule Amendment
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

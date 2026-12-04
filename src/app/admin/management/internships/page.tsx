@@ -6,10 +6,11 @@ import {
   getInternshipApplications,
   createInternshipApplication,
   updateInternshipApplicationStatus,
+  updateInternshipResume,
   type InternshipApplicationEntity,
   type InternshipStatus,
 } from "@/lib/data/internships";
-import { CheckCircle2, UserCheck, X, FileText, Star, Loader2, AlertCircle } from "lucide-react";
+import { CheckCircle2, UserCheck, X, FileText, Star, Loader2, AlertCircle, Upload, Download } from "lucide-react";
 
 export default function InternshipsPage() {
   const [applicants, setApplicants] = useState<InternshipApplicationEntity[]>([]);
@@ -27,8 +28,55 @@ export default function InternshipsPage() {
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [portfolioUrl, setPortfolioUrl] = useState("");
+  const [resumeFile, setResumeFile] = useState<File | null>(null);
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [uploadingResume, setUploadingResume] = useState(false);
+
+  const uploadResumeFile = async (file: File): Promise<string> => {
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await fetch("/api/admin/internships/resume", {
+      method: "POST",
+      body: fd,
+    });
+    const json = (await res.json()) as { path?: string; error?: string };
+    if (!res.ok || !json.path) {
+      throw new Error(json.error || "Failed to upload resume PDF.");
+    }
+    return json.path;
+  };
+
+  const handleDownloadResume = async (resumePath: string) => {
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/internships/resume?path=${encodeURIComponent(resumePath)}`);
+      const json = (await res.json()) as { signedUrl?: string; error?: string };
+      if (!res.ok || !json.signedUrl) {
+        throw new Error(json.error || "Failed to fetch signed resume URL.");
+      }
+      window.open(json.signedUrl, "_blank", "noopener,noreferrer");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to open resume.");
+    }
+  };
+
+  const handleReplaceDrawerResume = async (applicantId: string, file: File) => {
+    setUploadingResume(true);
+    setError(null);
+    try {
+      const path = await uploadResumeFile(file);
+      const updated = await updateInternshipResume(applicantId, path);
+      if (updated) {
+        setApplicants((prev) => prev.map((a) => (a.id === applicantId ? updated : a)));
+        setSelectedApplicant(updated);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to attach resume.");
+    } finally {
+      setUploadingResume(false);
+    }
+  };
 
   const loadData = async () => {
     setLoading(true);
@@ -71,6 +119,10 @@ export default function InternshipsPage() {
     setSubmitting(true);
     setError(null);
     try {
+      let resumePath: string | undefined;
+      if (resumeFile) {
+        resumePath = await uploadResumeFile(resumeFile);
+      }
       await createInternshipApplication({
         fullName,
         roleApplied,
@@ -78,6 +130,7 @@ export default function InternshipsPage() {
         phone,
         email,
         portfolioUrl,
+        resumePath,
         notes,
       });
       setIsAddOpen(false);
@@ -87,6 +140,7 @@ export default function InternshipsPage() {
       setPhone("");
       setEmail("");
       setPortfolioUrl("");
+      setResumeFile(null);
       setNotes("");
       await loadData();
     } catch (err) {
@@ -288,6 +342,17 @@ export default function InternshipsPage() {
                 onChange={(e) => setPortfolioUrl(e.target.value)}
                 className="w-full h-9 px-3 rounded-lg border border-slate-200"
               />
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Resume PDF (Private Storage, max 10 MB)
+                </label>
+                <input
+                  type="file"
+                  accept="application/pdf"
+                  onChange={(e) => setResumeFile(e.target.files?.[0] || null)}
+                  className="w-full text-[11px] text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-slate-100 file:font-semibold file:text-slate-700"
+                />
+              </div>
               <textarea
                 rows={2}
                 placeholder="Evaluation notes"
@@ -356,6 +421,39 @@ export default function InternshipsPage() {
                   <span className="font-bold text-amber-600 flex items-center gap-1">
                     <Star size={12} className="fill-amber-400 text-amber-400" /> {selectedApplicant.rating} / 5.0
                   </span>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <h4 className="font-bold text-slate-700 flex items-center gap-1.5">
+                  <FileText size={14} className="text-[#124BFF]" /> Private Resume (PDF)
+                </h4>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70 flex flex-wrap items-center justify-between gap-2">
+                  {selectedApplicant.resumePath ? (
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadResume(selectedApplicant.resumePath!)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#124BFF] text-white font-semibold text-xs hover:bg-blue-700"
+                    >
+                      <Download size={13} /> View / Download Resume
+                    </button>
+                  ) : (
+                    <span className="text-slate-400 italic">No resume uploaded yet.</span>
+                  )}
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 font-semibold text-xs hover:bg-slate-50 cursor-pointer">
+                    <Upload size={13} />
+                    {uploadingResume ? "Uploading..." : selectedApplicant.resumePath ? "Replace PDF" : "Upload PDF"}
+                    <input
+                      type="file"
+                      accept="application/pdf"
+                      disabled={uploadingResume}
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) handleReplaceDrawerResume(selectedApplicant.id, f);
+                      }}
+                    />
+                  </label>
                 </div>
               </div>
 

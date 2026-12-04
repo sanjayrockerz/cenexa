@@ -125,6 +125,8 @@ export async function saveCustomFieldValues(
 ): Promise<void> {
   const { supabase } = await requireAdminSession();
   const defs = await getCustomFieldDefinitions(targetModule, true);
+  const defById = new Map(defs.map((d) => [d.id, d]));
+
   for (const def of defs) {
     const val = (values[def.id] || "").trim();
     if (def.isRequired && !val) {
@@ -133,14 +135,62 @@ export async function saveCustomFieldValues(
     if (def.fieldType === "NUMBER" && val && Number.isNaN(Number(val))) {
       throw new Error(`Custom field "${def.label}" must be a valid number.`);
     }
+    if (def.fieldType === "FILE" && val) {
+      if (!val.startsWith("att:")) {
+        throw new Error(`Custom field "${def.label}" must reference an uploaded private storage attachment.`);
+      }
+      const attachmentId = val.slice(4).split("|")[0].trim();
+      const { data: att, error: attErr } = await supabase
+        .from("private_attachments")
+        .select("id, target_module, field_definition_id, record_id")
+        .eq("id", attachmentId)
+        .maybeSingle();
+      if (attErr || !att) {
+        throw new Error(`Uploaded file for "${def.label}" was not found.`);
+      }
+      const row = att as {
+        id: string;
+        target_module: string;
+        field_definition_id: string | null;
+        record_id: string | null;
+      };
+      if (row.target_module !== targetModule || row.field_definition_id !== def.id) {
+        throw new Error(`Uploaded file for "${def.label}" does not match this module/field.`);
+      }
+      if (row.record_id && row.record_id !== entityId) {
+        throw new Error(`Uploaded file for "${def.label}" is already bound to another record.`);
+      }
+
+      // Preserve historical replaced attachments rather than deleting
+      await supabase
+        .from("private_attachments")
+        .update({ status: "REPLACED" } as never)
+        .eq("target_module", targetModule)
+        .eq("field_definition_id", def.id)
+        .eq("record_id", entityId)
+        .neq("id", attachmentId);
+
+      await supabase
+        .from("private_attachments")
+        .update({
+          record_id: entityId,
+          status: "BOUND",
+          bound_at: new Date().toISOString(),
+        } as never)
+        .eq("id", attachmentId);
+    }
   }
-  const upserts = Object.entries(values).map(([definitionId, valueText]) => ({
-    definition_id: definitionId,
-    target_module: targetModule,
-    entity_id: entityId,
-    value_text: valueText,
-    updated_at: new Date().toISOString(),
-  }));
+
+  // Also ensure any FILE value for inactive definitions still preserves existing values cleanly
+  const upserts = Object.entries(values)
+    .filter(([definitionId]) => defById.has(definitionId) || values[definitionId])
+    .map(([definitionId, valueText]) => ({
+      definition_id: definitionId,
+      target_module: targetModule,
+      entity_id: entityId,
+      value_text: valueText,
+      updated_at: new Date().toISOString(),
+    }));
   if (upserts.length === 0) return;
   const { error } = await supabase
     .from("custom_field_values")

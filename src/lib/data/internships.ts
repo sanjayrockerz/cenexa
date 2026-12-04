@@ -33,6 +33,7 @@ const createApplicantSchema = z.object({
   appliedDate: z.string().optional(),
   rating: z.string().optional(),
   portfolioUrl: z.string().optional(),
+  resumePath: z.string().optional(),
   notes: z.string().optional(),
 });
 
@@ -87,6 +88,7 @@ export async function createInternshipApplication(
       status: "NEW",
       rating: parsed.rating?.trim() || "0.0",
       portfolio_url: parsed.portfolioUrl?.trim() || null,
+      resume_path: parsed.resumePath?.trim() || null,
       notes: parsed.notes?.trim() || null,
     } as never)
     .select("*")
@@ -136,6 +138,37 @@ export async function updateInternshipApplicationStatus(
     entityType: "RECRUITMENT",
     entityId: id,
     metadata: { status },
+  });
+
+  const all = await getInternshipApplications();
+  return all.find((a) => a.id === id) || null;
+}
+
+export async function updateInternshipResume(
+  id: string,
+  resumePath: string
+): Promise<InternshipApplicationEntity | null> {
+  if (!resumePath.trim()) {
+    throw new Error("Resume storage path is required.");
+  }
+  const { supabase } = await requireAdminSession();
+  const { error } = await supabase
+    .from("internship_applications")
+    .update({
+      resume_path: resumePath.trim(),
+      updated_at: new Date().toISOString(),
+    } as never)
+    .eq("id", id);
+
+  if (error) {
+    throw new Error(`Failed to save resume path: ${error.message}`);
+  }
+
+  await recordAudit({
+    action: "UPDATE_INTERNSHIP_RESUME",
+    entityType: "RECRUITMENT",
+    entityId: id,
+    metadata: { resumePath: resumePath.trim() },
   });
 
   const all = await getInternshipApplications();
