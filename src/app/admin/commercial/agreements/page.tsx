@@ -432,6 +432,15 @@ export default function AgreementsPage() {
                           >
                             <UserCheck size={14} />
                           </button>
+                          <a
+                            href={`/api/admin/agreements/${a.id}/pdf`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Download Commercial Schedule PDF"
+                            className="rounded-lg p-2 text-[#124BFF] hover:bg-blue-50 font-bold text-[11px]"
+                          >
+                            PDF
+                          </a>
                           {a.status === "DRAFT" || a.status === "PAUSED" ? (
                             <button
                               type="button"

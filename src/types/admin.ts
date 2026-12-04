@@ -707,6 +707,8 @@ export interface AgencySettingsEntity {
   email?: string;
   phone?: string;
   address?: string;
+  addressState?: string;
+  bankAccountHolder?: string;
   bankName?: string;
   accountNumber?: string;
   ifscCode?: string;
@@ -714,7 +716,9 @@ export interface AgencySettingsEntity {
   invoicePrefix: string;
   customerPrefix?: string;
   workerPrefix?: string;
+  gstEnabled?: boolean;
   defaultGstRate: number;
+  logoPath?: string;
   standardGstRatePercent?: number;
   defaultPaymentTermsDays?: number;
   reminderLeadDays: number;

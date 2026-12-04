@@ -112,3 +112,18 @@
 - **Score Differences:** A: `+3.70%` | B: `0.00%` | C: `+2.14%` | D: `+2.14%` | E: `0.00%` | F: `0.00%` | G: `0.00%` | H: `+2.55`
 - **Newly Closed Requirement IDs:** `REQ-M12-01` (local `E2`), plus `WORKER` attachment MFA, `RESCHEDULED` calendar alerts, Lead worker reassignment & `CALL/MESSAGE/NOTE` logs
 - **Remaining Blockers:** Isolated test DB/Docker unavailable for `E4`, `CRIT-01` (`disable_signup=false`, `-5.00`), `mfa_enabled=false`, empty `agency_settings`, `E5` deploy & `01:00 UTC` cron tick, `E6` owner sign-off
+
+---
+
+## Run Entry: `RUN-DELIVERY-001`
+
+- **Date:** 2026-12-04
+- **Remediation Part:** Urgent Client Delivery — Analytics MFA Hardening, All-Script Safety Guards, Controlled Commit/Push & Live Vercel Deployment
+- **Source Revision Before / After:** `ed68da8300c27ccecdd4bc2f78aed274a3c1b07a` -> `4e7a6d6525b6f6fccf5024a91986de164f2efc8d`
+- **Deployment Revision:** `dpl_AGEu1AVEaM1CbQjFrYeBBqxQKhbD` (`https://cenexa-digital-studio.vercel.app`)
+- **Migration Count:** `30 / 30` (`ikchhmobasrcgtwmzdcq`)
+- **Tests Executed:** `npx tsc --noEmit` (PASS), `npm run lint` (PASS), `npm run build` (PASS), `verify-safety-and-nonmutating.mjs` (PASS), live Vercel route & `401`/`307`/`200` verification (PASS)
+- **Previous Scores (`RUN-P3-001`):** A: `92.59%` | B: `96.88%` | C: `100.00%` | D: `87.14%` | E: `0.00%` | F: `55.00%` | G: `0.00%` | H: `74.70 / 100` (Raw `79.70`)
+- **New Scores (`RUN-DELIVERY-001`, Live Deployed):** A: `92.59%` | B: `96.88%` | C: `100.00%` | D: `87.14%` | E: `0.00%` | F: **`70.00%`** (`14/20`) | G: `0.00%` | H: **`75.70 / 100`** (Raw `80.70`, Penalty `-5.00`)
+- **Score Differences:** F: `+15.00%` | H: `+1.00`
+- **Remaining Blockers:** Isolated Docker/staging DB for `E4` (`0/24`), `CRIT-01` (`disable_signup=false`, `-5.00`), owner TOTP enrolment (`mfa_enabled=false`), prod `agency_settings`, `01:00 UTC` cron tick, `E6` owner acceptance (`0/48`).

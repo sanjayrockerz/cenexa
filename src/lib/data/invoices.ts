@@ -270,10 +270,12 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceE
     email: String(agRow.email || agRow.billing_email || agRow.support_email || ""),
     phone: String(agRow.phone || ""),
     gstin: String(agRow.gstin || ""),
+    bankAccountHolder: String(agRow.bank_account_holder || ""),
     bankName: String(agRow.bank_name || ""),
     accountNumber: String(agRow.account_number || ""),
     ifscCode: String(agRow.ifsc_code || ""),
     upiId: String(agRow.upi_id || ""),
+    logoPath: agRow.logo_path ? String(agRow.logo_path) : "",
   };
   const customerSnapshot = {
     code: String(cusRow.code || ""),

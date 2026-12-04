@@ -19,6 +19,7 @@ import { getCustomers } from "@/lib/data/customers";
 import { getServices } from "@/lib/data/services";
 import { getProjects } from "@/lib/data/projects";
 import { getAgreements } from "@/lib/data/agreements";
+import { getAgencySettings } from "@/lib/data/settings";
 import { createInvoice, getInvoiceById, updateDraftInvoice } from "@/lib/data/invoices";
 import { saveCustomFieldValues } from "@/lib/data/custom-fields";
 import { DynamicCustomFields } from "@/components/admin/custom-fields/dynamic-custom-fields";
@@ -86,6 +87,7 @@ export default function NewInvoiceWorkspacePage() {
   const [discountType, setDiscountType] = useState<"NONE" | "FLAT" | "PERCENT">("NONE");
   const [discountValue, setDiscountValue] = useState<number>(0);
   const [gstMode, setGstMode] = useState<"NONE" | "INTRA_STATE" | "INTER_STATE">("NONE");
+  const [gstRatePercent, setGstRatePercent] = useState<number>(18);
   const [advanceAppliedRupees, setAdvanceAppliedRupees] = useState<number>(0);
   const [notes, setNotes] = useState("Payment due within 14 days of invoice date.");
 
@@ -96,12 +98,17 @@ export default function NewInvoiceWorkspacePage() {
   useEffect(() => {
     async function loadMasterData() {
       try {
-        const [cusRes, srvRes, prjRes, agRes] = await Promise.all([
+        const [cusRes, srvRes, prjRes, agRes, settingsRes] = await Promise.all([
           getCustomers(),
           getServices(),
           getProjects(),
           getAgreements().catch(() => []),
+          getAgencySettings().catch(() => null),
         ]);
+        if (settingsRes) {
+          setGstRatePercent(settingsRes.defaultGstRate || 18);
+          if (settingsRes.gstEnabled === false) setGstMode("NONE");
+        }
         setCustomers(cusRes.customers);
         setServices(srvRes);
         setProjects(prjRes);
@@ -256,7 +263,7 @@ export default function NewInvoiceWorkspacePage() {
 
   let gstAmount = 0;
   if (gstMode !== "NONE") {
-    gstAmount = Math.round((discountedSubtotal * 18) / 100);
+    gstAmount = Math.round((discountedSubtotal * gstRatePercent) / 100);
   }
 
   const invoiceTotal = discountedSubtotal + gstAmount;
@@ -301,7 +308,7 @@ export default function NewInvoiceWorkspacePage() {
         discountValue: discountType !== "NONE" ? discountValue : undefined,
         gstEnabled: gstMode !== "NONE",
         gstType: gstMode === "INTER_STATE" ? ("INTER_STATE" as const) : ("INTRA_STATE" as const),
-        gstRatePercent: gstMode !== "NONE" ? 18 : 0,
+        gstRatePercent: gstMode !== "NONE" ? gstRatePercent : 0,
         issueDate,
         dueDate,
         paymentMode:
@@ -733,7 +740,7 @@ export default function NewInvoiceWorkspacePage() {
             </div>
 
             <div className="flex justify-between items-center gap-4">
-              <span className="text-slate-600">GST (18%)</span>
+              <span className="text-slate-600">GST ({gstMode === "NONE" ? 0 : gstRatePercent}%)</span>
               <div className="flex items-center gap-2">
                 <select
                   value={gstMode}
@@ -741,9 +748,21 @@ export default function NewInvoiceWorkspacePage() {
                   className="h-8 px-2 rounded-lg border border-slate-200 text-xs text-slate-700 bg-white"
                 >
                   <option value="NONE">Not applied</option>
-                  <option value="INTRA_STATE">Intra-state (CGST 9% + SGST 9%)</option>
-                  <option value="INTER_STATE">Inter-state (IGST 18%)</option>
+                  <option value="INTRA_STATE">Intra-state (CGST + SGST)</option>
+                  <option value="INTER_STATE">Inter-state (IGST)</option>
                 </select>
+                {gstMode !== "NONE" && (
+                  <input
+                    type="number"
+                    min={0}
+                    max={28}
+                    step={0.5}
+                    value={gstRatePercent}
+                    onChange={(e) => setGstRatePercent(Number(e.target.value || 0))}
+                    aria-label="GST rate percent"
+                    className="w-16 h-8 px-2 rounded-lg border border-slate-200 text-xs text-right font-mono"
+                  />
+                )}
                 <span className="font-mono font-bold text-slate-800 w-24 text-right">
                   {gstMode === "NONE" ? "₹0" : `+₹${gstAmount.toLocaleString("en-IN")}`}
                 </span>

@@ -220,3 +220,19 @@
 - **Critical Penalty (`-5.00`):** `CRIT-01` `disable_signup=false` confirmed live on `ikchhmobasrcgtwmzdcq`.
 - **Administrator UI (`-2.85`) & Security (`-2.80`) & Production Readiness (`-2.25`) & Notifications (`-2.05`):** Unenrolled owner TOTP (`mfa_enabled=false`), empty prod `agency_settings`, unverified automatic `01:00 UTC` cron tick, undeployed Parts 1–3 code, and `0/48` owner sign-off.
 - **Original Requirements (`-1.15`), Analytics (`-0.70`), Financial (`-0.55`), Database (`-0.25`), Backend (`-0.10`):** Remaining runtime `E4`/`E5`/`E6` verification gaps.
+
+---
+
+## Section I — Controlled Production Release (`RUN-DELIVERY-001`, 2026-12-04)
+
+- **Deployed Git SHA:** `4e7a6d6525b6f6fccf5024a91986de164f2efc8d` (`master`, pushed to `origin/master`)
+- **Vercel Production Deployment:** `dpl_AGEu1AVEaM1CbQjFrYeBBqxQKhbD` (`● Ready`, aliased to `https://cenexa-digital-studio.vercel.app`)
+- **Live Non-Mutating Checks:** `30 / 30` migrations, `customers=0`, `workers=1` (`WRK-0001`), `agency_settings=1`, `/careers` (`200`), `/admin` (`307`), `/worker` (`307`), `/api/internal/billing/scheduler` (`401`), `/api/admin/invoices/.../pdf` (`401`), `/api/admin/attachments/custom-field` (`401`), `/api/admin/client-spend/receipt` (`401`), `/api/admin/internships/resume` (`401`), `disable_signup=false` (`CRIT-01` `-5.00` active).
+- **Updated Scores (`RUN-DELIVERY-001`):**
+  - Score F (Production Verification): `11 / 20` (`55.00%`) -> **`14 / 20` (`70.00%`)** (`+15.00%`)
+  - Security (`10.00`): `7.20 -> 7.45` (`+0.25`, live MFA on all 11 Sec 8.3 reports + live `401` on attachment routes)
+  - Production Readiness (`5.00`): `2.75 -> 3.50` (`+0.75`, live `dpl_AGEu1AVEaM1CbQjFrYeBBqxQKhbD` + `30/30` migrations)
+  - **Raw Weighted Total:** `79.70 -> 80.70 / 100` (`+1.00`)
+  - **Critical Penalty (`CRIT-01`):** `-5.00`
+  - **Final Strict Score (Score H):** `74.70 -> 75.70 / 100` (`+1.00`; `19.30` marks from `95.00` / `14.30` marks from `90.00`).
+- **Release Verdict:** **CONDITIONAL GO for Controlled Client Demonstration** (all engineering features live; unconditional production & `90+`/`95+` require owner actions + Docker/staging `E4`).

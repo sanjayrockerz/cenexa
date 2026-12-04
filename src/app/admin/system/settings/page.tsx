@@ -13,10 +13,13 @@ export default function SettingsPage() {
 
   // Form State
   const [companyName, setCompanyName] = useState("");
+  const [legalName, setLegalName] = useState("");
   const [gstin, setGstin] = useState("");
+  const [addressState, setAddressState] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
+  const [bankAccountHolder, setBankAccountHolder] = useState("");
   const [bankName, setBankName] = useState("");
   const [accountNumber, setAccountNumber] = useState("");
   const [ifscCode, setIfscCode] = useState("");
@@ -24,20 +27,27 @@ export default function SettingsPage() {
   const [invoicePrefix, setInvoicePrefix] = useState("");
   const [customerPrefix, setCustomerPrefix] = useState("");
   const [workerPrefix, setWorkerPrefix] = useState("");
+  const [gstEnabled, setGstEnabled] = useState(true);
   const [defaultGstRate, setDefaultGstRate] = useState(18);
   const [reminderLeadDays, setReminderLeadDays] = useState(2);
   const [popupAlarmEnabled, setPopupAlarmEnabled] = useState(true);
   const [soundAlarmEnabled, setSoundAlarmEnabled] = useState(true);
   const [otpTimeoutMinutes, setOtpTimeoutMinutes] = useState(15);
+  const [logoPath, setLogoPath] = useState<string | undefined>(undefined);
+  const [logoPreviewUrl, setLogoPreviewUrl] = useState<string | null>(null);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
 
   const loadSettings = async () => {
     try {
       const data = await getAgencySettings();
       setCompanyName(data.companyName);
+      setLegalName(data.legalName || data.companyName);
       setGstin(data.gstin);
+      setAddressState(data.addressState || "");
       setEmail(data.email || "");
       setPhone(data.phone || "");
       setAddress(data.address || "");
+      setBankAccountHolder(data.bankAccountHolder || "");
       setBankName(data.bankName || "");
       setAccountNumber(data.accountNumber || "");
       setIfscCode(data.ifscCode || "");
@@ -45,13 +55,40 @@ export default function SettingsPage() {
       setInvoicePrefix(data.invoicePrefix || "INV-2026-");
       setCustomerPrefix(data.customerPrefix || "CUS-");
       setWorkerPrefix(data.workerPrefix || "WRK-");
+      setGstEnabled(data.gstEnabled ?? true);
       setDefaultGstRate(data.defaultGstRate || 18);
       setReminderLeadDays(data.reminderLeadDays || 2);
       setPopupAlarmEnabled(Boolean(data.popupAlarmEnabled));
       setSoundAlarmEnabled(Boolean(data.soundAlarmEnabled));
       setOtpTimeoutMinutes(data.otpTimeoutMinutes || 15);
+      setLogoPath(data.logoPath);
+      if (data.logoPath) {
+        const res = await fetch("/api/admin/settings/logo");
+        const j = (await res.json()) as { signedUrl?: string | null };
+        if (res.ok && j.signedUrl) setLogoPreviewUrl(j.signedUrl);
+      }
     } catch {
       // Fallback
+    }
+  };
+
+  const handleLogoUpload = async (file: File) => {
+    setUploadingLogo(true);
+    setSaveError(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/admin/settings/logo", { method: "POST", body: fd });
+      const j = (await res.json()) as { logoPath?: string; error?: string };
+      if (!res.ok || !j.logoPath) throw new Error(j.error || "Logo upload failed.");
+      setLogoPath(j.logoPath);
+      const prevRes = await fetch("/api/admin/settings/logo");
+      const prevJ = (await prevRes.json()) as { signedUrl?: string | null };
+      if (prevRes.ok && prevJ.signedUrl) setLogoPreviewUrl(prevJ.signedUrl);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : "Failed to upload company logo.");
+    } finally {
+      setUploadingLogo(false);
     }
   };
 
@@ -68,10 +105,13 @@ export default function SettingsPage() {
     try {
       await updateAgencySettings({
         companyName,
+        legalName,
         gstin,
+        addressState,
         email,
         phone,
         address,
+        bankAccountHolder,
         bankName,
         accountNumber,
         ifscCode,
@@ -79,11 +119,13 @@ export default function SettingsPage() {
         invoicePrefix,
         customerPrefix,
         workerPrefix,
+        gstEnabled,
         defaultGstRate,
         reminderLeadDays,
         popupAlarmEnabled,
         soundAlarmEnabled,
         otpTimeoutMinutes,
+        logoPath,
       });
 
       setSaveSuccess(true);
@@ -145,9 +187,9 @@ export default function SettingsPage() {
               <span>1. Agency Legal &amp; Billing Profile</span>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-slate-600 font-semibold mb-1">Company Registered Name *</label>
+                <label className="block text-slate-600 font-semibold mb-1">Display Company Name *</label>
                 <input
                   type="text"
                   required
@@ -157,13 +199,55 @@ export default function SettingsPage() {
                 />
               </div>
               <div>
-                <label className="block text-slate-600 font-semibold mb-1">GSTIN Number *</label>
+                <label className="block text-slate-600 font-semibold mb-1">Legal Registered Name *</label>
                 <input
                   type="text"
                   required
+                  value={legalName}
+                  onChange={(e) => setLegalName(e.target.value)}
+                  className="w-full h-9 rounded-lg border border-slate-200 px-3 bg-white"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">GSTIN Number</label>
+                <input
+                  type="text"
                   value={gstin}
                   onChange={(e) => setGstin(e.target.value)}
                   className="w-full h-9 rounded-lg border border-slate-200 px-3 bg-white font-mono uppercase"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">State / Place of Supply</label>
+                <input
+                  type="text"
+                  value={addressState}
+                  onChange={(e) => setAddressState(e.target.value)}
+                  placeholder="e.g. Karnataka"
+                  className="w-full h-9 rounded-lg border border-slate-200 px-3 bg-white"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4 pt-1">
+              {logoPreviewUrl && (
+                <img
+                  src={logoPreviewUrl}
+                  alt="Company Logo"
+                  className="h-10 w-10 rounded-lg object-contain border border-slate-200 bg-white p-1"
+                />
+              )}
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">Company Logo (PNG/JPEG, max 5 MB)</label>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg"
+                  disabled={uploadingLogo}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleLogoUpload(f);
+                  }}
+                  className="text-[11px] text-slate-600 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:bg-slate-100 file:font-semibold"
                 />
               </div>
             </div>
@@ -208,6 +292,15 @@ export default function SettingsPage() {
             </div>
 
             <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">Bank Account Holder</label>
+                <input
+                  type="text"
+                  value={bankAccountHolder}
+                  onChange={(e) => setBankAccountHolder(e.target.value)}
+                  className="w-full h-9 rounded-lg border border-slate-200 px-3 bg-white"
+                />
+              </div>
               <div>
                 <label className="block text-slate-600 font-semibold mb-1">Bank Name</label>
                 <input
@@ -287,15 +380,26 @@ export default function SettingsPage() {
               </div>
             </div>
 
-            <div>
-              <label className="block text-slate-600 font-semibold mb-1">Default GST Rate (%)</label>
-              <input
-                type="number"
-                step={0.5}
-                value={defaultGstRate}
-                onChange={(e) => setDefaultGstRate(Number(e.target.value))}
-                className="w-32 h-9 rounded-lg border border-slate-200 px-3 bg-white text-right"
-              />
+            <div className="flex flex-wrap items-center gap-6">
+              <label className="inline-flex items-center gap-2 text-slate-700 font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={gstEnabled}
+                  onChange={(e) => setGstEnabled(e.target.checked)}
+                  className="rounded border-slate-300"
+                />
+                GST Registration Active
+              </label>
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">Default GST Rate (%)</label>
+                <input
+                  type="number"
+                  step={0.5}
+                  value={defaultGstRate}
+                  onChange={(e) => setDefaultGstRate(Number(e.target.value))}
+                  className="w-32 h-9 rounded-lg border border-slate-200 px-3 bg-white text-right"
+                />
+              </div>
             </div>
           </div>
 

@@ -1,6 +1,7 @@
 import { PDFDocument, rgb, StandardFonts, type PDFPage, type PDFFont } from "pdf-lib";
 import { InvoiceEntity } from "@/types/admin";
 import { numberToIndianRupeesWords } from "@/lib/utils/currency";
+import { drawCompanyBadgeOrLogo } from "./logo-helper";
 
 interface SnapshotInvoice extends InvoiceEntity {
   advanceAppliedPaise?: number;
@@ -48,7 +49,10 @@ function wrapText(text: string, font: PDFFont, size: number, maxWidth: number): 
   return lines.length > 0 ? lines : [""];
 }
 
-export async function generateInvoicePdf(rawInvoice: InvoiceEntity): Promise<Uint8Array> {
+export async function generateInvoicePdf(
+  rawInvoice: InvoiceEntity,
+  logoBytes?: Uint8Array
+): Promise<Uint8Array> {
   const invoice = rawInvoice as SnapshotInvoice;
   const pdfDoc = await PDFDocument.create();
   const PAGE_W = 595.28;
@@ -77,8 +81,15 @@ export async function generateInvoicePdf(rawInvoice: InvoiceEntity): Promise<Uin
   let y = PAGE_H - 50;
 
   // Header
-  page.drawRectangle({ x: MARGIN, y: y - 24, width: 24, height: 24, color: blue });
-  page.drawText("C", { x: MARGIN + 7, y: y - 18, size: 14, font: fontBold, color: rgb(1, 1, 1) });
+  await drawCompanyBadgeOrLogo(pdfDoc, page, {
+    x: MARGIN,
+    yTop: y,
+    size: 24,
+    companyName,
+    logoBytes,
+    badgeColor: blue,
+    fontBold,
+  });
   page.drawText(companyName.toUpperCase(), { x: MARGIN + 32, y: y - 13, size: 13, font: fontBold, color: navy });
   page.drawText(comp.legalName || "Agency Operations", { x: MARGIN + 32, y: y - 23, size: 7, font: fontBold, color: slateText });
 
