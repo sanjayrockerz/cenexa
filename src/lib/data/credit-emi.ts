@@ -94,7 +94,7 @@ export async function createEmiPlan(input: CreateEmiPlanInput): Promise<EmiPlanE
   const parsed = createEmiPlanSchema.parse(input);
   const { supabase } = await requireAdminSession();
 
-  const planNumber = await generateNextCode(supabase, "emi_plans", "plan_number", "EMI-");
+  const planNumber = await generateNextCode(supabase, "emi_plans", "emi_number", "EMI-");
   let chargePaise = 0;
   if (parsed.chargeType === "FLAT_RUPEE" && parsed.chargeValue) {
     chargePaise = Math.round(parsed.chargeValue * 100);
@@ -102,7 +102,9 @@ export async function createEmiPlan(input: CreateEmiPlanInput): Promise<EmiPlanE
     chargePaise = Math.round((parsed.totalPrincipalPaise * parsed.chargeValue) / 100);
   }
   const financedPaise = Math.max(0, parsed.totalPrincipalPaise - parsed.downPaymentPaise + chargePaise);
-  const instalmentAmountPaise = Math.ceil(financedPaise / parsed.durationMonths);
+  const baseInstalmentPaise = Math.floor(financedPaise / parsed.durationMonths);
+  const lastInstalmentPaise = financedPaise - baseInstalmentPaise * (parsed.durationMonths - 1);
+  const instalmentAmountPaise = baseInstalmentPaise;
 
   const { data, error } = await supabase
     .from("emi_plans")
@@ -135,7 +137,7 @@ export async function createEmiPlan(input: CreateEmiPlanInput): Promise<EmiPlanE
     return {
       emi_id: planId,
       instalment_number: idx + 1,
-      amount_paise: instalmentAmountPaise,
+      amount_paise: idx === parsed.durationMonths - 1 ? lastInstalmentPaise : baseInstalmentPaise,
       due_date: due.toISOString().split("T")[0],
       status: "PENDING",
     };
@@ -185,4 +187,79 @@ export async function getCreditAgingReport(
     bucket61to90Paise,
     bucket90PlusPaise,
   };
+}
+
+export async function generateEmiInstalmentInvoice(
+  emiId: string,
+  instalmentId: string,
+  issueAsDraft = true
+): Promise<{ invoiceId: string }> {
+  const { supabase } = await requireAdminSession();
+  const { data, error } = await (supabase as unknown as {
+    rpc: (n: string, a: Record<string, unknown>) => Promise<{ data: string | null; error: { message: string } | null }>;
+  }).rpc("generate_emi_instalment_invoice_atomic", {
+    p_emi_id: emiId,
+    p_instalment_id: instalmentId,
+    p_issue_as_draft: issueAsDraft,
+  });
+  if (error || !data) {
+    throw new Error(error?.message || "Failed to generate EMI instalment invoice.");
+  }
+  await recordAudit({
+    action: "GENERATE_EMI_INSTALMENT_INVOICE",
+    entityType: "EMI_PLAN",
+    entityId: emiId,
+    metadata: { instalmentId, invoiceId: data, issueAsDraft },
+  });
+  return { invoiceId: data };
+}
+
+export async function recordEmiInstalmentCollection(input: {
+  emiId: string;
+  instalmentId: string;
+  paymentMode: "BANK_TRANSFER" | "UPI_QR" | "CASH" | "CARD" | "CHEQUE";
+  paymentDate?: string;
+  referenceNote?: string;
+}): Promise<void> {
+  const { supabase } = await requireAdminSession();
+  const { data: plan } = await supabase.from("emi_plans").select("*").eq("id", input.emiId).single();
+  const { data: inst } = await supabase.from("emi_instalments").select("*").eq("id", input.instalmentId).single();
+  if (!plan || !inst) throw new Error("EMI plan or instalment not found.");
+  const p = plan as { id: string; customer_id: string; business_division: string };
+  const i = inst as { id: string; amount_paise: number; status: string };
+  if (i.status === "PAID") throw new Error("Instalment is already marked PAID.");
+
+  // Ensure an eligible non-draft invoice exists for this instalment
+  const { invoiceId } = await generateEmiInstalmentInvoice(p.id, i.id, false);
+  const payDate = input.paymentDate || new Date().toISOString().slice(0, 10);
+
+  const { error: payErr } = await (supabase as unknown as {
+    rpc: (n: string, a: Record<string, unknown>) => Promise<{ error: { message: string } | null }>;
+  }).rpc("record_payment_atomic", {
+    p_invoice_id: invoiceId,
+    p_customer_id: p.customer_id,
+    p_business_division: p.business_division,
+    p_amount_paise: i.amount_paise,
+    p_payment_mode: input.paymentMode,
+    p_payment_date: payDate,
+    p_reference_note: input.referenceNote || "EMI instalment collection",
+    p_allocation_type: "EMI_INSTALLMENT",
+    p_idempotency_key: `emi-inst-${i.id}`,
+  });
+  if (payErr) throw new Error(payErr.message);
+
+  await supabase
+    .from("emi_instalments")
+    .update({ status: "PAID", paid_date: payDate } as never)
+    .eq("id", i.id);
+
+  // Check if all instalments are now PAID -> mark EMI plan COMPLETED
+  const { data: remaining } = await supabase
+    .from("emi_instalments")
+    .select("id")
+    .eq("emi_id", p.id)
+    .neq("status", "PAID");
+  if (!remaining || remaining.length === 0) {
+    await supabase.from("emi_plans").update({ status: "COMPLETED" } as never).eq("id", p.id);
+  }
 }

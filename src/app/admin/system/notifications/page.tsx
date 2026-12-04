@@ -5,6 +5,7 @@ import Link from "next/link";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
 import { AlertTriangle, Info, CheckCircle2, Calendar, Clock, ExternalLink, Check, Volume2, RefreshCw } from "lucide-react";
 import { getSystemAlerts, updateNotificationState, SystemAlert } from "@/lib/data/alerts";
+import { PaymentFollowupsPanel } from "@/components/admin/notifications/followups-panel";
 
 export default function NotificationsPage() {
   const [alerts, setAlerts] = useState<SystemAlert[]>([]);
@@ -12,6 +13,8 @@ export default function NotificationsPage() {
   const [error, setError] = useState<string | null>(null);
   const [overdueCount, setOverdueCount] = useState(0);
   const [upcomingCount, setUpcomingCount] = useState(0);
+  const [divisionFilter, setDivisionFilter] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "OVERDUE" | "DUE_TODAY" | "UPCOMING">("ALL");
 
   const loadData = async () => {
     setLoading(true);
@@ -50,8 +53,16 @@ export default function NotificationsPage() {
     }
   };
 
-  const activeAlerts = alerts.filter((a) => !a.resolved);
-  const resolvedCount = alerts.filter((a) => a.resolved).length;
+  const activeAlerts = alerts.filter((a) => {
+    if (a.resolved) return false;
+    if (divisionFilter !== "COMBINED" && a.businessDivision && a.businessDivision !== divisionFilter) {
+      return false;
+    }
+    if (statusFilter !== "ALL" && a.stateTag !== statusFilter) {
+      return false;
+    }
+    return true;
+  });
 
   return (
     <AdminModulePage
@@ -81,6 +92,34 @@ export default function NotificationsPage() {
           <span className="flex items-center gap-1 font-bold text-blue-700">
             <Volume2 size={14} /> Chime Active
           </span>
+        </div>
+
+        {/* Business Division & Status Filters (M2.6) */}
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3 rounded-xl border border-slate-200">
+          <div className="inline-flex p-1 bg-slate-100 rounded-lg text-xs font-semibold">
+            {(["COMBINED", "WEB_DEV", "DIGITAL_MKT"] as const).map((div) => (
+              <button
+                key={div}
+                type="button"
+                onClick={() => setDivisionFilter(div)}
+                className={`px-3 py-1 rounded-md ${divisionFilter === div ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}`}
+              >
+                {div === "COMBINED" ? "Combined" : div === "WEB_DEV" ? "Web Dev" : "Digital Mkt"}
+              </button>
+            ))}
+          </div>
+          <div className="inline-flex p-1 bg-slate-100 rounded-lg text-xs font-semibold">
+            {(["ALL", "OVERDUE", "DUE_TODAY", "UPCOMING"] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStatusFilter(st)}
+                className={`px-3 py-1 rounded-md ${statusFilter === st ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}`}
+              >
+                {st === "ALL" ? "All" : st === "OVERDUE" ? "Overdue" : st === "DUE_TODAY" ? "Due Today" : "Upcoming"}
+              </button>
+            ))}
+          </div>
         </div>
 
         {loading ? (
@@ -164,6 +203,10 @@ export default function NotificationsPage() {
             ))}
           </div>
         )}
+      </div>
+
+      <div className="mt-6">
+        <PaymentFollowupsPanel alerts={alerts} onRefresh={loadData} />
       </div>
     </AdminModulePage>
   );

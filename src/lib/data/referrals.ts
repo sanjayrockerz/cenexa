@@ -272,33 +272,19 @@ export async function recordReferralPayout(
   referenceNote?: string
 ): Promise<ExtendedReferralPartnerEntity | null> {
   const { supabase } = await requireAdminSession();
-  const list = await getReferralPartners();
-  const partner = list.find((p) => p.id === partnerId);
-  if (!partner) return null;
 
-  if (amountPaise <= 0 || amountPaise > partner.balancePaise) {
-    throw new Error("Invalid payout amount: exceeds referral commission balance.");
+  const { error } = await supabase.rpc("record_referral_payout_atomic", {
+    p_partner_id: partnerId,
+    p_amount_paise: amountPaise,
+    p_payment_mode: paymentMode,
+    p_reference_note: referenceNote?.trim() || null,
+  } as never);
+
+  if (error) {
+    throw new Error(error.message);
   }
 
   const normalizedMode = paymentMode === "UPI_QR" ? "UPI" : paymentMode;
-
-  await supabase.from("referral_payouts").insert({
-    partner_id: partnerId,
-    amount_paise: amountPaise,
-    payment_mode: normalizedMode,
-    reference_note: referenceNote?.trim() || null,
-    payout_date: new Date().toISOString().split("T")[0],
-  } as never);
-
-  const newPaid = partner.paidPaise + amountPaise;
-  const newBalance = Math.max(0, partner.earnedPaise - newPaid);
-  const status = newBalance === 0 ? "SETTLED" : "ACTIVE";
-
-  await supabase
-    .from("referral_partners")
-    .update({ paid_paise: newPaid, balance_paise: newBalance, status } as never)
-    .eq("id", partnerId);
-
   await recordAudit({
     action: "RECORD_REFERRAL_PAYOUT",
     entityType: "REFERRAL",

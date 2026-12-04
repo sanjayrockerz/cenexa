@@ -1,10 +1,18 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { PiggyBank, Plus } from "lucide-react";
+import { PiggyBank, Plus, FileText, Download, CheckCircle2 } from "lucide-react";
 import { InvoiceEntity, EmiPlanEntity, CustomerEntity, formatPaise, rupeesToPaise } from "@/types/admin";
 import { getInvoices, recordInvoicePartPayment } from "@/lib/data/invoices";
-import { getEmiPlans, createEmiPlan, getCreditAgingReport, CreditAgingReport, CreateEmiPlanInput } from "@/lib/data/credit-emi";
+import {
+  getEmiPlans,
+  createEmiPlan,
+  getCreditAgingReport,
+  generateEmiInstalmentInvoice,
+  recordEmiInstalmentCollection,
+  CreditAgingReport,
+  CreateEmiPlanInput,
+} from "@/lib/data/credit-emi";
 import { getCustomers } from "@/lib/data/customers";
 
 export default function CreditEmiPage() {
@@ -334,10 +342,58 @@ export default function CreditEmiPage() {
                           >
                             {inst.status}
                           </span>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const { invoiceId } = await generateEmiInstalmentInvoice(emi.id, inst.id, true);
+                              window.open(`/api/admin/invoices/${invoiceId}/pdf`, "_blank");
+                              await loadData();
+                            }}
+                            className="px-2 py-0.5 rounded border border-slate-200 text-[10px] font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1"
+                          >
+                            <FileText size={10} /> Invoice
+                          </button>
+                          {inst.status !== "PAID" && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await recordEmiInstalmentCollection({
+                                  emiId: emi.id,
+                                  instalmentId: inst.id,
+                                  paymentMode: "BANK_TRANSFER",
+                                });
+                                await loadData();
+                              }}
+                              className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-semibold hover:bg-emerald-700 inline-flex items-center gap-1"
+                            >
+                              <CheckCircle2 size={10} /> Collect
+                            </button>
+                          )}
                         </div>
                       </div>
                     ))}
                   </div>
+                </div>
+
+                {/* Consolidated Settlement Statement Control */}
+                <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-slate-500">
+                    Actual Received: <strong>{formatPaise(emi.downPaymentPaise + emi.instalments.filter((i) => i.status === "PAID").reduce((s, i) => s + i.amountPaise, 0))}</strong>
+                  </span>
+                  {emi.status === "COMPLETED" || emi.instalments.every((i) => i.status === "PAID") ? (
+                    <a
+                      href={`/api/admin/emi/${emi.id}/consolidated-pdf`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-3 py-1.5 rounded-xl bg-[#0B1F40] text-white text-xs font-semibold hover:bg-slate-800 inline-flex items-center gap-1.5"
+                    >
+                      <Download size={12} /> Final Consolidated Statement (PDF)
+                    </a>
+                  ) : (
+                    <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-400 text-xs font-medium">
+                      Final consolidated document — available after settlement
+                    </span>
+                  )}
                 </div>
               </div>
             ))}

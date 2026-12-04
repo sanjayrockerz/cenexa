@@ -151,6 +151,7 @@ export default function ProjectsPage() {
       assignedWorkers: wrk
         ? [{ workerId: wrk.id, workerName: wrk.fullName, role: "Lead" }]
         : [],
+      projectManagerId: wrk ? wrk.id : undefined,
       startDate,
       expectedCompletionDate,
       status: "PLANNED",

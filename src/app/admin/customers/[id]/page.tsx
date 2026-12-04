@@ -3,26 +3,43 @@
 import { useState, useEffect } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { CustomerEntity, ProjectEntity, InvoiceEntity, PaymentEntity, AdvanceOrderEntity, formatPaise } from "@/types/admin";
+import {
+  CustomerEntity,
+  ProjectEntity,
+  InvoiceEntity,
+  PaymentEntity,
+  AdvanceOrderEntity,
+  CommercialAgreementEntity,
+  CalendarEventEntity,
+  formatPaise,
+} from "@/types/admin";
 import { getCustomerById } from "@/lib/data/customers";
 import { getProjects } from "@/lib/data/projects";
 import { getInvoices } from "@/lib/data/invoices";
 import { getPayments } from "@/lib/data/payments";
 import { getAdvanceOrders } from "@/lib/data/advances";
+import { getAgreements, getCustomerResponsibilityHistory } from "@/lib/data/agreements";
+import { getEmiPlans } from "@/lib/data/credit-emi";
+import { getRefunds } from "@/lib/data/refunds";
+import { getExpenses, type ExtendedExpenseEntity } from "@/lib/data/expenses";
+import { getClientSpends, type ExtendedClientSpendEntity } from "@/lib/data/client-spend";
+import { getCalendarEvents } from "@/lib/data/calendar";
+import { getReferralPartners, type ExtendedReferralPartnerEntity } from "@/lib/data/referrals";
 import { getAuditLogs } from "@/lib/data/audit";
 import {
   ArrowLeft,
-  Calendar,
   AlertCircle,
-  FileText,
+  Download,
 } from "lucide-react";
 
 type TabKey =
   | "OVERVIEW"
   | "PROJECTS"
+  | "AGREEMENTS"
   | "INVOICES"
   | "PAYMENTS"
   | "ADVANCES"
+  | "REFUNDS"
   | "EXPENSES"
   | "MEETINGS"
   | "ACTIVITY";
@@ -36,6 +53,14 @@ export default function CustomerDetailPage() {
   const [invoices, setInvoices] = useState<InvoiceEntity[]>([]);
   const [payments, setPayments] = useState<PaymentEntity[]>([]);
   const [advances, setAdvances] = useState<AdvanceOrderEntity[]>([]);
+  const [agreements, setAgreements] = useState<CommercialAgreementEntity[]>([]);
+  const [emiPlans, setEmiPlans] = useState<Awaited<ReturnType<typeof getEmiPlans>>>([]);
+  const [refunds, setRefunds] = useState<Awaited<ReturnType<typeof getRefunds>>>([]);
+  const [expenses, setExpenses] = useState<ExtendedExpenseEntity[]>([]);
+  const [clientSpends, setClientSpends] = useState<ExtendedClientSpendEntity[]>([]);
+  const [meetings, setMeetings] = useState<CalendarEventEntity[]>([]);
+  const [referrals, setReferrals] = useState<ExtendedReferralPartnerEntity[]>([]);
+  const [ownershipHistory, setOwnershipHistory] = useState<Record<string, unknown>[]>([]);
   const [auditLogs, setAuditLogs] = useState<Array<Record<string, unknown>>>([]);
   const [activeTab, setActiveTab] = useState<TabKey>("OVERVIEW");
   const [loading, setLoading] = useState(true);
@@ -47,17 +72,34 @@ export default function CustomerDetailPage() {
       setCustomer(c);
 
       if (c) {
-        const [prjs, invs, pays, advs, logs] = await Promise.all([
+        const [prjs, invs, pays, advs, ags, emis, refs, exps, spends, evts, refPartners, ownHist, logs] = await Promise.all([
           getProjects({ customerId: c.id }),
           getInvoices({ customerId: c.id }),
           getPayments(),
           getAdvanceOrders(),
+          getAgreements().catch(() => []),
+          getEmiPlans("COMBINED").catch(() => []),
+          getRefunds("COMBINED").catch(() => []),
+          getExpenses("COMBINED").catch(() => []),
+          getClientSpends().catch(() => []),
+          getCalendarEvents().catch(() => []),
+          getReferralPartners().catch(() => []),
+          getCustomerResponsibilityHistory(c.id).catch(() => []),
           getAuditLogs(100),
         ]);
+        const projectIds = new Set(prjs.map((p) => p.id));
         setProjects(prjs);
         setInvoices(invs);
         setPayments(pays.filter((p) => p.customerId === c.id));
         setAdvances(advs.filter((a) => a.customerId === c.id));
+        setAgreements(ags.filter((a) => a.customerId === c.id));
+        setEmiPlans(emis.filter((e) => e.customerId === c.id));
+        setRefunds(refs.filter((r) => r.customerId === c.id));
+        setExpenses(exps.filter((e) => e.customerId === c.id || (e.projectId && projectIds.has(e.projectId))));
+        setClientSpends(spends.filter((s) => s.customerId === c.id));
+        setMeetings(evts.filter((e) => e.customerId === c.id));
+        setReferrals(refPartners.filter((rp) => rp.referredCustomerId === c.id));
+        setOwnershipHistory(ownHist as Record<string, unknown>[]);
         setAuditLogs(logs as Array<Record<string, unknown>>);
       }
       setLoading(false);
@@ -157,15 +199,35 @@ export default function CustomerDetailPage() {
       </div>
 
       {/* 8-Tab Segmented Navigation */}
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <Link href={`/admin/finance/invoices/new?customerId=${customer.id}`} className="px-3 py-1.5 rounded-lg bg-[#124BFF] text-white font-semibold hover:bg-blue-700">
+          + New Invoice
+        </Link>
+        <Link href={`/admin/finance/payments?customerId=${customer.id}`} className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50">
+          Record Payment
+        </Link>
+        <Link href="/admin/commercial/agreements" className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50">
+          Agreements
+        </Link>
+        <Link href="/admin/finance/advances" className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50">
+          Advance Orders
+        </Link>
+        <Link href="/admin/calendar" className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50">
+          Schedule Meeting
+        </Link>
+      </div>
+
       <div className="flex items-center gap-1 border-b border-slate-200 overflow-x-auto text-xs font-semibold pb-px">
         {[
           { key: "OVERVIEW", label: "Overview" },
           { key: "PROJECTS", label: `Projects (${projects.length})` },
-          { key: "INVOICES", label: "Invoices" },
-          { key: "PAYMENTS", label: "Payments" },
-          { key: "ADVANCES", label: "Advances & Credit" },
-          { key: "EXPENSES", label: "Expenses" },
-          { key: "MEETINGS", label: "Meetings" },
+          { key: "AGREEMENTS", label: `Agreements (${agreements.length})` },
+          { key: "INVOICES", label: `Invoices (${invoices.length})` },
+          { key: "PAYMENTS", label: `Payments (${payments.length})` },
+          { key: "ADVANCES", label: `Advances & EMI (${advances.length + emiPlans.length})` },
+          { key: "REFUNDS", label: `Refunds (${refunds.length})` },
+          { key: "EXPENSES", label: `Expenses & Ad Funds (${expenses.length + clientSpends.length})` },
+          { key: "MEETINGS", label: `Meetings (${meetings.length})` },
           { key: "ACTIVITY", label: `Activity (${customerAuditHistory.length})` },
         ].map((tab) => (
           <button
@@ -227,22 +289,43 @@ export default function CustomerDetailPage() {
 
             <div className="p-5 bg-white rounded-xl border border-slate-200 space-y-3 h-fit">
               <h3 className="font-bold text-xs uppercase tracking-wider text-[#0B1F40]">
-                Active Engagements
+                Authoritative Financial Summary
               </h3>
               <div className="space-y-2 text-xs">
                 <div className="flex justify-between py-1.5 border-b border-slate-100">
-                  <span className="text-slate-500">Active Projects:</span>
-                  <span className="font-bold text-slate-800">{projects.length}</span>
+                  <span className="text-slate-500">Active Projects / Agreements:</span>
+                  <span className="font-bold text-slate-800">{projects.length} / {agreements.filter((a) => a.status === "ACTIVE").length}</span>
                 </div>
                 <div className="flex justify-between py-1.5 border-b border-slate-100">
-                  <span className="text-slate-500">Total Contracted:</span>
-                  <span className="font-bold text-[#124BFF] tabular-nums">
-                    {formatPaise(projects.reduce((sum, p) => sum + p.agreedValuePaise, 0))}
+                  <span className="text-slate-500">Gross Collections:</span>
+                  <span className="font-bold text-emerald-700 tabular-nums">
+                    {formatPaise(payments.reduce((s, p) => s + p.amountPaise, 0))}
                   </span>
                 </div>
-                <div className="flex justify-between py-1.5 text-slate-500">
-                  <span>Billing Status:</span>
-                  <span className="text-emerald-600 font-semibold">Good Standing</span>
+                <div className="flex justify-between py-1.5 border-b border-slate-100">
+                  <span className="text-slate-500">Refunds Issued:</span>
+                  <span className="font-bold text-rose-600 tabular-nums">
+                    {formatPaise(refunds.reduce((s, r) => s + r.refundAmountPaise, 0))}
+                  </span>
+                </div>
+                <div className="flex justify-between py-1.5 border-b border-slate-100">
+                  <span className="text-slate-500">Outstanding Receivables:</span>
+                  <span className="font-bold text-amber-700 tabular-nums">
+                    {formatPaise(invoices.filter((i) => i.status !== "CANCELLED" && i.status !== "DRAFT").reduce((s, i) => s + i.balancePaise, 0))}
+                  </span>
+                </div>
+                <div className="flex justify-between py-1.5 border-b border-slate-100">
+                  <span className="text-slate-500">Direct Expenses &amp; Referrals:</span>
+                  <span className="font-bold text-slate-700 tabular-nums">
+                    {formatPaise(
+                      expenses.filter((e) => e.paymentStatus !== "REVERSED").reduce((s, e) => s + e.amountPaise, 0) +
+                        referrals.reduce((s, r) => s + r.earnedPaise, 0)
+                    )}
+                  </span>
+                </div>
+                <div className="flex justify-between py-1.5">
+                  <span className="text-slate-500">Ownership Changes:</span>
+                  <span className="font-bold text-slate-700">{ownershipHistory.length}</span>
                 </div>
               </div>
             </div>
@@ -403,54 +486,165 @@ export default function CustomerDetailPage() {
           </div>
         )}
 
-        {/* Tab 5: Advances and Credit (Real Data) */}
+        {/* Tab 5: Advances and EMI (Real Data) */}
         {activeTab === "ADVANCES" && (
-          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-            {advances.length === 0 ? (
-              <div className="p-8 text-center text-xs text-slate-400">
-                No advance milestone orders recorded for this customer.
-              </div>
-            ) : (
-              <div className="p-4 space-y-3">
-                {advances.map((adv) => (
-                  <div key={adv.id} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-                    <div className="flex justify-between items-center">
-                      <span className="font-mono text-xs font-bold text-[#124BFF]">{adv.advanceNumber}</span>
-                      <span className="text-xs font-bold text-slate-700">
-                        Total Order: {formatPaise(adv.totalOrderValuePaise)}
-                      </span>
+          <div className="space-y-4">
+            <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+              {advances.length === 0 ? (
+                <div className="p-6 text-center text-xs text-slate-400">
+                  No advance milestone orders recorded for this customer.
+                </div>
+              ) : (
+                <div className="p-4 space-y-3">
+                  {advances.map((adv) => (
+                    <div key={adv.id} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                      <div className="flex justify-between items-center">
+                        <span className="font-mono text-xs font-bold text-[#124BFF]">{adv.advanceNumber}</span>
+                        <span className="text-xs font-bold text-slate-700">
+                          Total Order: {formatPaise(adv.totalOrderValuePaise)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-xs text-slate-500">
+                        <span>Received: <strong className="text-emerald-600">{formatPaise(adv.receivedPaise)}</strong></span>
+                        <span>Balance: <strong className="text-amber-600">{formatPaise(adv.balancePaise)}</strong></span>
+                        <span>Status: <strong className="text-blue-600">{adv.status}</strong></span>
+                      </div>
                     </div>
-                    <div className="flex justify-between text-xs text-slate-500">
-                      <span>Received: <strong className="text-emerald-600">{formatPaise(adv.receivedPaise)}</strong></span>
-                      <span>Balance: <strong className="text-amber-600">{formatPaise(adv.balancePaise)}</strong></span>
-                      <span>Status: <strong className="text-blue-600">{adv.status}</strong></span>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-2 text-xs">
+              <h3 className="font-bold uppercase tracking-wider text-[#0B1F40]">EMI Plans ({emiPlans.length})</h3>
+              {emiPlans.length === 0 ? (
+                <p className="text-slate-400">No EMI plans configured for this customer.</p>
+              ) : (
+                emiPlans.map((emi) => (
+                  <div key={emi.id} className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between">
+                    <div>
+                      <span className="font-mono font-bold text-[#124BFF] mr-2">{emi.emiNumber}</span>
+                      <span className="text-slate-600">{emi.durationMonths} months · Principal {formatPaise(emi.totalPrincipalPaise)}</span>
                     </div>
+                    <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-bold">{emi.status}</span>
                   </div>
-                ))}
-              </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Tab: Commercial Agreements & Subscriptions */}
+        {activeTab === "AGREEMENTS" && (
+          <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+            {agreements.length === 0 ? (
+              <p className="text-xs text-slate-400 text-center py-6">No commercial agreements linked to this customer.</p>
+            ) : (
+              agreements.map((ag) => (
+                <div key={ag.id} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="font-mono font-bold text-[#124BFF] mr-2">{ag.agreementCode}</span>
+                      <span className="font-bold text-slate-900">{ag.name}</span>
+                    </div>
+                    <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-bold">{ag.status} · {ag.arrangementType}</span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 flex flex-wrap gap-3">
+                    <span>Type: {ag.arrangementType}</span>
+                    <span>Division: {ag.businessDivision}</span>
+                    <span>Start: {ag.startDate}</span>
+                    {ag.endDate && <span>End: {ag.endDate}</span>}
+                  </div>
+                  <div className="space-y-1 pt-1">
+                    {ag.components.map((c) => (
+                      <div key={c.id} className="flex justify-between text-[11px] text-slate-700">
+                        <span>{c.description} ({c.frequency} · {c.billingTrigger})</span>
+                        <span className="font-mono font-semibold">{formatPaise(c.amountPaise * c.quantity)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))
             )}
           </div>
         )}
 
-        {/* Tab 6: Expenses */}
-        {activeTab === "EXPENSES" && (
-          <div className="p-8 bg-white rounded-xl border border-slate-200 text-center space-y-3">
-            <FileText size={32} className="text-slate-300 mx-auto" />
-            <h3 className="font-bold text-sm text-[#0B1F40]">Direct Project Expenses &amp; Pass-through Media Spend</h3>
-            <p className="text-xs text-slate-500 max-w-md mx-auto">
-              Client digital ad spend receipts and contractor billing allocations will appear in this ledger.
-            </p>
+        {/* Tab: Refunds & Credit Notes */}
+        {activeTab === "REFUNDS" && (
+          <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-2 text-xs">
+            {refunds.length === 0 ? (
+              <p className="text-xs text-slate-400 text-center py-6">No refunds or credit notes recorded.</p>
+            ) : (
+              refunds.map((r) => (
+                <div key={r.id} className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between">
+                  <div>
+                    <p className="font-mono font-bold text-rose-600">{r.refundNumber} · {r.refundMode}</p>
+                    <p className="text-[11px] text-slate-600">{r.reason} ({r.processedAt.slice(0, 10)})</p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="font-mono font-bold text-rose-700">{formatPaise(r.refundAmountPaise)}</span>
+                    <a href={`/api/admin/refunds/${r.id}/pdf`} className="text-[#124BFF] font-semibold inline-flex items-center gap-1 hover:underline">
+                      <Download size={12} /> Voucher PDF
+                    </a>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         )}
 
-        {/* Tab 7: Meetings */}
+        {/* Tab 6: Expenses & Client Advertising Funds */}
+        {activeTab === "EXPENSES" && (
+          <div className="space-y-4">
+            <div className="p-5 bg-white rounded-xl border border-slate-200 space-y-3 text-xs">
+              <h3 className="font-bold uppercase tracking-wider text-[#0B1F40]">Direct Customer &amp; Project Expenses ({expenses.length})</h3>
+              {expenses.length === 0 ? (
+                <p className="text-slate-400">No direct company expenses attributed to this customer.</p>
+              ) : (
+                expenses.map((e) => (
+                  <div key={e.id} className="p-2.5 rounded-lg bg-slate-50 border border-slate-100 flex justify-between">
+                    <span><strong className="font-mono">{e.expenseNumber}</strong> · {e.vendorName} ({e.category}) — {e.paymentStatus}</span>
+                    <span className="font-mono font-bold">{formatPaise(e.amountPaise)}</span>
+                  </div>
+                ))
+              )}
+            </div>
+            <div className="p-5 bg-white rounded-xl border border-slate-200 space-y-3 text-xs">
+              <h3 className="font-bold uppercase tracking-wider text-[#0B1F40]">Client Advertising Funds (Pass-Through &amp; Recoverable) ({clientSpends.length})</h3>
+              {clientSpends.length === 0 ? (
+                <p className="text-slate-400">No client advertising fund entries recorded.</p>
+              ) : (
+                clientSpends.map((s) => (
+                  <div key={s.id} className="p-2.5 rounded-lg bg-slate-50 border border-slate-100 flex justify-between">
+                    <span><strong className="font-mono">{s.spendCode}</strong> · {s.platformVendor} ({s.fundingType} · {s.status})</span>
+                    <span className="font-mono font-bold">
+                      {s.fundingType === "PASS_THROUGH_FUND"
+                        ? `Dep ${formatPaise(s.budgetDepositedPaise || 0)} / Spend ${formatPaise(s.amountPaise || 0)}`
+                        : `Spend ${formatPaise(s.amountPaise || 0)} / Recov ${formatPaise(s.recoveredPaise || 0)}`}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Tab 7: Meetings & Shoots */}
         {activeTab === "MEETINGS" && (
-          <div className="p-8 bg-white rounded-xl border border-slate-200 text-center space-y-3">
-            <Calendar size={32} className="text-slate-300 mx-auto" />
-            <h3 className="font-bold text-sm text-[#0B1F40]">Client Meetings &amp; Reviews</h3>
-            <p className="text-xs text-slate-500 max-w-md mx-auto">
-              Sprint review calls and strategy meetings synced with CRM calendar.
-            </p>
+          <div className="p-5 bg-white rounded-xl border border-slate-200 space-y-3 text-xs">
+            <h3 className="font-bold uppercase tracking-wider text-[#0B1F40]">Scheduled Meetings &amp; Marketing Shoots ({meetings.length})</h3>
+            {meetings.length === 0 ? (
+              <p className="text-slate-400 py-4 text-center">No meetings or shoots scheduled for this customer.</p>
+            ) : (
+              meetings.map((m) => (
+                <div key={m.id} className="p-3 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-between">
+                  <div>
+                    <p className="font-bold text-slate-800">{m.title} ({m.eventType})</p>
+                    <p className="text-[11px] text-slate-500">{m.eventDate} {m.eventTime || ""} · {m.assignedWorkerName || "Unassigned"}</p>
+                  </div>
+                  <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-bold">{m.status}</span>
+                </div>
+              ))
+            )}
           </div>
         )}
 

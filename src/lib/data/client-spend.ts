@@ -101,7 +101,6 @@ export async function recordClientSpend(input: {
     }
   }
 
-  const spendCode = await generateNextCode(supabase, "client_spends", "spend_code", "ADS-");
   const deposited = input.budgetDepositedPaise ?? input.allocatedBudgetPaise ?? 0;
   const amount = input.amountPaise ?? input.spentPaise ?? 0;
   if (amount <= 0 && deposited <= 0) {
@@ -113,6 +112,39 @@ export async function recordClientSpend(input: {
     .select("company_name")
     .eq("id", input.customerId)
     .maybeSingle();
+
+  const resolvedCusName =
+    (cus as { company_name?: string } | null)?.company_name || input.customerName || "Customer";
+
+  if (input.fundingType === "PASS_THROUGH_FUND" && (input.entryKind || "EXPENDITURE") === "EXPENDITURE" && amount > 0) {
+    const { data: rpcId, error: rpcErr } = await supabase.rpc("record_pass_through_spend_atomic", {
+      p_customer_id: input.customerId,
+      p_customer_name: resolvedCusName,
+      p_project_id: input.projectId || null,
+      p_project_name: input.projectName?.trim() || "Ad Campaign",
+      p_spend_date: input.spendDate || new Date().toISOString().split("T")[0],
+      p_platform_vendor: input.platformVendor?.trim() || input.adAccountPlatform || "Meta Ads Manager",
+      p_description: input.description?.trim() || "Client advertising fund entry",
+      p_amount_paise: amount,
+      p_receipt_ref: input.receiptRef?.trim() || null,
+      p_receipt_path: input.receiptPath || null,
+      p_idempotency_key: input.idempotencyKey || null,
+    } as never);
+    if (rpcErr || !rpcId) {
+      throw new Error(rpcErr?.message || "Failed to record pass-through client expenditure.");
+    }
+    const id = String(rpcId);
+    await recordAudit({
+      action: "RECORD_CLIENT_SPEND",
+      entityType: "FINANCE",
+      entityId: id,
+      metadata: { fundingType: input.fundingType, amountPaise: amount },
+    });
+    const list = await getClientSpends();
+    return list.find((s) => s.id === id)!;
+  }
+
+  const spendCode = await generateNextCode(supabase, "client_spends", "spend_code", "ADS-");
 
   const { data, error } = await supabase
     .from("client_spends")
@@ -164,10 +196,10 @@ export async function markSpendReBilled(
   invoiceId: string
 ): Promise<ExtendedClientSpendEntity | null> {
   const { supabase } = await requireAdminSession();
-  const { error } = await supabase
-    .from("client_spends")
-    .update({ status: "RE_BILLED", re_billed_invoice_id: invoiceId } as never)
-    .eq("id", spendId);
+  const { error } = await supabase.rpc("mark_spend_rebilled_atomic", {
+    p_spend_id: spendId,
+    p_invoice_id: invoiceId,
+  } as never);
 
   if (error) throw new Error(error.message);
   await recordAudit({
@@ -188,61 +220,25 @@ export async function recordRecoverableReimbursement(input: {
   idempotencyKey?: string;
 }): Promise<ExtendedClientSpendEntity | null> {
   const { session, supabase } = await requireAdminSession();
-  const list = await getClientSpends();
-  const spend = list.find((s) => s.id === input.spendId);
-  if (!spend) return null;
 
-  if (spend.fundingType !== "RECOVERABLE_POST_PAY") {
-    throw new Error("Reimbursement recovery only applies to agency-funded recoverable expenditure.");
-  }
-
-  if (input.idempotencyKey) {
-    const { data: existing } = await supabase
-      .from("client_spend_recoveries")
-      .select("id")
-      .eq("idempotency_key", input.idempotencyKey)
-      .maybeSingle();
-    if (existing) return spend;
-  }
-
-  const remaining = Math.max(0, (spend.amountPaise || 0) - spend.recoveredPaise);
-  if (input.amountPaise <= 0 || input.amountPaise > remaining) {
-    throw new Error(
-      `Invalid reimbursement: ${input.amountPaise} paise exceeds remaining recoverable amount (${remaining} paise).`
-    );
-  }
-
-  const { error: recErr } = await supabase.from("client_spend_recoveries").insert({
-    spend_id: input.spendId,
-    invoice_id: input.invoiceId || null,
-    amount_paise: input.amountPaise,
-    recovery_date: new Date().toISOString().split("T")[0],
-    reference_note: input.referenceNote?.trim() || null,
-    idempotency_key: input.idempotencyKey || null,
-    actor_email: session.profile.email,
+  const { error: recErr } = await supabase.rpc("record_recoverable_reimbursement_atomic", {
+    p_spend_id: input.spendId,
+    p_invoice_id: input.invoiceId || null,
+    p_amount_paise: input.amountPaise,
+    p_reference_note: input.referenceNote?.trim() || null,
+    p_idempotency_key: input.idempotencyKey || null,
+    p_actor_email: session.profile.email,
   } as never);
 
   if (recErr) {
-    if (recErr.code === "23505" && input.idempotencyKey) return spend;
     throw new Error(recErr.message);
   }
-
-  const newRecovered = spend.recoveredPaise + input.amountPaise;
-  const newStatus = newRecovered >= (spend.amountPaise || 0) ? "SETTLED" : "RE_BILLED";
-
-  await supabase
-    .from("client_spends")
-    .update({
-      recovered_paise: newRecovered,
-      status: newStatus,
-    } as never)
-    .eq("id", input.spendId);
 
   await recordAudit({
     action: "RECORD_SPEND_RECOVERY",
     entityType: "FINANCE",
     entityId: input.spendId,
-    metadata: { amountPaise: input.amountPaise, newRecovered, newStatus },
+    metadata: { amountPaise: input.amountPaise, invoiceId: input.invoiceId },
   });
 
   const updated = await getClientSpends();

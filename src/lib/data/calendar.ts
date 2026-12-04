@@ -79,3 +79,29 @@ export async function updateCalendarEventStatus(
   const events = await getCalendarEvents();
   return events.find((e) => e.id === id) || null;
 }
+
+export async function rescheduleCalendarEvent(
+  id: string,
+  eventDate: string,
+  eventTime?: string,
+  notes?: string
+): Promise<CalendarEventEntity | null> {
+  const { supabase } = await requireAdminSession();
+  const patch: Record<string, unknown> = {
+    event_date: eventDate,
+    status: "RESCHEDULED",
+  };
+  if (eventTime !== undefined) patch.event_time = eventTime || null;
+  if (notes !== undefined) patch.notes = notes || null;
+
+  const { error } = await supabase.from("calendar_events").update(patch as never).eq("id", id);
+  if (error) throw new Error(error.message);
+  await recordAudit({
+    action: "RESCHEDULE_CALENDAR_EVENT",
+    entityType: "EVENT",
+    entityId: id,
+    metadata: { eventDate, eventTime },
+  });
+  const events = await getCalendarEvents();
+  return events.find((e) => e.id === id) || null;
+}

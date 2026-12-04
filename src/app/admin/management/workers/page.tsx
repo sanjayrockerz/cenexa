@@ -15,6 +15,9 @@ import { reassignCustomerResponsibility, reassignAgreementOwner } from "@/lib/da
 import { reassignProjectManager } from "@/lib/data/projects";
 import { isMfaStepUpActive } from "@/lib/auth/mfa";
 import { MfaStepUpDialog } from "@/components/admin/mfa-stepup-dialog";
+import { WorkerAccountsPanel } from "@/components/admin/workers/worker-accounts-panel";
+import { saveCustomFieldValues } from "@/lib/data/custom-fields";
+import { DynamicCustomFields } from "@/components/admin/custom-fields/dynamic-custom-fields";
 import {
   UserCheck,
   Search,
@@ -59,6 +62,7 @@ export default function WorkersPage() {
   const [payoutMethod, setPayoutMethod] = useState<"BANK_TRANSFER" | "UPI" | "CHEQUE">("BANK_TRANSFER");
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
+  const [customFields, setCustomFields] = useState<Record<string, string>>({});
 
   const fetchWorkers = async () => {
     const unlocked = await isMfaStepUpActive();
@@ -142,6 +146,9 @@ export default function WorkersPage() {
         if (!res.success) {
           setFormError(res.error || "Failed to update worker.");
         } else {
+          if (Object.keys(customFields).length > 0) {
+            await saveCustomFieldValues("WORKER", editingWorker.id, customFields);
+          }
           setFormSuccess("Worker profile updated successfully!");
           await fetchWorkers();
           setTimeout(() => setModalOpen(false), 600);
@@ -151,6 +158,9 @@ export default function WorkersPage() {
         if (!res.success) {
           setFormError(res.error || "Failed to register worker.");
         } else {
+          if (res.worker?.id && Object.keys(customFields).length > 0) {
+            await saveCustomFieldValues("WORKER", res.worker.id, customFields);
+          }
           setFormSuccess(`Worker ${res.worker?.code} registered successfully!`);
           await fetchWorkers();
           setTimeout(() => setModalOpen(false), 600);
@@ -626,6 +636,13 @@ export default function WorkersPage() {
                 </div>
               </div>
 
+              <DynamicCustomFields
+                targetModule="WORKER"
+                entityId={editingWorker?.id}
+                values={customFields}
+                onChange={setCustomFields}
+              />
+
               <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
                 <button
                   type="button"
@@ -739,6 +756,8 @@ export default function WorkersPage() {
         title="Unlock Confidential Compensation Data"
         description="Viewing internal worker salaries, incentive percentages and payout accounts requires secondary 2-factor authentication."
       />
+
+      <WorkerAccountsPanel workers={workers} />
     </AdminModulePage>
   );
 }

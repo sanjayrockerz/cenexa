@@ -9,6 +9,10 @@ import {
   updateProjectStatus,
   reassignProjectManager,
   updateProjectMilestoneStatus,
+  addProjectMilestone,
+  editProjectMilestone,
+  addProjectWorkerAssignment,
+  removeProjectWorkerAssignment,
 } from "@/lib/data/projects";
 import { getWorkers } from "@/lib/data/workers";
 import { getCustomerResponsibilityHistory } from "@/lib/data/agreements";
@@ -35,6 +39,15 @@ export default function ProjectDetailPage() {
   const [pmSaving, setPmSaving] = useState(false);
   const [pmMessage, setPmMessage] = useState<string | null>(null);
   const [pmError, setPmError] = useState<string | null>(null);
+  const [milestoneNotice, setMilestoneNotice] = useState<string | null>(null);
+  const [newMilestoneTitle, setNewMilestoneTitle] = useState("");
+  const [newMilestoneDate, setNewMilestoneDate] = useState(new Date().toISOString().slice(0, 10));
+  const [editingMilestoneId, setEditingMilestoneId] = useState<string | null>(null);
+  const [editMilestoneTitle, setEditMilestoneTitle] = useState("");
+  const [editMilestoneDate, setEditMilestoneDate] = useState("");
+  const [assignWorkerId, setAssignWorkerId] = useState("");
+  const [assignWorkerRole, setAssignWorkerRole] = useState("Execution Engineer");
+  const [workerError, setWorkerError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   const fetchProject = async () => {
@@ -92,7 +105,70 @@ export default function ProjectDetailPage() {
     status: "PENDING" | "IN_PROGRESS" | "COMPLETED"
   ) => {
     if (!project) return;
-    await updateProjectMilestoneStatus(project.id, milestoneId, status);
+    setMilestoneNotice(null);
+    const res = await updateProjectMilestoneStatus(project.id, milestoneId, status);
+    if (!res.success) {
+      setMilestoneNotice(res.error || "Failed to update milestone.");
+    } else if (status === "COMPLETED" && (res.createdOccurrences || 0) > 0) {
+      setMilestoneNotice(`Milestone completed and ${res.createdOccurrences} billable occurrence(s) queued for invoicing.`);
+    } else if (status === "COMPLETED") {
+      setMilestoneNotice("Milestone marked COMPLETED.");
+    }
+    await fetchProject();
+  };
+
+  const handleAddMilestone = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!project || !newMilestoneTitle.trim()) return;
+    setMilestoneNotice(null);
+    const res = await addProjectMilestone(project.id, {
+      title: newMilestoneTitle,
+      targetDate: newMilestoneDate,
+    });
+    if (!res.success) {
+      setMilestoneNotice(res.error || "Could not add milestone.");
+      return;
+    }
+    setNewMilestoneTitle("");
+    setMilestoneNotice("Milestone added.");
+    await fetchProject();
+  };
+
+  const handleSaveMilestoneEdit = async (milestoneId: string) => {
+    if (!project || !editMilestoneTitle.trim()) return;
+    const res = await editProjectMilestone(project.id, milestoneId, {
+      title: editMilestoneTitle,
+      targetDate: editMilestoneDate,
+    });
+    if (!res.success) {
+      setMilestoneNotice(res.error || "Could not update milestone.");
+      return;
+    }
+    setEditingMilestoneId(null);
+    await fetchProject();
+  };
+
+  const handleAddWorker = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!project || !assignWorkerId) return;
+    setWorkerError(null);
+    const res = await addProjectWorkerAssignment(project.id, assignWorkerId, assignWorkerRole);
+    if (!res.success) {
+      setWorkerError(res.error || "Failed to assign worker.");
+      return;
+    }
+    setAssignWorkerId("");
+    await fetchProject();
+  };
+
+  const handleRemoveWorker = async (workerId: string) => {
+    if (!project) return;
+    setWorkerError(null);
+    const res = await removeProjectWorkerAssignment(project.id, workerId);
+    if (!res.success) {
+      setWorkerError(res.error || "Failed to remove worker.");
+      return;
+    }
     await fetchProject();
   };
 
@@ -205,31 +281,108 @@ export default function ProjectDetailPage() {
             <h3 className="font-bold text-xs uppercase tracking-wider text-[#0B1F40]">
               Milestones
             </h3>
+            {milestoneNotice && (
+              <div className="p-2 rounded bg-blue-50 border border-blue-200 text-[11px] text-blue-800 font-semibold">
+                {milestoneNotice}
+              </div>
+            )}
             <div className="space-y-2.5">
               {project.milestones.map((m) => (
-                <div key={m.id} className="p-2.5 rounded-lg border border-slate-100 bg-slate-50/50 flex items-center justify-between gap-2 text-xs">
-                  <div>
-                    <p className="font-semibold text-slate-800">{m.title}</p>
-                    <span className="text-[11px] text-slate-400">Target: {m.targetDate}</span>
-                  </div>
-                  <select
-                    aria-label={`Milestone status for ${m.title}`}
-                    value={m.status}
-                    onChange={(e) =>
-                      handleMilestoneChange(
-                        m.id,
-                        e.target.value as "PENDING" | "IN_PROGRESS" | "COMPLETED"
-                      )
-                    }
-                    className="h-7 px-2 rounded-lg border border-slate-200 bg-white text-[10px] font-bold"
-                  >
-                    <option value="PENDING">PENDING</option>
-                    <option value="IN_PROGRESS">IN_PROGRESS</option>
-                    <option value="COMPLETED">COMPLETED</option>
-                  </select>
+                <div key={m.id} className="p-2.5 rounded-lg border border-slate-100 bg-slate-50/50 space-y-2 text-xs">
+                  {editingMilestoneId === m.id ? (
+                    <div className="space-y-1.5">
+                      <input
+                        type="text"
+                        value={editMilestoneTitle}
+                        onChange={(e) => setEditMilestoneTitle(e.target.value)}
+                        className="w-full h-8 px-2 rounded border border-slate-200 bg-white text-xs"
+                      />
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="date"
+                          value={editMilestoneDate}
+                          onChange={(e) => setEditMilestoneDate(e.target.value)}
+                          className="flex-1 h-8 px-2 rounded border border-slate-200 bg-white text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleSaveMilestoneEdit(m.id)}
+                          className="h-8 px-2.5 rounded bg-[#124BFF] text-white font-semibold"
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingMilestoneId(null)}
+                          className="h-8 px-2 rounded border border-slate-200 bg-white text-slate-600"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-slate-800">{m.title}</p>
+                        <span className="text-[11px] text-slate-400">Target: {m.targetDate}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingMilestoneId(m.id);
+                            setEditMilestoneTitle(m.title);
+                            setEditMilestoneDate(m.targetDate);
+                          }}
+                          className="h-7 px-2 rounded border border-slate-200 bg-white text-[10px] font-semibold text-slate-600 hover:bg-slate-50"
+                        >
+                          Edit
+                        </button>
+                        <select
+                          aria-label={`Milestone status for ${m.title}`}
+                          value={m.status}
+                          onChange={(e) =>
+                            handleMilestoneChange(
+                              m.id,
+                              e.target.value as "PENDING" | "IN_PROGRESS" | "COMPLETED"
+                            )
+                          }
+                          className="h-7 px-2 rounded-lg border border-slate-200 bg-white text-[10px] font-bold"
+                        >
+                          <option value="PENDING">PENDING</option>
+                          <option value="IN_PROGRESS">IN_PROGRESS</option>
+                          <option value="COMPLETED">COMPLETED</option>
+                        </select>
+                      </div>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
+            <form onSubmit={handleAddMilestone} className="pt-2 border-t border-slate-100 flex flex-col gap-2 text-xs">
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  placeholder="New milestone title"
+                  value={newMilestoneTitle}
+                  onChange={(e) => setNewMilestoneTitle(e.target.value)}
+                  className="flex-1 h-8 px-2.5 rounded-lg border border-slate-200"
+                />
+                <input
+                  type="date"
+                  value={newMilestoneDate}
+                  onChange={(e) => setNewMilestoneDate(e.target.value)}
+                  className="h-8 px-2 rounded-lg border border-slate-200"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={!newMilestoneTitle.trim()}
+                className="h-8 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 font-semibold text-slate-700 disabled:opacity-50"
+              >
+                + Add Milestone
+              </button>
+            </form>
           </div>
 
           {/* Dedicated Project Manager Reassignment (G2.1) */}
@@ -301,6 +454,11 @@ export default function ProjectDetailPage() {
             <h3 className="font-bold text-xs uppercase tracking-wider text-[#0B1F40]">
               Assigned Engineers
             </h3>
+            {workerError && (
+              <div className="p-2 rounded bg-rose-50 border border-rose-200 text-[11px] text-rose-700 font-semibold">
+                {workerError}
+              </div>
+            )}
             <div className="space-y-2 text-xs">
               {project.assignedWorkers.map((w) => (
                 <div key={w.workerId} className="flex items-center justify-between p-2 rounded-lg bg-slate-50 border border-slate-100">
@@ -313,9 +471,48 @@ export default function ProjectDetailPage() {
                       <span className="text-[10px] text-slate-400">{w.role}</span>
                     </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveWorker(w.workerId)}
+                    className="px-2 py-1 rounded border border-rose-200 text-[10px] font-semibold text-rose-600 hover:bg-rose-50"
+                  >
+                    Remove
+                  </button>
                 </div>
               ))}
             </div>
+            <form onSubmit={handleAddWorker} className="pt-2 border-t border-slate-100 space-y-2 text-xs">
+              <select
+                value={assignWorkerId}
+                onChange={(e) => setAssignWorkerId(e.target.value)}
+                className="w-full h-8 px-2 rounded-lg border border-slate-200 bg-white"
+              >
+                <option value="">Assign active worker...</option>
+                {workers
+                  .filter((w) => !project.assignedWorkers.some((aw) => aw.workerId === w.id))
+                  .map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.fullName} ({w.designation})
+                    </option>
+                  ))}
+              </select>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  placeholder="Role / Responsibility"
+                  value={assignWorkerRole}
+                  onChange={(e) => setAssignWorkerRole(e.target.value)}
+                  className="flex-1 h-8 px-2 rounded-lg border border-slate-200"
+                />
+                <button
+                  type="submit"
+                  disabled={!assignWorkerId || !assignWorkerRole.trim()}
+                  className="h-8 px-3 rounded-lg bg-[#124BFF] text-white font-semibold disabled:opacity-50"
+                >
+                  Assign
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       </div>

@@ -297,6 +297,25 @@ export async function invoiceBillingOccurrence(occurrenceId: string): Promise<{ 
   return { success: true, invoiceId: String(data) };
 }
 
+export async function getBillingExecutionJobs(limit = 15) {
+  const { supabase } = await requireAdminSession();
+  const { data, error } = await (supabase as Db)
+    .from("billing_execution_jobs")
+    .select("*")
+    .order("started_at", { ascending: false })
+    .limit(limit);
+  if (error) throw new Error(error.message);
+  return (data || []) as {
+    id: string;
+    job_type: string;
+    status: string;
+    processed_count: number | null;
+    error_message: string | null;
+    started_at: string;
+    completed_at: string | null;
+  }[];
+}
+
 export async function getAgreementMetrics() {
   const agreements = await getAgreements();
   const active = agreements.filter((a) => a.status === "ACTIVE");

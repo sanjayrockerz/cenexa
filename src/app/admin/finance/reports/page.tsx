@@ -5,6 +5,7 @@ import { AdminModulePage } from "@/components/admin/admin-module-page";
 import { formatPaise } from "@/types/admin";
 import { getFinancialReportsData } from "@/lib/data/dashboard-metrics";
 import { MfaStepUpDialog } from "@/components/admin/mfa-stepup-dialog";
+import { Section83ReportExplorer } from "@/components/admin/reports/section83-report-explorer";
 import { Download, Lock } from "lucide-react";
 
 export default function ReportsPage() {
@@ -232,6 +233,8 @@ export default function ReportsPage() {
           </div>
         </div>
       </div>
+
+      <Section83ReportExplorer division={division} />
 
       <MfaStepUpDialog
         isOpen={showMfaDialog}

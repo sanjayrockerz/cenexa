@@ -111,24 +111,47 @@ export async function updateLeadStage(
 }
 
 export async function convertLeadToCustomer(leadId: string): Promise<CustomerEntity | null> {
-  const leads = await getLeads();
-  const lead = leads.find((l) => l.id === leadId);
-  if (!lead) return null;
-  if (!lead.email?.trim()) {
+  const { supabase } = await requireAdminSession();
+  const { data: leadRow, error: leadErr } = await supabase
+    .from("leads")
+    .select("*")
+    .eq("id", leadId)
+    .maybeSingle();
+  if (leadErr || !leadRow) return null;
+  const row = leadRow as Record<string, unknown>;
+
+  if (row.converted_customer_id) {
+    const existing = await import("./customers").then((m) => m.getCustomerById(String(row.converted_customer_id)));
+    if (existing) return existing;
+  }
+
+  const email = row.email ? String(row.email).trim() : "";
+  if (!email) {
     throw new Error("Customer conversion requires a real email address; confirm it before converting this lead.");
   }
 
   const res = await createCustomer({
-    companyName: lead.company || lead.name,
-    contactPerson: lead.name,
-    phone: lead.phone,
-    email: lead.email.trim(),
+    companyName: row.company ? String(row.company) : String(row.name),
+    contactPerson: String(row.name),
+    phone: String(row.phone),
+    email,
     billingAddress: "Pending address confirmation",
-    businessDivisions: [lead.businessDivision],
-    notes: lead.remarks,
+    businessDivisions: [String(row.business_division) as "WEB_DEV" | "DIGITAL_MKT"],
+    acquisitionSource: row.source ? String(row.source) : undefined,
+    originalAcquisitionOwnerId: row.assigned_worker_id ? String(row.assigned_worker_id) : undefined,
+    notes: row.remarks ? String(row.remarks) : undefined,
   });
 
   if (!res.success || !res.customer) return null;
-  await updateLeadStage(leadId, "WON");
+  await supabase
+    .from("leads")
+    .update({ stage: "WON", converted_customer_id: res.customer.id } as never)
+    .eq("id", leadId);
+  await recordAudit({
+    action: "CONVERT_LEAD_TO_CUSTOMER",
+    entityType: "LEAD",
+    entityId: leadId,
+    metadata: { customerId: res.customer.id, customerCode: res.customer.code },
+  });
   return res.customer;
 }

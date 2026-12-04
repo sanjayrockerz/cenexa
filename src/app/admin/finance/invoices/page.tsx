@@ -11,9 +11,19 @@ import {
   ChevronDown,
   ChevronRight,
   Receipt,
+  XCircle,
+  Send,
+  Copy,
 } from "lucide-react";
 import { InvoiceEntity, CustomerEntity, ServiceEntity, formatPaise } from "@/types/admin";
-import { getInvoices, createInvoice, CreateInvoiceInput } from "@/lib/data/invoices";
+import {
+  getInvoices,
+  createInvoice,
+  cancelInvoice,
+  issueDraftInvoice,
+  duplicateInvoiceToDraft,
+  CreateInvoiceInput,
+} from "@/lib/data/invoices";
 import { getCustomers } from "@/lib/data/customers";
 import { getServices } from "@/lib/data/services";
 import { CreateInvoiceModal } from "@/components/admin/billing/create-invoice-modal";
@@ -320,6 +330,57 @@ export default function InvoicesPage() {
                             >
                               <Printer size={14} />
                             </button>
+                            {inv.status === "DRAFT" && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  if (!window.confirm(`Issue draft invoice ${inv.invoiceNumber}?`)) return;
+                                  try {
+                                    await issueDraftInvoice(inv.id);
+                                    await loadData();
+                                  } catch (err) {
+                                    window.alert(err instanceof Error ? err.message : "Failed to issue draft.");
+                                  }
+                                }}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition-colors"
+                                title="Issue Draft Invoice"
+                              >
+                                <Send size={14} />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await duplicateInvoiceToDraft(inv.id);
+                                  await loadData();
+                                } catch (err) {
+                                  window.alert(err instanceof Error ? err.message : "Failed to duplicate invoice.");
+                                }
+                              }}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-[#124BFF] hover:bg-blue-50 transition-colors"
+                              title="Duplicate into Draft"
+                            >
+                              <Copy size={14} />
+                            </button>
+                            {inv.paidPaise === 0 && inv.status !== "CANCELLED" && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  if (!window.confirm(`Cancel unpaid invoice ${inv.invoiceNumber}? Linked billing occurrences will be released.`)) return;
+                                  try {
+                                    await cancelInvoice(inv.id);
+                                    await loadData();
+                                  } catch (err) {
+                                    window.alert(err instanceof Error ? err.message : "Failed to cancel invoice.");
+                                  }
+                                }}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                                title="Cancel Unpaid Invoice"
+                              >
+                                <XCircle size={14} />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>

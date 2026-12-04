@@ -348,75 +348,33 @@ export async function recordPayrollEntry(
     throw new Error(mfa.requiresEnrollment ? "MFA_ENROLLMENT_REQUIRED" : "MFA_STEP_UP_REQUIRED");
   }
 
-  // Idempotency deduplication
-  if (parsed.idempotencyKey) {
-    const { data: existing } = await supabase
-      .from("worker_payroll_ledger")
-      .select("id")
-      .eq("idempotency_key", parsed.idempotencyKey)
-      .maybeSingle();
-    if (existing) {
-      const all = await getWorkerPayrollLedger({ workerId: parsed.workerId });
-      return all.find((e) => e.id === String((existing as { id: string }).id))!;
-    }
-  }
-
-  // Validate liability / advance balance before PAYOUT or ADVANCE_RECOVERY
-  if (parsed.entryType === "PAYOUT" || parsed.entryType === "ADVANCE_RECOVERY") {
-    const summaries = await getWorkerPayrollSummaries();
-    const sum = summaries.find((s) => s.workerId === parsed.workerId);
-    if (!sum) {
-      throw new Error("Worker not found.");
-    }
-    if (parsed.amountPaise > sum.outstandingLiabilityPaise) {
-      throw new Error(
-        `Amount (${parsed.amountPaise} paise) exceeds worker outstanding payable liability (${sum.outstandingLiabilityPaise} paise).`
-      );
-    }
-    if (parsed.entryType === "ADVANCE_RECOVERY" && parsed.amountPaise > sum.outstandingAdvancePaise) {
-      throw new Error(
-        `Advance recovery (${parsed.amountPaise} paise) exceeds worker unrecovered advance balance (${sum.outstandingAdvancePaise} paise).`
-      );
-    }
-  }
-
-  const entryCode = await generateNextCode(supabase, "worker_payroll_ledger", "entry_code", "PAYL-");
   const entryDate = parsed.entryDate || new Date().toISOString().split("T")[0];
 
-  const { data, error } = await supabase
-    .from("worker_payroll_ledger")
-    .insert({
-      entry_code: entryCode,
-      worker_id: parsed.workerId,
-      project_id: parsed.projectId || null,
-      business_division: parsed.businessDivision,
-      entry_type: parsed.entryType,
-      period_month: parsed.periodMonth || null,
-      amount_paise: parsed.amountPaise,
-      payment_method: parsed.paymentMethod || null,
-      reference_note: parsed.referenceNote?.trim() || null,
-      notes: parsed.notes?.trim() || null,
-      idempotency_key: parsed.idempotencyKey || null,
-      actor_email: session.profile.email,
-      entry_date: entryDate,
-    } as never)
-    .select("*")
-    .single();
+  const { data: newId, error } = await supabase.rpc("record_payroll_entry_atomic", {
+    p_worker_id: parsed.workerId,
+    p_project_id: parsed.projectId || null,
+    p_business_division: parsed.businessDivision,
+    p_entry_type: parsed.entryType,
+    p_period_month: parsed.periodMonth || null,
+    p_amount_paise: parsed.amountPaise,
+    p_payment_method: parsed.paymentMethod || null,
+    p_reference_note: parsed.referenceNote?.trim() || null,
+    p_notes: parsed.notes?.trim() || null,
+    p_idempotency_key: parsed.idempotencyKey || null,
+    p_actor_email: session.profile.email,
+    p_entry_date: entryDate,
+  } as never);
 
-  if (error || !data) {
-    if (error?.code === "23505" && parsed.idempotencyKey) {
-      const all = await getWorkerPayrollLedger({ workerId: parsed.workerId });
-      return all[0];
-    }
+  if (error || !newId) {
     throw new Error(error?.message || "Failed to record payroll ledger entry.");
   }
 
-  const id = String((data as { id: string }).id);
+  const id = String(newId);
   await recordAudit({
     action: `PAYROLL_${parsed.entryType}`,
     entityType: "WORKER",
     entityId: parsed.workerId,
-    metadata: { entryCode, amountPaise: parsed.amountPaise, entryType: parsed.entryType },
+    metadata: { amountPaise: parsed.amountPaise, entryType: parsed.entryType },
   });
 
   const all = await getWorkerPayrollLedger({ workerId: parsed.workerId });

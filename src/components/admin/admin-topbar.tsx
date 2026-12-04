@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -14,8 +14,9 @@ import {
   AlertTriangle,
   Info,
   Clock,
+  X,
 } from "lucide-react";
-import { getSystemAlerts, SystemAlert } from "@/lib/data/alerts";
+import { getSystemAlerts, SystemAlert, NotificationPrefs } from "@/lib/data/alerts";
 
 interface TopbarProps {
   onOpenMobile: () => void;
@@ -28,18 +29,51 @@ export function AdminTopbar({ onOpenMobile }: TopbarProps) {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [alerts, setAlerts] = useState<SystemAlert[]>([]);
   const [activeCount, setActiveCount] = useState(0);
+  const [prefs, setPrefs] = useState<NotificationPrefs | null>(null);
+  const [dismissedPopups, setDismissedPopups] = useState<Set<string>>(new Set());
+  const [alertError, setAlertError] = useState<string | null>(null);
+  const chimePlayedRef = useRef<string>("");
+
+  const playChime = () => {
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      gain.gain.setValueAtTime(0.06, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.35);
+    } catch {
+      // Browser autoplay restriction fallback: visual popup remains visible
+    }
+  };
+
+  const fetchAlerts = async () => {
+    try {
+      setAlertError(null);
+      const res = await getSystemAlerts();
+      setAlerts(res.alerts);
+      setActiveCount(res.totalActiveCount);
+      setPrefs(res.notificationPrefs);
+      const urgent = res.alerts.filter((a) => a.stateTag === "OVERDUE" || a.stateTag === "DUE_TODAY");
+      const batchKey = urgent.map((u) => u.id).join(",");
+      if (res.notificationPrefs.soundAlarmEnabled && urgent.length > 0 && batchKey !== chimePlayedRef.current) {
+        chimePlayedRef.current = batchKey;
+        playChime();
+      }
+    } catch (e) {
+      setAlertError(e instanceof Error ? e.message : "Failed to load alerts.");
+    }
+  };
 
   useEffect(() => {
-    async function loadAlerts() {
-      try {
-        const res = await getSystemAlerts();
-        setAlerts(res.alerts);
-        setActiveCount(res.totalActiveCount);
-      } catch (e) {
-        console.error("Failed to load alerts:", e);
-      }
-    }
-    loadAlerts();
+    fetchAlerts();
   }, [pathname]);
 
   // Compute breadcrumbs from pathname
@@ -62,10 +96,20 @@ export function AdminTopbar({ onOpenMobile }: TopbarProps) {
           .replace(/-/g, " ")
           .replace(/\b\w/g, (c) => c.toUpperCase());
 
-  const handleRefresh = () => {
+  const handleRefresh = async () => {
+    if (isRefreshing) return;
     setIsRefreshing(true);
-    setTimeout(() => setIsRefreshing(false), 600);
+    try {
+      await fetchAlerts();
+    } finally {
+      setIsRefreshing(false);
+    }
   };
+
+  const popupAlert =
+    prefs?.popupAlarmEnabled !== false
+      ? alerts.find((a) => (a.stateTag === "OVERDUE" || a.stateTag === "DUE_TODAY") && !dismissedPopups.has(a.id))
+      : undefined;
 
   return (
     <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30 shadow-xs">
@@ -251,6 +295,44 @@ export function AdminTopbar({ onOpenMobile }: TopbarProps) {
           )}
         </div>
       </div>
+
+      {alertError && (
+        <div className="fixed bottom-4 right-4 z-50 max-w-sm bg-rose-50 border border-rose-200 text-rose-700 rounded-xl p-3 text-xs shadow-lg">
+          {alertError}
+        </div>
+      )}
+
+      {popupAlert && (
+        <div className="fixed bottom-4 right-4 z-50 w-80 bg-white border border-rose-200 rounded-2xl shadow-xl p-4 space-y-2">
+          <div className="flex items-start justify-between gap-2">
+            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${popupAlert.stateTag === "OVERDUE" ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-700"}`}>
+              {popupAlert.stateTag === "OVERDUE" ? "OVERDUE ALARM" : "DUE TODAY"}
+            </span>
+            <button
+              type="button"
+              onClick={() => setDismissedPopups((prev) => new Set(prev).add(popupAlert.id))}
+              className="text-slate-400 hover:text-slate-600"
+              aria-label="Close popup"
+            >
+              <X size={14} />
+            </button>
+          </div>
+          <p className="text-xs font-bold text-[#0B1F40]">{popupAlert.title}</p>
+          <p className="text-[11px] text-slate-500">{popupAlert.subtitle}</p>
+          <div className="flex items-center justify-between pt-1">
+            <Link
+              href={popupAlert.href}
+              onClick={() => setDismissedPopups((prev) => new Set(prev).add(popupAlert.id))}
+              className="text-[11px] font-bold text-[#124BFF] hover:underline"
+            >
+              Open Obligation →
+            </Link>
+            <Link href="/admin/system/notifications" className="text-[11px] text-slate-500 hover:text-slate-800">
+              Follow-ups
+            </Link>
+          </div>
+        </div>
+      )}
     </header>
   );
 }

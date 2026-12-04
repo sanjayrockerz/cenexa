@@ -35,6 +35,14 @@ export default function PaymentsPage() {
 
   useEffect(() => {
     loadData();
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const qCus = sp.get("customerId");
+      if (qCus) {
+        setCustomerId(qCus);
+        setIsModalOpen(true);
+      }
+    }
   }, [division]);
 
   const filtered = payments.filter((p) => {

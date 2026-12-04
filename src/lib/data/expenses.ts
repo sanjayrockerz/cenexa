@@ -306,3 +306,153 @@ export async function reverseExpense(
   const updated = await getExpenses();
   return updated.find((e) => e.id === expenseId) || null;
 }
+
+export interface RecurringExpenseScheduleEntity {
+  id: string;
+  category: string;
+  vendorName?: string;
+  businessDivision: string;
+  amountPaise: number;
+  paymentMode: string;
+  description?: string;
+  frequency: "MONTHLY" | "YEARLY";
+  anchorDay: number;
+  startDate: string;
+  endDate?: string;
+  nextOccurrenceDate: string;
+  status: "ACTIVE" | "PAUSED" | "CANCELLED";
+  lastRunAt?: string;
+}
+
+export async function getRecurringExpenseSchedules(): Promise<{
+  schedules: RecurringExpenseScheduleEntity[];
+  runs: Record<string, unknown>[];
+}> {
+  const { supabase } = await requireAdminSession();
+  const [{ data: schedRows, error }, { data: runRows }] = await Promise.all([
+    supabase.from("recurring_expense_schedules").select("*").order("next_occurrence_date"),
+    supabase.from("recurring_expense_job_runs").select("*").order("created_at", { ascending: false }).limit(30),
+  ]);
+  if (error) throw new Error(error.message);
+  return {
+    schedules: ((schedRows || []) as Record<string, unknown>[]).map((r) => ({
+      id: String(r.id),
+      category: String(r.category),
+      vendorName: r.vendor_name ? String(r.vendor_name) : undefined,
+      businessDivision: String(r.business_division),
+      amountPaise: Number(r.amount_paise || 0),
+      paymentMode: String(r.payment_mode),
+      description: r.description ? String(r.description) : undefined,
+      frequency: String(r.frequency) as "MONTHLY" | "YEARLY",
+      anchorDay: Number(r.anchor_day || 1),
+      startDate: String(r.start_date),
+      endDate: r.end_date ? String(r.end_date) : undefined,
+      nextOccurrenceDate: String(r.next_occurrence_date),
+      status: String(r.status) as "ACTIVE" | "PAUSED" | "CANCELLED",
+      lastRunAt: r.last_run_at ? String(r.last_run_at) : undefined,
+    })),
+    runs: (runRows || []) as Record<string, unknown>[],
+  };
+}
+
+export async function updateRecurringExpenseScheduleStatus(
+  id: string,
+  status: "ACTIVE" | "PAUSED" | "CANCELLED"
+): Promise<void> {
+  const { supabase } = await requireAdminSession();
+  const { error } = await supabase
+    .from("recurring_expense_schedules")
+    .update({ status, updated_at: new Date().toISOString() } as never)
+    .eq("id", id);
+  if (error) throw new Error(error.message);
+}
+
+export async function runDueRecurringExpensesNow(): Promise<number> {
+  const { supabase } = await requireAdminSession();
+  const { data, error } = await (supabase as unknown as {
+    rpc: (n: string, a: Record<string, unknown>) => Promise<{ data: number | null; error: { message: string } | null }>;
+  }).rpc("process_due_recurring_expenses", {
+    p_now: new Date().toISOString().slice(0, 10),
+    p_limit: 100,
+  });
+  if (error) throw new Error(error.message);
+  return Number(data || 0);
+}
+
+export interface ExpenseBudgetRow {
+  id: string;
+  category: string;
+  businessDivision: "WEB_DEV" | "DIGITAL_MKT" | "SHARED" | "COMBINED";
+  periodMonth: string;
+  budgetPaise: number;
+  actualPaise: number;
+  remainingPaise: number;
+  variancePaise: number;
+  isOverBudget: boolean;
+}
+
+export async function getExpenseBudgets(options?: {
+  periodMonth?: string;
+  division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT" | "SHARED" | "ALL";
+}): Promise<ExpenseBudgetRow[]> {
+  const { supabase } = await requireAdminSession();
+
+  let bQuery = supabase
+    .from("expense_budgets")
+    .select("*")
+    .order("period_month", { ascending: false })
+    .order("category", { ascending: true });
+
+  if (options?.periodMonth) {
+    bQuery = bQuery.eq("period_month", options.periodMonth);
+  }
+  if (options?.division && options.division !== "ALL") {
+    bQuery = bQuery.eq("business_division", options.division);
+  }
+
+  const [{ data: budgets, error }, expenses] = await Promise.all([
+    bQuery,
+    getExpenses("COMBINED"),
+  ]);
+  if (error) throw new Error(error.message);
+
+  return ((budgets || []) as Record<string, unknown>[]).map((b) => {
+    const category = String(b.category);
+    const div = String(b.business_division) as ExpenseBudgetRow["businessDivision"];
+    const periodMonth = String(b.period_month);
+    const budgetPaise = Number(b.budget_paise || 0);
+
+    const actualPaise = expenses
+      .filter((e) => e.paymentStatus !== "REVERSED" && e.category === category && e.expenseDate.startsWith(periodMonth))
+      .reduce((sum, e) => {
+        if (div === "COMBINED") return sum + e.amountPaise;
+        if (div === "SHARED") return sum + (e.businessDivision === "SHARED" ? e.amountPaise : 0);
+        if (e.businessDivision === div) return sum + e.amountPaise;
+        if (e.businessDivision === "SHARED") {
+          const pct = div === "WEB_DEV" ? e.sharedWebDevPercent : e.sharedDigitalMktPercent;
+          return sum + Math.round((e.amountPaise * pct) / 100);
+        }
+        return sum;
+      }, 0);
+
+    const variancePaise = budgetPaise - actualPaise;
+    return {
+      id: String(b.id),
+      category,
+      businessDivision: div,
+      periodMonth,
+      budgetPaise,
+      actualPaise,
+      remainingPaise: Math.max(0, variancePaise),
+      variancePaise,
+      isOverBudget: actualPaise > budgetPaise,
+    };
+  });
+}
+
+export async function deleteExpenseBudget(id: string): Promise<void> {
+  const { supabase } = await requireAdminSession();
+  const { error } = await supabase.from("expense_budgets").delete().eq("id", id);
+  if (error) throw new Error(error.message);
+  await recordAudit({ action: "DELETE_EXPENSE_BUDGET", entityType: "EXPENSE", entityId: id });
+}

@@ -20,6 +20,8 @@ import { getServices } from "@/lib/data/services";
 import { getProjects } from "@/lib/data/projects";
 import { getAgreements } from "@/lib/data/agreements";
 import { createInvoice } from "@/lib/data/invoices";
+import { saveCustomFieldValues } from "@/lib/data/custom-fields";
+import { DynamicCustomFields } from "@/components/admin/custom-fields/dynamic-custom-fields";
 import { numberToIndianRupeesWords, formatIndianRupees } from "@/lib/utils/currency";
 
 export default function NewInvoiceWorkspacePage() {
@@ -74,6 +76,7 @@ export default function NewInvoiceWorkspacePage() {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [customFields, setCustomFields] = useState<Record<string, string>>({});
 
   useEffect(() => {
     async function loadMasterData() {
@@ -251,6 +254,9 @@ export default function NewInvoiceWorkspacePage() {
       });
 
       if (created) {
+        if (Object.keys(customFields).length > 0) {
+          await saveCustomFieldValues("BILLING", created.id, customFields);
+        }
         router.push("/admin/finance/invoices");
       }
     } catch (err: unknown) {
@@ -798,6 +804,12 @@ export default function NewInvoiceWorkspacePage() {
             <div className="pt-3 border-t border-slate-100 text-center text-[10px] text-slate-400">
               Thank you for choosing Cenexa Systems.
             </div>
+
+            <DynamicCustomFields
+              targetModule="BILLING"
+              values={customFields}
+              onChange={setCustomFields}
+            />
           </div>
         </div>
       </div>

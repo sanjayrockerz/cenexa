@@ -29,6 +29,7 @@ const projectSchema = z.object({
   description: z.string().optional(),
   startDate: z.string().min(4, "Start date is required"),
   expectedCompletionDate: z.string().min(4, "Expected completion date is required"),
+  projectManagerId: z.string().optional(),
   status: z.enum(["PLANNED", "IN_PROGRESS", "ON_HOLD", "COMPLETED", "CANCELLED"]).optional(),
   services: z.array(projectServiceInputSchema).min(1, "Assign at least one service"),
   assignedWorkers: z
@@ -207,7 +208,10 @@ export async function createProject(
     return { success: false, error: "Selected customer does not exist." };
   }
 
-  const workerIds = (parsed.data.assignedWorkers || []).map((worker) => worker.workerId);
+  const workerIds = [
+    ...(parsed.data.assignedWorkers || []).map((worker) => worker.workerId),
+    ...(parsed.data.projectManagerId ? [parsed.data.projectManagerId] : []),
+  ];
   if (workerIds.length > 0) {
     const { data: workers } = await supabase.from("workers").select("id, status").in("id", workerIds);
     const activeIds = new Set(((workers || []) as { id: string; status: string }[]).filter((worker) => worker.status === "ACTIVE").map((worker) => worker.id));
@@ -237,6 +241,7 @@ export async function createProject(
       description: parsed.data.description?.trim() || "",
       start_date: parsed.data.startDate,
       expected_completion_date: parsed.data.expectedCompletionDate,
+      project_manager_id: parsed.data.projectManagerId || null,
       status: parsed.data.status || "PLANNED",
       agreed_value_paise: agreedValuePaise,
       notes: parsed.data.notes?.trim() || null,
@@ -432,7 +437,7 @@ export async function updateProjectMilestoneStatus(
   projectId: string,
   milestoneId: string,
   status: "PENDING" | "IN_PROGRESS" | "COMPLETED"
-): Promise<{ success: boolean; error?: string }> {
+): Promise<{ success: boolean; createdOccurrences?: number; error?: string }> {
   const { supabase } = await requireAdminSession();
   const { error } = await supabase
     .from("project_milestones")
@@ -442,11 +447,128 @@ export async function updateProjectMilestoneStatus(
 
   if (error) return { success: false, error: error.message };
 
+  let createdOccurrences = 0;
+  if (status === "COMPLETED") {
+    const { data: occCount, error: occErr } = await supabase.rpc(
+      "create_milestone_billing_occurrence",
+      { p_milestone_id: milestoneId } as never
+    );
+    if (occErr) {
+      return { success: false, error: `Milestone saved, but billing trigger failed: ${occErr.message}` };
+    }
+    createdOccurrences = Number(occCount || 0);
+  }
+
   await recordAudit({
     action: "UPDATE_PROJECT_MILESTONE",
     entityType: "PROJECT",
     entityId: projectId,
-    metadata: { milestoneId, status },
+    metadata: { milestoneId, status, createdOccurrences },
+  });
+  return { success: true, createdOccurrences };
+}
+
+export async function addProjectMilestone(
+  projectId: string,
+  input: { title: string; targetDate: string }
+): Promise<{ success: boolean; error?: string }> {
+  const { supabase } = await requireAdminSession();
+  if (!input.title.trim() || !input.targetDate) {
+    return { success: false, error: "Milestone title and target date are required." };
+  }
+  const { error } = await supabase.from("project_milestones").insert({
+    project_id: projectId,
+    title: input.title.trim(),
+    target_date: input.targetDate,
+    status: "PENDING",
+  } as never);
+  if (error) return { success: false, error: error.message };
+  await recordAudit({
+    action: "ADD_PROJECT_MILESTONE",
+    entityType: "PROJECT",
+    entityId: projectId,
+    metadata: { title: input.title.trim(), targetDate: input.targetDate },
+  });
+  return { success: true };
+}
+
+export async function editProjectMilestone(
+  projectId: string,
+  milestoneId: string,
+  input: { title: string; targetDate: string }
+): Promise<{ success: boolean; error?: string }> {
+  const { supabase } = await requireAdminSession();
+  if (!input.title.trim() || !input.targetDate) {
+    return { success: false, error: "Milestone title and target date are required." };
+  }
+  const { error } = await supabase
+    .from("project_milestones")
+    .update({ title: input.title.trim(), target_date: input.targetDate } as never)
+    .eq("id", milestoneId)
+    .eq("project_id", projectId);
+  if (error) return { success: false, error: error.message };
+  await recordAudit({
+    action: "EDIT_PROJECT_MILESTONE",
+    entityType: "PROJECT",
+    entityId: projectId,
+    metadata: { milestoneId, title: input.title.trim(), targetDate: input.targetDate },
+  });
+  return { success: true };
+}
+
+export async function addProjectWorkerAssignment(
+  projectId: string,
+  workerId: string,
+  role: string
+): Promise<{ success: boolean; error?: string }> {
+  const { supabase } = await requireAdminSession();
+  if (!workerId || !role.trim()) {
+    return { success: false, error: "Active worker and responsibility role are required." };
+  }
+  const { data: wrk } = await supabase.from("workers").select("id, status").eq("id", workerId).maybeSingle();
+  if (!wrk || (wrk as { status: string }).status !== "ACTIVE") {
+    return { success: false, error: "Only active workers can be assigned to a project." };
+  }
+  const { data: existing } = await supabase
+    .from("project_assignments")
+    .select("id")
+    .eq("project_id", projectId)
+    .eq("worker_id", workerId)
+    .maybeSingle();
+  if (existing) {
+    return { success: false, error: "This worker is already assigned to the project." };
+  }
+  const { error } = await supabase.from("project_assignments").insert({
+    project_id: projectId,
+    worker_id: workerId,
+    role: role.trim(),
+  } as never);
+  if (error) return { success: false, error: error.message };
+  await recordAudit({
+    action: "ASSIGN_PROJECT_WORKER",
+    entityType: "PROJECT",
+    entityId: projectId,
+    metadata: { workerId, role: role.trim() },
+  });
+  return { success: true };
+}
+
+export async function removeProjectWorkerAssignment(
+  projectId: string,
+  workerId: string
+): Promise<{ success: boolean; error?: string }> {
+  const { supabase } = await requireAdminSession();
+  const { error } = await supabase
+    .from("project_assignments")
+    .delete()
+    .eq("project_id", projectId)
+    .eq("worker_id", workerId);
+  if (error) return { success: false, error: error.message };
+  await recordAudit({
+    action: "REMOVE_PROJECT_WORKER",
+    entityType: "PROJECT",
+    entityId: projectId,
+    metadata: { workerId },
   });
   return { success: true };
 }

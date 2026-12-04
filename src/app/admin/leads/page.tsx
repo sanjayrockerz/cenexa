@@ -4,6 +4,8 @@ import { useState, useEffect } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
 import { formatPaise, rupeesToPaise, LeadEntity, CustomerEntity } from "@/types/admin";
 import { getLeads, createLead, updateLeadStage, convertLeadToCustomer } from "@/lib/data/leads";
+import { saveCustomFieldValues } from "@/lib/data/custom-fields";
+import { DynamicCustomFields } from "@/components/admin/custom-fields/dynamic-custom-fields";
 import {
   Kanban,
   Table as TableIcon,
@@ -34,6 +36,7 @@ export default function LeadsPage() {
   const [formRemarks, setFormRemarks] = useState("");
 
   const stages: LeadEntity["stage"][] = ["NEW", "CONTACTED", "QUALIFIED", "PROPOSAL", "WON", "LOST"];
+  const [customFields, setCustomFields] = useState<Record<string, string>>({});
 
   const fetchLeads = async () => {
     setLoading(true);
@@ -66,7 +69,7 @@ export default function LeadsPage() {
     e.preventDefault();
     if (!formName || !formCompany || !formPhone) return;
 
-    await createLead({
+    const createdLead = await createLead({
       name: formName,
       company: formCompany,
       phone: formPhone,
@@ -78,6 +81,9 @@ export default function LeadsPage() {
       nextFollowUpDate: formFollowUp || new Date(Date.now() + 86400000 * 2).toISOString().split("T")[0],
       remarks: formRemarks,
     });
+    if (createdLead?.id && Object.keys(customFields).length > 0) {
+      await saveCustomFieldValues("LEAD", createdLead.id, customFields);
+    }
 
     setIsModalOpen(false);
     setFormName("");
@@ -507,6 +513,12 @@ export default function LeadsPage() {
                   className="w-full rounded-lg border border-slate-200 p-2.5"
                 />
               </div>
+
+              <DynamicCustomFields
+                targetModule="LEAD"
+                values={customFields}
+                onChange={setCustomFields}
+              />
 
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
                 <button

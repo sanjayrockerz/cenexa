@@ -12,9 +12,20 @@ import { recordAudit } from "./audit";
 
 export interface SystemAlert {
   id: string;
-  category: "OVERDUE_INVOICE" | "UPCOMING_DUE" | "ADVANCE_TRANCHE" | "NEW_INQUIRY";
+  category:
+    | "OVERDUE_INVOICE"
+    | "UPCOMING_DUE"
+    | "ADVANCE_TRANCHE"
+    | "EMI_INSTALMENT"
+    | "AGREEMENT_RENEWAL"
+    | "RECURRING_EXPENSE"
+    | "LEAD_FOLLOWUP"
+    | "NEW_INQUIRY";
   type: "OVERDUE" | "UPCOMING_DUE" | "INQUIRY";
+  stateTag: "OVERDUE" | "DUE_TODAY" | "UPCOMING" | "INFO";
   severity: "CRITICAL" | "WARNING" | "INFO";
+  businessDivision?: "WEB_DEV" | "DIGITAL_MKT" | "SHARED" | "COMBINED";
+  customerId?: string;
   title: string;
   subtitle: string;
   description: string;
@@ -28,6 +39,18 @@ export interface SystemAlert {
   resolved?: boolean;
 }
 
+export interface NotificationPrefs {
+  reminderLeadDays: number;
+  popupAlarmEnabled: boolean;
+  soundAlarmEnabled: boolean;
+  snoozeDurationMinutes: number;
+}
+
+function getIstDateString(offsetDays = 0): string {
+  const dt = new Date(Date.now() + offsetDays * 86400000);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(dt);
+}
+
 export async function getSystemAlerts(): Promise<{
   alerts: SystemAlert[];
   overdueCount: number;
@@ -36,20 +59,48 @@ export async function getSystemAlerts(): Promise<{
   unreadInquiriesCount: number;
   totalActionRequired: number;
   totalActiveCount: number;
+  notificationPrefs: NotificationPrefs;
 }> {
   const { supabase } = await requireAdminSession();
 
-  const [invoices, advances, inquiries, meetings, applications, payrollSummaries, clientSpends, { data: stateRows }] =
-    await Promise.all([
-      getInvoices(),
-      getAdvanceOrders(),
-      getInquiries(),
-      getCalendarEvents().catch(() => []),
-      getInternshipApplications().catch(() => []),
-      getWorkerPayrollSummaries().catch(() => []),
-      getClientSpends().catch(() => []),
-      supabase.from("notification_states").select("alert_key, state, snoozed_until"),
-    ]);
+  const [
+    invoices,
+    advances,
+    inquiries,
+    meetings,
+    applications,
+    payrollSummaries,
+    clientSpends,
+    { data: stateRows },
+    { data: settingsRow },
+    { data: emiInstRows },
+    { data: agreementRows },
+    { data: recExpRows },
+    { data: leadRows },
+  ] = await Promise.all([
+    getInvoices(),
+    getAdvanceOrders(),
+    getInquiries(),
+    getCalendarEvents().catch(() => []),
+    getInternshipApplications().catch(() => []),
+    getWorkerPayrollSummaries().catch(() => []),
+    getClientSpends().catch(() => []),
+    supabase.from("notification_states").select("alert_key, state, snoozed_until"),
+    supabase.from("agency_settings").select("reminder_lead_days, popup_alarm_enabled, sound_alarm_enabled, snooze_duration_minutes").limit(1).maybeSingle(),
+    supabase.from("emi_instalments").select("id, emi_id, instalment_number, due_date, amount_paise, status").neq("status", "PAID"),
+    supabase.from("commercial_agreements").select("id, agreement_code, name, customer_id, business_division, end_date, status").eq("status", "ACTIVE").not("end_date", "is", null),
+    supabase.from("recurring_expense_schedules").select("id, category, vendor_name, business_division, amount_paise, next_occurrence_date, status").eq("status", "ACTIVE"),
+    supabase.from("leads").select("id, lead_code, name, business_division, stage, next_follow_up_date").not("stage", "in", '("WON","LOST")').not("next_follow_up_date", "is", null),
+  ]);
+
+  const sRow = (settingsRow || {}) as Record<string, unknown>;
+  const reminderLeadDays = Math.max(0, Number(sRow.reminder_lead_days ?? 3));
+  const notificationPrefs: NotificationPrefs = {
+    reminderLeadDays,
+    popupAlarmEnabled: sRow.popup_alarm_enabled !== false,
+    soundAlarmEnabled: sRow.sound_alarm_enabled !== false,
+    snoozeDurationMinutes: Math.max(5, Number(sRow.snooze_duration_minutes ?? 1440)),
+  };
 
   const nowMs = Date.now();
   const suppressedKeys = new Set<string>();
@@ -63,11 +114,8 @@ export async function getSystemAlerts(): Promise<{
     }
   }
 
-  const now = new Date();
-  const todayStr = now.toISOString().split("T")[0];
-  const leadLimit = new Date(now);
-  leadLimit.setDate(leadLimit.getDate() + 3);
-  const leadLimitStr = leadLimit.toISOString().split("T")[0];
+  const todayStr = getIstDateString(0);
+  const leadLimitStr = getIstDateString(reminderLeadDays);
 
   const alerts: SystemAlert[] = [];
   let overdueCount = 0;
@@ -86,7 +134,10 @@ export async function getSystemAlerts(): Promise<{
         id: `alert-ovd-${inv.id}`,
         category: "OVERDUE_INVOICE",
         type: "OVERDUE",
+        stateTag: "OVERDUE",
         severity: "CRITICAL",
+        businessDivision: inv.businessDivision,
+        customerId: inv.customerId,
         title: `Overdue: ${inv.invoiceNumber} (${inv.customerName})`,
         subtitle: desc,
         description: desc,
@@ -100,13 +151,17 @@ export async function getSystemAlerts(): Promise<{
       });
     } else if (inv.dueDate >= todayStr && inv.dueDate <= leadLimitStr) {
       upcomingDueCount++;
+      const isToday = inv.dueDate === todayStr;
       const desc = `Due ${inv.dueDate}. Remaining ₹${(inv.balancePaise / 100).toLocaleString("en-IN")}.`;
       alerts.push({
         id: `alert-due-${inv.id}`,
         category: "UPCOMING_DUE",
         type: "UPCOMING_DUE",
-        severity: "WARNING",
-        title: `Due Soon: ${inv.invoiceNumber} (${inv.customerName})`,
+        stateTag: isToday ? "DUE_TODAY" : "UPCOMING",
+        severity: isToday ? "CRITICAL" : "WARNING",
+        businessDivision: inv.businessDivision,
+        customerId: inv.customerId,
+        title: `${isToday ? "Due Today" : "Due Soon"}: ${inv.invoiceNumber} (${inv.customerName})`,
         subtitle: desc,
         description: desc,
         amountPaise: inv.balancePaise,
@@ -131,7 +186,10 @@ export async function getSystemAlerts(): Promise<{
           id: `alert-adv-ovd-${inst.id}`,
           category: "ADVANCE_TRANCHE",
           type: "OVERDUE",
+          stateTag: "OVERDUE",
           severity: "CRITICAL",
+          businessDivision: adv.businessDivision,
+          customerId: adv.customerId,
           title: `Overdue Instalment: ${adv.advanceNumber} (${adv.customerName})`,
           subtitle: desc,
           description: desc,
@@ -155,6 +213,7 @@ export async function getSystemAlerts(): Promise<{
         id: `alert-inq-${inq.id}`,
         category: "NEW_INQUIRY",
         type: "INQUIRY",
+        stateTag: "INFO",
         severity: "INFO",
         title: `New Inquiry: ${inq.name}`,
         subtitle: desc,
@@ -175,6 +234,7 @@ export async function getSystemAlerts(): Promise<{
         id: `alert-mtg-${mtg.id}`,
         category: "UPCOMING_DUE",
         type: "UPCOMING_DUE",
+        stateTag: mtg.eventDate === todayStr ? "DUE_TODAY" : "UPCOMING",
         severity: "INFO",
         title: `Scheduled: ${mtg.title}`,
         subtitle: desc,
@@ -196,6 +256,7 @@ export async function getSystemAlerts(): Promise<{
         id: `alert-app-${app.id}`,
         category: "NEW_INQUIRY",
         type: "INQUIRY",
+        stateTag: "INFO",
         severity: "INFO",
         title: `New Application: ${app.fullName}`,
         subtitle: desc,
@@ -216,6 +277,7 @@ export async function getSystemAlerts(): Promise<{
         id: `alert-pay-${w.workerId}`,
         category: "UPCOMING_DUE",
         type: "UPCOMING_DUE",
+        stateTag: "UPCOMING",
         severity: "WARNING",
         title: `Payroll Obligation: ${w.workerName}`,
         subtitle: desc,
@@ -247,7 +309,9 @@ export async function getSystemAlerts(): Promise<{
         id: `alert-fund-${cid}`,
         category: "UPCOMING_DUE",
         type: "UPCOMING_DUE",
+        stateTag: "UPCOMING",
         severity: "WARNING",
+        customerId: cid,
         title: `Low Ad Fund: ${f.name}`,
         subtitle: desc,
         description: desc,
@@ -256,6 +320,106 @@ export async function getSystemAlerts(): Promise<{
         href: "/admin/management/client-spend",
         link: "/admin/management/client-spend",
         timestamp: todayStr,
+      });
+    }
+  }
+
+  for (const emi of (emiInstRows || []) as { id: string; emi_id: string; instalment_number: number; due_date: string; amount_paise: number }[]) {
+    if (emi.due_date <= leadLimitStr) {
+      const isOvd = emi.due_date < todayStr;
+      const isToday = emi.due_date === todayStr;
+      const desc = `EMI Instalment #${emi.instalment_number} due ${emi.due_date}.`;
+      alerts.push({
+        id: `alert-emi-${emi.id}`,
+        category: "EMI_INSTALMENT",
+        type: isOvd ? "OVERDUE" : "UPCOMING_DUE",
+        stateTag: isOvd ? "OVERDUE" : isToday ? "DUE_TODAY" : "UPCOMING",
+        severity: isOvd || isToday ? "CRITICAL" : "WARNING",
+        amountPaise: Number(emi.amount_paise || 0),
+        entityId: emi.emi_id,
+        href: "/admin/finance/credit-emi",
+        link: "/admin/finance/credit-emi",
+        dueDate: emi.due_date,
+        timestamp: emi.due_date,
+        title: `EMI #${emi.instalment_number} ${isOvd ? "Overdue" : isToday ? "Due Today" : "Upcoming"}`,
+        subtitle: desc,
+        description: desc,
+      });
+    }
+  }
+
+  for (const ag of (agreementRows || []) as { id: string; agreement_code: string; name: string; customer_id: string; business_division: "WEB_DEV" | "DIGITAL_MKT"; end_date: string }[]) {
+    if (ag.end_date <= leadLimitStr) {
+      const isOvd = ag.end_date < todayStr;
+      const isToday = ag.end_date === todayStr;
+      const desc = `Agreement ${ag.agreement_code} ends ${ag.end_date}.`;
+      alerts.push({
+        id: `alert-agr-ren-${ag.id}`,
+        category: "AGREEMENT_RENEWAL",
+        type: isOvd ? "OVERDUE" : "UPCOMING_DUE",
+        stateTag: isOvd ? "OVERDUE" : isToday ? "DUE_TODAY" : "UPCOMING",
+        severity: isOvd ? "WARNING" : "INFO",
+        businessDivision: ag.business_division,
+        customerId: ag.customer_id,
+        entityId: ag.id,
+        entityCode: ag.agreement_code,
+        href: "/admin/commercial/agreements",
+        link: "/admin/commercial/agreements",
+        dueDate: ag.end_date,
+        timestamp: ag.end_date,
+        title: `Renewal Due: ${ag.name}`,
+        subtitle: desc,
+        description: desc,
+      });
+    }
+  }
+
+  for (const re of (recExpRows || []) as { id: string; category: string; vendor_name?: string; business_division: "WEB_DEV" | "DIGITAL_MKT" | "SHARED"; amount_paise: number; next_occurrence_date: string }[]) {
+    if (re.next_occurrence_date <= leadLimitStr) {
+      const isOvd = re.next_occurrence_date < todayStr;
+      const isToday = re.next_occurrence_date === todayStr;
+      const desc = `Recurring ${re.category} due ${re.next_occurrence_date}.`;
+      alerts.push({
+        id: `alert-recexp-${re.id}-${re.next_occurrence_date}`,
+        category: "RECURRING_EXPENSE",
+        type: isOvd ? "OVERDUE" : "UPCOMING_DUE",
+        stateTag: isOvd ? "OVERDUE" : isToday ? "DUE_TODAY" : "UPCOMING",
+        severity: isOvd ? "WARNING" : "INFO",
+        businessDivision: re.business_division,
+        amountPaise: Number(re.amount_paise || 0),
+        entityId: re.id,
+        href: "/admin/finance/expenses",
+        link: "/admin/finance/expenses",
+        dueDate: re.next_occurrence_date,
+        timestamp: re.next_occurrence_date,
+        title: `Recurring Expense: ${re.vendor_name || re.category}`,
+        subtitle: desc,
+        description: desc,
+      });
+    }
+  }
+
+  for (const ld of (leadRows || []) as { id: string; lead_code: string; name: string; business_division: "WEB_DEV" | "DIGITAL_MKT"; next_follow_up_date: string }[]) {
+    if (ld.next_follow_up_date <= leadLimitStr) {
+      const isOvd = ld.next_follow_up_date < todayStr;
+      const isToday = ld.next_follow_up_date === todayStr;
+      const desc = `Lead follow-up scheduled ${ld.next_follow_up_date}.`;
+      alerts.push({
+        id: `alert-lead-${ld.id}`,
+        category: "LEAD_FOLLOWUP",
+        type: isOvd ? "OVERDUE" : "UPCOMING_DUE",
+        stateTag: isOvd ? "OVERDUE" : isToday ? "DUE_TODAY" : "UPCOMING",
+        severity: isOvd ? "WARNING" : "INFO",
+        businessDivision: ld.business_division,
+        entityId: ld.id,
+        entityCode: ld.lead_code,
+        href: "/admin/leads",
+        link: "/admin/leads",
+        dueDate: ld.next_follow_up_date,
+        timestamp: ld.next_follow_up_date,
+        title: `Lead Follow-up: ${ld.name}`,
+        subtitle: desc,
+        description: desc,
       });
     }
   }
@@ -274,6 +438,7 @@ export async function getSystemAlerts(): Promise<{
     unreadInquiriesCount: activeInquiries,
     totalActionRequired,
     totalActiveCount: totalActionRequired,
+    notificationPrefs,
   };
 }
 

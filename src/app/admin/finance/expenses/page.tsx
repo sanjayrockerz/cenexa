@@ -1,17 +1,22 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Receipt, Plus, Repeat, FileText, Upload, RotateCcw, AlertCircle, X } from "lucide-react";
+import { Receipt, Plus, Repeat, FileText, Upload, RotateCcw, AlertCircle, X, CheckCircle2 } from "lucide-react";
 import { CustomerEntity, ProjectEntity, formatPaise, rupeesToPaise } from "@/types/admin";
 import {
   getExpenses,
   createExpense,
+  settleExpensePayment,
   reverseExpense,
   type ExtendedExpenseEntity,
   type CreateExpenseInput,
 } from "@/lib/data/expenses";
 import { getCustomers } from "@/lib/data/customers";
 import { getProjects } from "@/lib/data/projects";
+import { RecurringSchedulesPanel } from "@/components/admin/expenses/recurring-schedules-panel";
+import { ExpenseBudgetsPanel } from "@/components/admin/expenses/expense-budgets-panel";
+import { saveCustomFieldValues } from "@/lib/data/custom-fields";
+import { DynamicCustomFields } from "@/components/admin/custom-fields/dynamic-custom-fields";
 
 export default function ExpensesPage() {
   const [expenses, setExpenses] = useState<ExtendedExpenseEntity[]>([]);
@@ -39,6 +44,7 @@ export default function ExpensesPage() {
   const [digitalMktPercent, setDigitalMktPercent] = useState(50);
   const [isRecurring, setIsRecurring] = useState(false);
   const [recurringFrequency, setRecurringFrequency] = useState<"MONTHLY" | "YEARLY">("MONTHLY");
+  const [customFields, setCustomFields] = useState<Record<string, string>>({});
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [notes, setNotes] = useState("");
 
@@ -117,7 +123,10 @@ export default function ExpensesPage() {
         idempotencyKey: `exp-${vendorName}-${amountRupees}-${Date.now()}`,
       };
 
-      await createExpense(payload);
+      const savedExp = await createExpense(payload);
+      if (savedExp?.id && Object.keys(customFields).length > 0) {
+        await saveCustomFieldValues("EXPENSE", savedExp.id, customFields);
+      }
       setIsModalOpen(false);
       setVendorName("");
       setReceiptFile(null);
@@ -273,6 +282,27 @@ export default function ExpensesPage() {
                         className="inline-flex items-center gap-1 text-[#124BFF] font-bold hover:underline cursor-pointer"
                       >
                         <FileText size={12} /> Receipt
+                      </button>
+                    )}
+                    {(exp.paymentStatus === "INCURRED_UNPAID" || exp.paymentStatus === "PART_PAID") && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const remRupees = ((exp.amountPaise - exp.paidPaise) / 100).toFixed(2);
+                          const amtStr = window.prompt(`Enter payment amount in ₹ (Remaining: ₹${remRupees})`, remRupees);
+                          if (!amtStr) return;
+                          const amtPaise = rupeesToPaise(Number(amtStr));
+                          if (!amtPaise || amtPaise <= 0) return;
+                          try {
+                            await settleExpensePayment(exp.id, amtPaise, exp.paymentMode || "BANK_TRANSFER");
+                            await loadData();
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : "Failed to settle expense payment.");
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 text-emerald-700 font-bold hover:underline cursor-pointer"
+                      >
+                        <CheckCircle2 size={12} /> Settle
                       </button>
                     )}
                     {exp.paymentStatus !== "REVERSED" && (
@@ -478,6 +508,12 @@ export default function ExpensesPage() {
                 className="w-full p-2.5 rounded-lg border border-slate-200"
               />
 
+              <DynamicCustomFields
+                targetModule="EXPENSE"
+                values={customFields}
+                onChange={setCustomFields}
+              />
+
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
@@ -498,6 +534,9 @@ export default function ExpensesPage() {
           </div>
         </div>
       )}
+
+      <RecurringSchedulesPanel onGenerated={loadData} />
+      <ExpenseBudgetsPanel />
     </div>
   );
 }

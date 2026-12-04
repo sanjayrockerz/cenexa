@@ -1,117 +1,208 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { RotateCcw, Plus, FileText } from "lucide-react";
-import { RefundEntity, InvoiceEntity, formatPaise, rupeesToPaise } from "@/types/admin";
-import { getRefunds, createRefund, CreateRefundInput } from "@/lib/data/refunds";
+import { RotateCcw, Plus, FileText, Download, Search, AlertCircle } from "lucide-react";
+import {
+  RefundEntity,
+  InvoiceEntity,
+  PaymentEntity,
+  AdvanceOrderEntity,
+  formatPaise,
+  rupeesToPaise,
+} from "@/types/admin";
+import { getRefunds, createRefund, createAdvanceRefund, reversePaymentEntry } from "@/lib/data/refunds";
 import { getInvoices } from "@/lib/data/invoices";
+import { getPayments } from "@/lib/data/payments";
+import { getAdvanceOrders } from "@/lib/data/advances";
 
 export default function RefundsPage() {
   const [refunds, setRefunds] = useState<RefundEntity[]>([]);
   const [invoices, setInvoices] = useState<InvoiceEntity[]>([]);
+  const [payments, setPayments] = useState<PaymentEntity[]>([]);
+  const [advances, setAdvances] = useState<AdvanceOrderEntity[]>([]);
   const [division, setDivision] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
+
+  // Filters
+  const [searchQuery, setSearchQuery] = useState("");
+  const [modeFilter, setModeFilter] = useState("ALL");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
 
   // Modal
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [actionMode, setActionMode] = useState<"INVOICE_REFUND" | "ADVANCE_REFUND" | "PAYMENT_REVERSAL">("INVOICE_REFUND");
   const [selectedInvoiceId, setSelectedInvoiceId] = useState("");
+  const [selectedPaymentId, setSelectedPaymentId] = useState("");
+  const [selectedAdvanceId, setSelectedAdvanceId] = useState("");
   const [refundRupees, setRefundRupees] = useState(5000);
   const [refundMode, setRefundMode] = useState<"CREDIT_NOTE" | "BANK_TRANSFER" | "UPI" | "CASH" | "CARD">("CREDIT_NOTE");
   const [reason, setReason] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const loadData = async () => {
-    const [refs, invs] = await Promise.all([getRefunds(division), getInvoices({ division })]);
+    const [refs, invs, pays, advs] = await Promise.all([
+      getRefunds(division),
+      getInvoices({ division }),
+      getPayments(division),
+      getAdvanceOrders(division),
+    ]);
     setRefunds(refs);
     setInvoices(invs);
-    if (invs.length > 0 && !selectedInvoiceId) {
-      setSelectedInvoiceId(invs[0].id);
-    }
+    setPayments(pays);
+    setAdvances(advs);
+    const paidInvs = invs.filter((i) => i.paidPaise > 0);
+    if (paidInvs.length > 0 && !selectedInvoiceId) setSelectedInvoiceId(paidInvs[0].id);
+    if (pays.length > 0 && !selectedPaymentId) setSelectedPaymentId(pays[0].id);
+    if (advs.length > 0 && !selectedAdvanceId) setSelectedAdvanceId(advs[0].id);
   };
 
   useEffect(() => {
     loadData();
   }, [division]);
 
-  const totalRefundedPaise = refunds.reduce((acc, curr) => acc + curr.refundAmountPaise, 0);
+  const filteredRefunds = refunds.filter((r) => {
+    if (modeFilter !== "ALL" && r.refundMode !== modeFilter) return false;
+    const dt = r.processedAt.slice(0, 10);
+    if (fromDate && dt < fromDate) return false;
+    if (toDate && dt > toDate) return false;
+    if (searchQuery) {
+      const q = searchQuery.toLowerCase();
+      if (
+        !r.refundNumber.toLowerCase().includes(q) &&
+        !r.invoiceNumber.toLowerCase().includes(q) &&
+        !r.customerName.toLowerCase().includes(q) &&
+        !r.reason.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+    }
+    return true;
+  });
 
-  const handleCreateRefund = async (e: React.FormEvent) => {
+  const totalRefundedPaise = filteredRefunds.reduce((acc, curr) => acc + curr.refundAmountPaise, 0);
+  const selectedInvoice = invoices.find((i) => i.id === selectedInvoiceId);
+  const eligibleInvoicePayments = payments.filter((p) => p.invoiceId === selectedInvoiceId);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedInvoiceId || !reason) return;
+    if (submitting) return;
+    setFormError(null);
+    if (!reason || reason.trim().length < 3) {
+      setFormError("Please provide a valid reason (min 3 characters).");
+      return;
+    }
 
-    const payload: CreateRefundInput = {
-      invoiceId: selectedInvoiceId,
-      refundAmountPaise: rupeesToPaise(refundRupees),
-      refundMode,
-      reason,
-    };
-
-    await createRefund(payload);
-    setIsModalOpen(false);
-    await loadData();
+    setSubmitting(true);
+    try {
+      const amtPaise = rupeesToPaise(refundRupees);
+      if (actionMode === "INVOICE_REFUND") {
+        if (!selectedInvoiceId) throw new Error("Select an invoice.");
+        if (selectedInvoice && amtPaise > selectedInvoice.paidPaise) {
+          throw new Error(`Refund exceeds refundable collected amount (${formatPaise(selectedInvoice.paidPaise)}).`);
+        }
+        await createRefund({
+          invoiceId: selectedInvoiceId,
+          paymentId: selectedPaymentId || undefined,
+          refundAmountPaise: amtPaise,
+          refundMode,
+          reason,
+        });
+      } else if (actionMode === "ADVANCE_REFUND") {
+        if (!selectedAdvanceId) throw new Error("Select an advance order.");
+        await createAdvanceRefund({
+          advanceOrderId: selectedAdvanceId,
+          refundAmountPaise: amtPaise,
+          refundMode,
+          reason,
+        });
+      } else {
+        if (!selectedPaymentId) throw new Error("Select a payment to reverse.");
+        await reversePaymentEntry({ paymentId: selectedPaymentId, reason });
+      }
+      setIsModalOpen(false);
+      setReason("");
+      await loadData();
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Operation failed.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <div className="space-y-6">
-      {/* Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-100 shadow-sm">
         <div>
           <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-blue-50 text-[#124BFF] text-xs font-bold mb-2">
             <RotateCcw size={13} />
             <span>FINANCE / ADJUSTMENTS</span>
           </div>
-          <h1 className="text-2xl font-black text-[#0B1F40] tracking-tight">Refunds &amp; Credit Notes</h1>
+          <h1 className="text-2xl font-black text-[#0B1F40] tracking-tight">Refunds, Credit Notes &amp; Reversals</h1>
           <p className="text-xs text-slate-500 mt-1">
-            Track customer refunds, credit notes, scope reductions, and automated analytics reversals.
+            Payment-linked invoice refunds, direct advance refunds, payment reversals, and Credit Note / Refund Voucher PDFs.
           </p>
         </div>
 
         <button
           type="button"
-          onClick={() => setIsModalOpen(true)}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-md shadow-blue-500/10 transition-all hover:scale-[1.02]"
+          onClick={() => {
+            setFormError(null);
+            setIsModalOpen(true);
+          }}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-md shadow-blue-500/10"
         >
-          <Plus size={15} /> Issue Refund / Credit Note
+          <Plus size={15} /> Issue Refund / Reversal
         </button>
       </div>
 
       {/* KPI & Division Switch */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
-          <div className="text-[11px] font-semibold text-slate-400">Total Adjustments / Refunds Issued</div>
-          <div className="text-2xl font-bold font-mono text-rose-600 mt-1">
-            {formatPaise(totalRefundedPaise)}
-          </div>
-          <div className="text-[10px] text-slate-400 mt-1">Reversed from gross revenue calculations</div>
+          <div className="text-[11px] font-semibold text-slate-400">Filtered Refunds Issued</div>
+          <div className="text-2xl font-bold font-mono text-rose-600 mt-1">{formatPaise(totalRefundedPaise)}</div>
+          <div className="text-[10px] text-slate-400 mt-1">Net collections &amp; referral accruals adjusted</div>
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm flex flex-col justify-between">
           <div className="text-[11px] font-semibold text-slate-400 mb-2">Business Division</div>
           <div className="inline-flex p-1 bg-slate-100 rounded-lg text-xs font-semibold w-full">
-            <button
-              type="button"
-              onClick={() => setDivision("COMBINED")}
-              className={`flex-1 py-1.5 rounded-md text-center ${division === "COMBINED" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
-                }`}
-            >
-              Combined
-            </button>
-            <button
-              type="button"
-              onClick={() => setDivision("WEB_DEV")}
-              className={`flex-1 py-1.5 rounded-md text-center ${division === "WEB_DEV" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
-                }`}
-            >
-              Web Dev
-            </button>
-            <button
-              type="button"
-              onClick={() => setDivision("DIGITAL_MKT")}
-              className={`flex-1 py-1.5 rounded-md text-center ${division === "DIGITAL_MKT" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
-                }`}
-            >
-              Digital Mkt
-            </button>
+            {(["COMBINED", "WEB_DEV", "DIGITAL_MKT"] as const).map((div) => (
+              <button
+                key={div}
+                type="button"
+                onClick={() => setDivision(div)}
+                className={`flex-1 py-1.5 rounded-md text-center ${division === div ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}`}
+              >
+                {div === "COMBINED" ? "Combined" : div === "WEB_DEV" ? "Web Dev" : "Digital Mkt"}
+              </button>
+            ))}
           </div>
         </div>
+      </div>
+
+      {/* Filter Bar */}
+      <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+        <div className="relative">
+          <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            placeholder="Search voucher, customer, invoice..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full pl-8 pr-3 py-2 rounded-lg border border-slate-200"
+          />
+        </div>
+        <select value={modeFilter} onChange={(e) => setModeFilter(e.target.value)} className="px-3 py-2 rounded-lg border border-slate-200 bg-white">
+          <option value="ALL">All Modes</option>
+          <option value="CREDIT_NOTE">Credit Note</option>
+          <option value="BANK_TRANSFER">Bank Transfer</option>
+          <option value="UPI">UPI</option>
+          <option value="CASH">Cash</option>
+          <option value="CARD">Card</option>
+        </select>
+        <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="px-3 py-2 rounded-lg border border-slate-200" />
+        <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="px-3 py-2 rounded-lg border border-slate-200" />
       </div>
 
       {/* Refunds Table */}
@@ -128,11 +219,11 @@ export default function RefundsPage() {
                 <th className="py-2.5 px-3">Reason</th>
                 <th className="py-2.5 px-3">Processed Date</th>
                 <th className="py-2.5 px-3 text-right">Refund Amount</th>
-                <th className="py-2.5 px-3 text-center">Status</th>
+                <th className="py-2.5 px-3 text-center">Document</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {refunds.map((ref) => (
+              {filteredRefunds.map((ref) => (
                 <tr key={ref.id} className="hover:bg-slate-50/70 transition-colors">
                   <td className="py-3 px-3 font-mono font-bold text-rose-600 flex items-center gap-1.5">
                     <FileText size={13} /> {ref.refundNumber}
@@ -151,89 +242,190 @@ export default function RefundsPage() {
                     -{formatPaise(ref.refundAmountPaise)}
                   </td>
                   <td className="py-3 px-3 text-center">
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold text-[10px]">
-                      {ref.status}
-                    </span>
+                    <a
+                      href={`/api/admin/refunds/${ref.id}/pdf`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      <Download size={12} /> PDF
+                    </a>
                   </td>
                 </tr>
               ))}
+              {filteredRefunds.length === 0 && (
+                <tr>
+                  <td colSpan={9} className="py-8 text-center text-slate-400">No refunds or credit notes recorded yet.</td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
       </div>
 
-      {/* Modal */}
+      {/* Issue Refund / Reversal Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-md p-6 space-y-4 animate-in fade-in zoom-in-95">
-            <h2 className="text-base font-bold text-slate-900">Issue Refund / Credit Note</h2>
-            <form onSubmit={handleCreateRefund} className="space-y-4">
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-100 shadow-xl w-full max-w-md overflow-hidden">
+            <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex justify-between items-center">
+              <h3 className="font-bold text-[#0B1F40] text-sm">Process Refund / Credit Note / Reversal</h3>
+              <button type="button" onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-slate-600 text-xs font-bold">✕</button>
+            </div>
+            <form onSubmit={handleSubmit} className="p-5 space-y-3 text-xs">
+              {formError && (
+                <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 flex items-center gap-2">
+                  <AlertCircle size={14} className="flex-shrink-0" />
+                  <span>{formError}</span>
+                </div>
+              )}
+
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Target Invoice</label>
+                <label className="block font-semibold text-slate-600 mb-1">Operation Type</label>
                 <select
-                  value={selectedInvoiceId}
-                  onChange={(e) => setSelectedInvoiceId(e.target.value)}
-                  className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white"
+                  value={actionMode}
+                  onChange={(e) => setActionMode(e.target.value as typeof actionMode)}
+                  className="w-full p-2.5 rounded-lg border border-slate-200 bg-white font-semibold"
                 >
-                  {invoices.map((inv) => (
-                    <option key={inv.id} value={inv.id}>
-                      {inv.invoiceNumber} — {inv.customerName} ({formatPaise(inv.totalPaise)})
-                    </option>
-                  ))}
+                  <option value="INVOICE_REFUND">Invoice Refund / Credit Note</option>
+                  <option value="ADVANCE_REFUND">Direct Advance-Order Refund</option>
+                  <option value="PAYMENT_REVERSAL">Payment Reversal (Erroneous Entry)</option>
                 </select>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              {actionMode === "INVOICE_REFUND" && (
+                <>
+                  <div>
+                    <label className="block font-semibold text-slate-600 mb-1">Target Invoice</label>
+                    <select
+                      value={selectedInvoiceId}
+                      onChange={(e) => {
+                        setSelectedInvoiceId(e.target.value);
+                        setSelectedPaymentId("");
+                      }}
+                      className="w-full p-2.5 rounded-lg border border-slate-200 bg-white"
+                      required
+                    >
+                      <option value="">Select invoice...</option>
+                      {invoices.filter((i) => i.paidPaise > 0).map((inv) => (
+                        <option key={inv.id} value={inv.id}>
+                          {inv.invoiceNumber} — {inv.customerName} (Collected: {formatPaise(inv.paidPaise)})
+                        </option>
+                      ))}
+                    </select>
+                    {selectedInvoice && (
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        Max Refundable: <strong>{formatPaise(selectedInvoice.paidPaise)}</strong>
+                      </p>
+                    )}
+                  </div>
+
+                  {eligibleInvoicePayments.length > 0 && (
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">Original Payment (Optional Link)</label>
+                      <select
+                        value={selectedPaymentId}
+                        onChange={(e) => setSelectedPaymentId(e.target.value)}
+                        className="w-full p-2.5 rounded-lg border border-slate-200 bg-white"
+                      >
+                        <option value="">Any invoice receipts</option>
+                        {eligibleInvoicePayments.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.paymentNumber} — {formatPaise(p.amountPaise)} ({p.paymentMode})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {actionMode === "ADVANCE_REFUND" && (
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Refund Amount (₹)</label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={refundRupees}
-                    onChange={(e) => setRefundRupees(Number(e.target.value))}
-                    className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 text-right"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Refund Mode</label>
+                  <label className="block font-semibold text-slate-600 mb-1">Advance Order</label>
                   <select
-                    value={refundMode}
-                    onChange={(e) => setRefundMode(e.target.value as RefundEntity["refundMode"])}
-                    className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white"
+                    value={selectedAdvanceId}
+                    onChange={(e) => setSelectedAdvanceId(e.target.value)}
+                    className="w-full p-2.5 rounded-lg border border-slate-200 bg-white"
+                    required
                   >
-                    <option value="CREDIT_NOTE">Credit Note</option>
-                    <option value="BANK_TRANSFER">Bank Transfer</option>
-                    <option value="UPI">UPI</option>
-                    <option value="CASH">Cash</option>
-                    <option value="CARD">Card</option>
+                    <option value="">Select advance order...</option>
+                    {advances.filter((a) => a.receivedPaise > 0).map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.advanceNumber} — {a.customerName} (Received: {formatPaise(a.receivedPaise)})
+                      </option>
+                    ))}
                   </select>
                 </div>
-              </div>
+              )}
+
+              {actionMode === "PAYMENT_REVERSAL" && (
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Erroneous Payment to Reverse</label>
+                  <select
+                    value={selectedPaymentId}
+                    onChange={(e) => setSelectedPaymentId(e.target.value)}
+                    className="w-full p-2.5 rounded-lg border border-slate-200 bg-white"
+                    required
+                  >
+                    <option value="">Select payment...</option>
+                    {payments.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.paymentNumber} — {p.customerName} ({formatPaise(p.amountPaise)} · {p.paymentDate})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {actionMode !== "PAYMENT_REVERSAL" && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-600 mb-1">Refund Amount (₹)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={selectedInvoice && actionMode === "INVOICE_REFUND" ? selectedInvoice.paidPaise / 100 : undefined}
+                      value={refundRupees}
+                      onChange={(e) => setRefundRupees(Number(e.target.value))}
+                      className="w-full p-2.5 rounded-lg border border-slate-200"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-600 mb-1">Refund Mode</label>
+                    <select
+                      value={refundMode}
+                      onChange={(e) => setRefundMode(e.target.value as typeof refundMode)}
+                      className="w-full p-2.5 rounded-lg border border-slate-200 bg-white"
+                    >
+                      <option value="CREDIT_NOTE">Credit Note</option>
+                      <option value="BANK_TRANSFER">Bank Transfer</option>
+                      <option value="UPI">UPI</option>
+                      <option value="CASH">Cash</option>
+                      <option value="CARD">Card</option>
+                    </select>
+                  </div>
+                </div>
+              )}
 
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Reason / Notes</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Scope change or milestone cancelled."
+                <label className="block font-semibold text-slate-600 mb-1">Reason / Audit Note</label>
+                <textarea
+                  rows={2}
+                  required
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200"
+                  placeholder="Scope reduction, duplicate billing, or erroneous receipt"
+                  className="w-full p-2.5 rounded-lg border border-slate-200"
                 />
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-lg"
-                >
+                <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 rounded-lg border border-slate-200 font-semibold">
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg"
-                >
-                  Confirm &amp; Reverse
+                <button type="submit" disabled={submitting} className="px-4 py-2 rounded-lg bg-rose-600 text-white font-bold disabled:opacity-50">
+                  {submitting ? "Processing..." : "Confirm Adjustment"}
                 </button>
               </div>
             </form>

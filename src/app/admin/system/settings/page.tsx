@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
 import { getAgencySettings, updateAgencySettings } from "@/lib/data/settings";
 import { CheckCircle2, Save, Building, CreditCard, Bell, Hash } from "lucide-react";
+import { CustomFieldsManager } from "@/components/admin/settings/custom-fields-manager";
 
 export default function SettingsPage() {
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -368,6 +369,10 @@ export default function SettingsPage() {
             </button>
           </div>
         </form>
+      </div>
+
+      <div className="max-w-4xl mt-6">
+        <CustomFieldsManager />
       </div>
     </AdminModulePage>
   );

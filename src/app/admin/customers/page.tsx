@@ -12,6 +12,8 @@ import {
   restoreCustomer,
   CustomerInput,
 } from "@/lib/data/customers";
+import { saveCustomFieldValues } from "@/lib/data/custom-fields";
+import { DynamicCustomFields } from "@/components/admin/custom-fields/dynamic-custom-fields";
 import {
   Users,
   Search,
@@ -51,6 +53,7 @@ export default function CustomersPage() {
   const [notes, setNotes] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
+  const [customFields, setCustomFields] = useState<Record<string, string>>({});
 
   const fetchCustomers = async () => {
     const res = await getCustomers({
@@ -125,6 +128,9 @@ export default function CustomersPage() {
         if (!res.success) {
           setFormError(res.error || "Failed to update customer.");
         } else {
+          if (Object.keys(customFields).length > 0) {
+            await saveCustomFieldValues("CUSTOMER", editingCustomer.id, customFields);
+          }
           setFormSuccess("Customer details updated successfully!");
           await fetchCustomers();
           setTimeout(() => setModalOpen(false), 600);
@@ -134,6 +140,9 @@ export default function CustomersPage() {
         if (!res.success) {
           setFormError(res.error || "Failed to create customer.");
         } else {
+          if (res.customer?.id && Object.keys(customFields).length > 0) {
+            await saveCustomFieldValues("CUSTOMER", res.customer.id, customFields);
+          }
           setFormSuccess(`Customer ${res.customer?.code} created successfully!`);
           await fetchCustomers();
           setTimeout(() => setModalOpen(false), 600);
@@ -529,6 +538,13 @@ export default function CustomersPage() {
                   className="w-full p-2.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-[#124BFF]"
                 />
               </div>
+
+              <DynamicCustomFields
+                targetModule="CUSTOMER"
+                entityId={editingCustomer?.id}
+                values={customFields}
+                onChange={setCustomFields}
+              />
 
               <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
                 <button

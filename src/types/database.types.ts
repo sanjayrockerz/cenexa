@@ -1,4 +1,4 @@
-﻿
+
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
 
 export type Database = {
@@ -503,6 +503,40 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"custom_field_definitions": {
+                  Row: {
+                    "created_at": string,"field_key": string,"field_type": string,"id": string,"is_active": boolean,"is_required": boolean,"label": string,"options": NonNullable<Json>,"sort_order": number,"target_module": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"field_key": string,"field_type": string,"id"?: string,"is_active"?: boolean,"is_required"?: boolean,"label": string,"options"?: NonNullable<Json>,"sort_order"?: number,"target_module": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"field_key"?: string,"field_type"?: string,"id"?: string,"is_active"?: boolean,"is_required"?: boolean,"label"?: string,"options"?: NonNullable<Json>,"sort_order"?: number,"target_module"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"custom_field_values": {
+                  Row: {
+                    "created_at": string,"definition_id": string,"entity_id": string,"id": string,"target_module": string,"updated_at": string,"value_text": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"definition_id": string,"entity_id": string,"id"?: string,"target_module": string,"updated_at"?: string,"value_text"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"definition_id"?: string,"entity_id"?: string,"id"?: string,"target_module"?: string,"updated_at"?: string,"value_text"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "custom_field_values_definition_id_fkey"
+      columns: ["definition_id"]
+isOneToOne: false
+      referencedRelation: "custom_field_definitions"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"customer_business_divisions": {
                   Row: {
                     "customer_id": string,"division_code": Database["public"]['Enums']["business_division_code"]
@@ -671,6 +705,20 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"expense_budgets": {
+                  Row: {
+                    "budget_paise": number,"business_division": string,"category": string,"created_at": string,"id": string,"period_month": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "budget_paise": number,"business_division": string,"category": string,"created_at"?: string,"id"?: string,"period_month": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "budget_paise"?: number,"business_division"?: string,"category"?: string,"created_at"?: string,"id"?: string,"period_month"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"instagram_reels": {
                   Row: {
                     "created_at": string,"display_order": number,"enabled": boolean,"id": string,"reel_url": string,"shortcode": string,"status": string,"title": string | null,"updated_at": string
@@ -733,14 +781,14 @@ isOneToOne: false
                   ]
                 },"invoices": {
                   Row: {
-                    "advance_applied_paise": number,"agreement_id": string | null,"balance_paise": number,"business_division": string,"cgst_paise": number,"company_snapshot": Json | null,"created_at": string,"customer_id": string,"customer_snapshot": Json | null,"discount_paise": number,"discount_type": string | null,"discount_value": number | null,"due_date": string,"gst_enabled": boolean,"gst_rate_percent": number | null,"gst_type": string | null,"id": string,"igst_paise": number,"invoice_number": string,"invoice_type": string,"issue_date": string,"notes": string | null,"paid_paise": number,"payment_mode": string | null,"payment_terms": string | null,"project_id": string | null,"sgst_paise": number,"split_details": Json | null,"status": string,"subtotal_paise": number,"terms_and_conditions": string | null,"total_paise": number,"total_tax_paise": number,"updated_at": string
+                    "advance_applied_paise": number,"agreement_id": string | null,"balance_paise": number,"business_division": string,"cgst_paise": number,"company_snapshot": Json | null,"created_at": string,"customer_id": string,"customer_snapshot": Json | null,"discount_paise": number,"discount_type": string | null,"discount_value": number | null,"due_date": string,"emi_instalment_id": string | null,"emi_plan_id": string | null,"gst_enabled": boolean,"gst_rate_percent": number | null,"gst_type": string | null,"id": string,"igst_paise": number,"invoice_number": string,"invoice_type": string,"issue_date": string,"notes": string | null,"paid_paise": number,"payment_mode": string | null,"payment_terms": string | null,"project_id": string | null,"refund_status": string,"refunded_paise": number,"sgst_paise": number,"split_details": Json | null,"status": string,"subtotal_paise": number,"terms_and_conditions": string | null,"total_paise": number,"total_tax_paise": number,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "advance_applied_paise"?: number,"agreement_id"?: string | null,"balance_paise"?: number,"business_division": string,"cgst_paise"?: number,"company_snapshot"?: Json | null,"created_at"?: string,"customer_id": string,"customer_snapshot"?: Json | null,"discount_paise"?: number,"discount_type"?: string | null,"discount_value"?: number | null,"due_date": string,"gst_enabled"?: boolean,"gst_rate_percent"?: number | null,"gst_type"?: string | null,"id"?: string,"igst_paise"?: number,"invoice_number": string,"invoice_type": string,"issue_date"?: string,"notes"?: string | null,"paid_paise"?: number,"payment_mode"?: string | null,"payment_terms"?: string | null,"project_id"?: string | null,"sgst_paise"?: number,"split_details"?: Json | null,"status"?: string,"subtotal_paise"?: number,"terms_and_conditions"?: string | null,"total_paise"?: number,"total_tax_paise"?: number,"updated_at"?: string
+                    "advance_applied_paise"?: number,"agreement_id"?: string | null,"balance_paise"?: number,"business_division": string,"cgst_paise"?: number,"company_snapshot"?: Json | null,"created_at"?: string,"customer_id": string,"customer_snapshot"?: Json | null,"discount_paise"?: number,"discount_type"?: string | null,"discount_value"?: number | null,"due_date": string,"emi_instalment_id"?: string | null,"emi_plan_id"?: string | null,"gst_enabled"?: boolean,"gst_rate_percent"?: number | null,"gst_type"?: string | null,"id"?: string,"igst_paise"?: number,"invoice_number": string,"invoice_type": string,"issue_date"?: string,"notes"?: string | null,"paid_paise"?: number,"payment_mode"?: string | null,"payment_terms"?: string | null,"project_id"?: string | null,"refund_status"?: string,"refunded_paise"?: number,"sgst_paise"?: number,"split_details"?: Json | null,"status"?: string,"subtotal_paise"?: number,"terms_and_conditions"?: string | null,"total_paise"?: number,"total_tax_paise"?: number,"updated_at"?: string
                   }
                   Update: {
-                    "advance_applied_paise"?: number,"agreement_id"?: string | null,"balance_paise"?: number,"business_division"?: string,"cgst_paise"?: number,"company_snapshot"?: Json | null,"created_at"?: string,"customer_id"?: string,"customer_snapshot"?: Json | null,"discount_paise"?: number,"discount_type"?: string | null,"discount_value"?: number | null,"due_date"?: string,"gst_enabled"?: boolean,"gst_rate_percent"?: number | null,"gst_type"?: string | null,"id"?: string,"igst_paise"?: number,"invoice_number"?: string,"invoice_type"?: string,"issue_date"?: string,"notes"?: string | null,"paid_paise"?: number,"payment_mode"?: string | null,"payment_terms"?: string | null,"project_id"?: string | null,"sgst_paise"?: number,"split_details"?: Json | null,"status"?: string,"subtotal_paise"?: number,"terms_and_conditions"?: string | null,"total_paise"?: number,"total_tax_paise"?: number,"updated_at"?: string
+                    "advance_applied_paise"?: number,"agreement_id"?: string | null,"balance_paise"?: number,"business_division"?: string,"cgst_paise"?: number,"company_snapshot"?: Json | null,"created_at"?: string,"customer_id"?: string,"customer_snapshot"?: Json | null,"discount_paise"?: number,"discount_type"?: string | null,"discount_value"?: number | null,"due_date"?: string,"emi_instalment_id"?: string | null,"emi_plan_id"?: string | null,"gst_enabled"?: boolean,"gst_rate_percent"?: number | null,"gst_type"?: string | null,"id"?: string,"igst_paise"?: number,"invoice_number"?: string,"invoice_type"?: string,"issue_date"?: string,"notes"?: string | null,"paid_paise"?: number,"payment_mode"?: string | null,"payment_terms"?: string | null,"project_id"?: string | null,"refund_status"?: string,"refunded_paise"?: number,"sgst_paise"?: number,"split_details"?: Json | null,"status"?: string,"subtotal_paise"?: number,"terms_and_conditions"?: string | null,"total_paise"?: number,"total_tax_paise"?: number,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -754,6 +802,18 @@ isOneToOne: false
       columns: ["customer_id"]
 isOneToOne: false
       referencedRelation: "customers"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "invoices_emi_instalment_id_fkey"
+      columns: ["emi_instalment_id"]
+isOneToOne: false
+      referencedRelation: "emi_instalments"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "invoices_emi_plan_id_fkey"
+      columns: ["emi_plan_id"]
+isOneToOne: false
+      referencedRelation: "emi_plans"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "invoices_project_id_fkey"
@@ -1093,17 +1153,23 @@ isOneToOne: false
                   ]
                 },"refunds": {
                   Row: {
-                    "business_division": string,"created_at": string,"customer_id": string,"id": string,"invoice_id": string,"processed_at": string,"reason": string,"refund_amount_paise": number,"refund_mode": string,"refund_number": string,"status": string
+                    "advance_order_id": string | null,"business_division": string,"created_at": string,"customer_id": string,"id": string,"invoice_id": string | null,"payment_id": string | null,"processed_at": string,"reason": string,"refund_amount_paise": number,"refund_mode": string,"refund_number": string,"refund_type": string,"status": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "business_division": string,"created_at"?: string,"customer_id": string,"id"?: string,"invoice_id": string,"processed_at"?: string,"reason": string,"refund_amount_paise": number,"refund_mode": string,"refund_number": string,"status"?: string
+                    "advance_order_id"?: string | null,"business_division": string,"created_at"?: string,"customer_id": string,"id"?: string,"invoice_id"?: string | null,"payment_id"?: string | null,"processed_at"?: string,"reason": string,"refund_amount_paise": number,"refund_mode": string,"refund_number": string,"refund_type"?: string,"status"?: string
                   }
                   Update: {
-                    "business_division"?: string,"created_at"?: string,"customer_id"?: string,"id"?: string,"invoice_id"?: string,"processed_at"?: string,"reason"?: string,"refund_amount_paise"?: number,"refund_mode"?: string,"refund_number"?: string,"status"?: string
+                    "advance_order_id"?: string | null,"business_division"?: string,"created_at"?: string,"customer_id"?: string,"id"?: string,"invoice_id"?: string | null,"payment_id"?: string | null,"processed_at"?: string,"reason"?: string,"refund_amount_paise"?: number,"refund_mode"?: string,"refund_number"?: string,"refund_type"?: string,"status"?: string
                   }
                   Relationships: [
                     {
+      foreignKeyName: "refunds_advance_order_id_fkey"
+      columns: ["advance_order_id"]
+isOneToOne: false
+      referencedRelation: "advance_orders"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "refunds_customer_id_fkey"
       columns: ["customer_id"]
 isOneToOne: false
@@ -1114,6 +1180,12 @@ isOneToOne: false
       columns: ["invoice_id"]
 isOneToOne: false
       referencedRelation: "invoices"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "refunds_payment_id_fkey"
+      columns: ["payment_id"]
+isOneToOne: false
+      referencedRelation: "payments"
       referencedColumns: ["id"]
     }
                   ]
@@ -1207,6 +1279,26 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"worker_accounts": {
+                  Row: {
+                    "auth_user_id": string | null,"created_at": string,"email": string,"id": string,"last_login_at": string | null,"permissions": NonNullable<Json>,"status": string,"updated_at": string,"worker_code": string,"worker_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "auth_user_id"?: string | null,"created_at"?: string,"email": string,"id"?: string,"last_login_at"?: string | null,"permissions"?: NonNullable<Json>,"status"?: string,"updated_at"?: string,"worker_code": string,"worker_id": string
+                  }
+                  Update: {
+                    "auth_user_id"?: string | null,"created_at"?: string,"email"?: string,"id"?: string,"last_login_at"?: string | null,"permissions"?: NonNullable<Json>,"status"?: string,"updated_at"?: string,"worker_code"?: string,"worker_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "worker_accounts_worker_id_fkey"
+      columns: ["worker_id"]
+isOneToOne: true
+      referencedRelation: "workers"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"worker_business_divisions": {
                   Row: {
                     "division_code": Database["public"]['Enums']["business_division_code"],"worker_id": string
@@ -1264,6 +1356,26 @@ isOneToOne: true
       columns: ["worker_id"]
 isOneToOne: false
       referencedRelation: "workers"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"worker_login_events": {
+                  Row: {
+                    "created_at": string,"email": string,"event_type": string,"id": string,"worker_account_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"email": string,"event_type": string,"id"?: string,"worker_account_id"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"email"?: string,"event_type"?: string,"id"?: string,"worker_account_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "worker_login_events_worker_account_id_fkey"
+      columns: ["worker_account_id"]
+isOneToOne: false
+      referencedRelation: "worker_accounts"
       referencedColumns: ["id"]
     }
                   ]
@@ -1328,11 +1440,17 @@ isOneToOne: false
 "create_milestone_billing_occurrence":
 { Args: { "p_milestone_id": string }; Returns: number
                            },
+"current_worker_id":
+{ Args: Record<PropertyKey, never>; Returns: string
+                           },
 "deactivate_worker":
 { Args: { "p_worker_id": string }; Returns: undefined
                            },
 "generate_customer_code":
 { Args: Record<PropertyKey, never>; Returns: string
+                           },
+"generate_emi_instalment_invoice_atomic":
+{ Args: { "p_emi_id": string,"p_instalment_id": string,"p_issue_as_draft"?: boolean }; Returns: string
                            },
 "generate_project_code":
 { Args: Record<PropertyKey, never>; Returns: string
@@ -1355,6 +1473,12 @@ isOneToOne: false
 "is_super_admin":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
+"mark_spend_rebilled_atomic":
+{ Args: { "p_invoice_id": string,"p_spend_id": string }; Returns: undefined
+                           },
+"process_advance_refund_atomic":
+{ Args: { "p_advance_id": string,"p_amount_paise": number,"p_reason": string,"p_refund_mode": string }; Returns: string
+                           },
 "process_due_billing_schedules":
 { Args: { "p_limit"?: number,"p_now"?: string }; Returns: number
                            },
@@ -1363,6 +1487,8 @@ isOneToOne: false
                            },
 "process_refund_atomic":
 { Args: { "p_amount_paise": number,"p_invoice_id": string,"p_reason": string,"p_refund_mode": string }; Returns: string
+                           } |
+{ Args: { "p_amount_paise": number,"p_invoice_id": string,"p_payment_id"?: string,"p_reason": string,"p_refund_mode": string }; Returns: string
                            },
 "reassign_agreement_owner":
 { Args: { "p_agreement_id": string,"p_new_worker_id": string,"p_reason"?: string }; Returns: undefined
@@ -1373,11 +1499,26 @@ isOneToOne: false
 "reassign_project_manager":
 { Args: { "p_new_worker_id": string,"p_project_id": string,"p_reason"?: string }; Returns: undefined
                            },
+"record_pass_through_spend_atomic":
+{ Args: { "p_amount_paise": number,"p_customer_id": string,"p_customer_name": string,"p_description": string,"p_idempotency_key": string,"p_platform_vendor": string,"p_project_id": string,"p_project_name": string,"p_receipt_path": string,"p_receipt_ref": string,"p_spend_date": string }; Returns: string
+                           },
 "record_payment_atomic":
 { Args: { "p_allocation_type"?: string,"p_amount_paise": number,"p_business_division": string,"p_customer_id": string,"p_idempotency_key"?: string,"p_invoice_id": string,"p_payment_date"?: string,"p_payment_mode": string,"p_reference_note"?: string }; Returns: string
                            },
+"record_payroll_entry_atomic":
+{ Args: { "p_actor_email": string,"p_amount_paise": number,"p_business_division": string,"p_entry_date": string,"p_entry_type": string,"p_idempotency_key": string,"p_notes": string,"p_payment_method": string,"p_period_month": string,"p_project_id": string,"p_reference_note": string,"p_worker_id": string }; Returns: string
+                           },
+"record_recoverable_reimbursement_atomic":
+{ Args: { "p_actor_email": string,"p_amount_paise": number,"p_idempotency_key": string,"p_invoice_id": string,"p_reference_note": string,"p_spend_id": string }; Returns: string
+                           },
+"record_referral_payout_atomic":
+{ Args: { "p_amount_paise": number,"p_partner_id": string,"p_payment_mode": string,"p_reference_note": string }; Returns: string
+                           },
 "renew_commercial_agreement":
 { Args: { "p_agreement_id": string,"p_new_end_date"?: string }; Returns: string
+                           },
+"reverse_payment_atomic":
+{ Args: { "p_payment_id": string,"p_reason": string }; Returns: undefined
                            },
 "settle_advance_instalment_atomic":
 { Args: { "p_advance_id": string,"p_idempotency_key"?: string,"p_instalment_id": string,"p_payment_date"?: string,"p_payment_mode": string }; Returns: string
