@@ -1,6 +1,6 @@
 # 09 — Master Acceptance Register (Cenexa Systems)
 
-**Baseline:** `master` @ `362b5df` (deployed) + local uncommitted Batches 1–4 files (`20261203000013`, `20261204000001`–`20261204000005` applied on `ikchhmobasrcgtwmzdcq`; `28` migrations, `59` tables, `0` RLS disabled).
+**Baseline:** `master` & `origin/master` @ `50ba15a` deployed to Vercel (`Ew2Bibs2thDWtvfFY7v32dhbLynD`, `https://cenexa-digital-studio.vercel.app`) + `28 / 28` migrations applied on `ikchhmobasrcgtwmzdcq` (`59` tables, `0` RLS disabled).
 
 | Area / Original Sec | Operating Procedure | Acceptance IDs | Current Status | Confirmed Defect / Gap | Owner / Deploy Dependency |
 |---|---|---|---|---|---|

@@ -1,9 +1,9 @@
 # 01 — Current Implementation Audit
 
 ## 1. Repository & Deployment Baseline
-- **Repository:** `c:\Users\motis\Downloads\Cenexa` (`master` @ `362b5df28427f3e69173dce3771ec34e769dedd7`, `origin/master` synced at `362b5df`)
-- **Production Vercel Deployment:** `dpl_Ekx7zmxiHbuHv4kowkgTjn5mo9kK` (`362b5df`) at `https://cenexa-digital-studio.vercel.app`
-- **Local vs Deployed Difference:** Local worktree contains uncommitted modified/new files NOT yet deployed to Vercel (`20261203000013`, `20261204000001`, `20261204000002`, `20261204000003`, `20261204000004`, and `20261204000005` migrations ARE applied to live Supabase, while `/worker`, `/worker/login`, `/api/admin/emi/[id]/consolidated-pdf`, `/api/admin/refunds/[id]/pdf`, `<DynamicCustomFields />`, Modules 1–12 remediations, `ExpenseBudgetsPanel`, `WorkerAccountsPanel`, `Section83ReportExplorer`, `CustomFieldsManager`, `PaymentFollowupsPanel`, `RecurringSchedulesPanel`, and `ORIGINAL-REQUIREMENTS-TRACEABILITY.md` are local only).
+- **Repository:** `c:\Users\motis\Downloads\Cenexa` (`master` @ `50ba15a77f18b682e615efe971ec7a523e4605cf`, `origin/master` synced at `50ba15a`)
+- **Production Vercel Deployment:** `Ew2Bibs2thDWtvfFY7v32dhbLynD` (`50ba15a`) at `https://cenexa-digital-studio.vercel.app`
+- **Local vs Deployed Difference:** Local and production are **synced** at `50ba15a` (all `28 / 28` migrations applied to `ikchhmobasrcgtwmzdcq`, Modules 1–12 deployed).
 - **Supabase Project:** `ikchhmobasrcgtwmzdcq` (`28` applied migrations, `59` public tables, `0` tables with RLS disabled).
 - **Live Production Data Counts (Read-Only):** `workers=1` (`WRK-0001`), `agency_settings=1`, `customers=0`, `projects=0`, `agreements=0`, `invoices=0`, `payments=0`, `refunds=0`, `services=0`, `notification_states=0`.
 - **Auth & Security Config:** `cenexasystems@gmail.com` (`SUPER_ADMIN`, `is_active=true`, `mfa_enabled=false`); Supabase Auth `disable_signup=false` (owner action required).
