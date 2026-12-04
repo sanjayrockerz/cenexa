@@ -125,6 +125,16 @@ export default function AgreementsPage() {
     load().catch((e) => setError(e instanceof Error ? e.message : "Could not load agreements."));
   }, [load]);
 
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const qCus = new URLSearchParams(window.location.search).get("customerId");
+      if (qCus) {
+        setForm((prev) => ({ ...prev, customerId: qCus }));
+        setOpen(true);
+      }
+    }
+  }, []);
+
   const customerProjects = useMemo(
     () => projects.filter((p) => !form.customerId || p.customerId === form.customerId),
     [projects, form.customerId]

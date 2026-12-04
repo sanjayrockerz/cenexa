@@ -352,7 +352,13 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceE
     : "PENDING";
 
   const year = new Date().getFullYear();
-  const invoiceNumber = await generateNextCode(supabase, "invoices", "invoice_number", `INV-${year}-`);
+  const rawPrefix = String(agRow.invoice_prefix || "").trim();
+  const resolvedPrefix = rawPrefix
+    ? rawPrefix.endsWith("-")
+      ? rawPrefix
+      : `${rawPrefix}-${year}-`
+    : `INV-${year}-`;
+  const invoiceNumber = await generateNextCode(supabase, "invoices", "invoice_number", resolvedPrefix);
 
   const { data, error } = await supabase
     .from("invoices")

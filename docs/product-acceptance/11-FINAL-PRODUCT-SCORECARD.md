@@ -236,3 +236,16 @@
   - **Critical Penalty (`CRIT-01`):** `-5.00`
   - **Final Strict Score (Score H):** `74.70 -> 75.70 / 100` (`+1.00`; `19.30` marks from `95.00` / `14.30` marks from `90.00`).
 - **Release Verdict:** **CONDITIONAL GO for Controlled Client Demonstration** (all engineering features live; unconditional production & `90+`/`95+` require owner actions + Docker/staging `E4`).
+
+---
+
+## Section J — Final Continuous Business Lifecycle Completion (`RUN-LIFECYCLE-001`, 2026-12-04)
+
+- **Migrations Verified Live:** `31 / 31` on `ikchhmobasrcgtwmzdcq` (including `20261204000008_white_label_logo_and_gst.sql` for `agency_settings` white-label/logo/GST/bank/prefix columns + 5 `WORKER` `FILE` custom fields).
+- **Live Company Baseline Preserved:** `agency_name='Cenexa Systems'`, `legal_name='Cenexa Systems Private Limited'`, `gstin='29AAAAA0000A1Z5'`, `billing_email='accounts@cenexa.com'`, `disable_signup=false` (`CRIT-01` `-5.00` preserved per owner instruction).
+- **Defects Corrected & Verified:**
+  1. `src/lib/data/invoices.ts` (`createInvoice`): Reads `agRow.invoice_prefix` from `agency_settings` instead of hardcoding `INV-${year}-`.
+  2. `src/app/admin/commercial/agreements/page.tsx`, `src/app/admin/projects/page.tsx`, `src/app/admin/calendar/page.tsx`: Added `?customerId=` query preselection + modal auto-open for Customer 360 quick-action context preservation.
+  3. `verify-white-label-and-pdfs.mjs` & `verify-all-lifecycles-readonly.mjs` (PASS, exit `0`, 0 synthetic prod writes): Verified dynamic white-label invoice/agreement PDFs, 40-item 3-page pagination (`test-multipage-lifecycle.pdf`), GST/referral/payroll/60-40 split/client-funds/P&L math, CSV formula neutralization (`sanitizeCsvCell`), magic-byte spoof rejection (`MZ\x90\x00`), and read-only prod state (`customers=0`, `workers=1`).
+- **Scores Preserved (No Artificial Inflation):**
+  - Score A: `100 / 108` (`92.59%`) | Score B: `31 / 32` (`96.88%`) | Score C: `140 / 140` (`100.00%`) | Score D: `122 / 140` (`87.14%`) | Score E: `0 / 24` (`0.00%` — `E4` browser blocked by Docker offline / no staging Supabase) | Score F: `14 / 20` (`70.00%`) | Score G: `0 / 48` (`0.00%` — owner acceptance pending) | **Score H:** **`75.70 / 100`** (Raw `80.70 / 100`, `CRIT-01` `-5.00`).

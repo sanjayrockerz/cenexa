@@ -77,7 +77,16 @@ export default function CalendarPage() {
     const [evs, custs] = await Promise.all([getCalendarEvents(), getCustomers()]);
     setEvents(evs);
     setCustomers(custs.customers);
-    if (custs.customers.length > 0 && !formCustomerId) {
+    const qCus =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("customerId")
+        : null;
+    if (qCus) {
+      const found = custs.customers.find((c) => c.id === qCus);
+      setFormCustomerId(qCus);
+      if (found) setFormCustomerName(found.companyName);
+      setIsModalOpen(true);
+    } else if (custs.customers.length > 0 && !formCustomerId) {
       setFormCustomerId(custs.customers[0].id);
       setFormCustomerName(custs.customers[0].companyName);
     }

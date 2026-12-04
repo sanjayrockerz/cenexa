@@ -88,7 +88,14 @@ export default function ProjectsPage() {
       setAvailableServices(sList);
       setAvailableWorkers(wList);
 
-      if (cRes.customers.length > 0) {
+      const qCus =
+        typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("customerId")
+          : null;
+      if (qCus) {
+        setSelectedCustomerId(qCus);
+        setModalOpen(true);
+      } else if (cRes.customers.length > 0) {
         setSelectedCustomerId(cRes.customers[0].id);
       }
       if (sList.length > 0) {

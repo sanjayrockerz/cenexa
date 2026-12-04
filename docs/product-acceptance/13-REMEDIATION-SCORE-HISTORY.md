@@ -127,3 +127,24 @@
 - **New Scores (`RUN-DELIVERY-001`, Live Deployed):** A: `92.59%` | B: `96.88%` | C: `100.00%` | D: `87.14%` | E: `0.00%` | F: **`70.00%`** (`14/20`) | G: `0.00%` | H: **`75.70 / 100`** (Raw `80.70`, Penalty `-5.00`)
 - **Score Differences:** F: `+15.00%` | H: `+1.00`
 - **Remaining Blockers:** Isolated Docker/staging DB for `E4` (`0/24`), `CRIT-01` (`disable_signup=false`, `-5.00`), owner TOTP enrolment (`mfa_enabled=false`), prod `agency_settings`, `01:00 UTC` cron tick, `E6` owner acceptance (`0/48`).
+
+---
+
+## Run Entry: `RUN-LIFECYCLE-001`
+
+- **Date:** 2026-12-04
+- **Remediation Part:** Final Continuous Business Lifecycle Completion — `invoice_prefix` wiring, Customer 360 `?customerId=` deep-links (Agreements, Projects, Calendar), White-Label/Logo/GST & Multi-page PDF + CSV + Read-Only Prod Verification
+- **Source Revision Before:** `1663524830fedd6887756da1bb0b6f9e1d8af90e`
+- **Migration Count:** `31 / 31` (`ikchhmobasrcgtwmzdcq`)
+- **Tests Executed:**
+  - `npx tsc --noEmit` (PASS, 0 errors)
+  - `npm run lint` (PASS, 0 errors, 75 pre-existing warnings)
+  - `npm run build` (PASS, exit 0)
+  - `verify-white-label-and-pdfs.mjs` (PASS) + `test-klip-invoice.pdf` / `test-klip-agreement.pdf` visual PDF inspection
+  - `verify-all-lifecycles-readonly.mjs` (PASS) + `test-multipage-lifecycle.pdf` (3 pages) visual PDF inspection
+- **Tests Failed:** None (`0`)
+- **Tests Blocked / Not Executed:** `E4` authenticated browser E2E (`0/24`, Docker Desktop daemon offline & no isolated staging Supabase), `E6` owner acceptance (`0/48`)
+- **Scores (`RUN-LIFECYCLE-001`):** A: `92.59%` (`100/108`) | B: `96.88%` (`31/32`) | C: `100.00%` (`140/140`) | D: `87.14%` (`122/140`) | E: `0.00%` (`0/24`) | F: `70.00%` (`14/20`) | G: `0.00%` (`0/48`) | H: **`75.70 / 100`** (Raw `80.70`, `CRIT-01` `-5.00`)
+- **Score Differences:** `0.00` (backend already `100%`; `E4` & `E6` & `CRIT-01` remain the sole gating caps)
+- **New Regressions:** None (`0`)
+- **Remaining Blockers:** Isolated Docker/staging DB for `E4` (`0/24`), `CRIT-01` (`disable_signup=false`, `-5.00`), owner TOTP enrolment (`mfa_enabled=false`), `01:00 UTC` cron tick, `E6` owner acceptance (`0/48`).
