@@ -15,6 +15,7 @@ export default function NotificationsPage() {
   const [upcomingCount, setUpcomingCount] = useState(0);
   const [divisionFilter, setDivisionFilter] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "OVERDUE" | "DUE_TODAY" | "UPCOMING">("ALL");
+  const [customerContextId, setCustomerContextId] = useState<string | undefined>();
 
   const loadData = async () => {
     setLoading(true);
@@ -32,6 +33,8 @@ export default function NotificationsPage() {
   };
 
   useEffect(() => {
+    const customerId = new URLSearchParams(window.location.search).get("customerId");
+    setCustomerContextId(customerId || undefined);
     loadData();
   }, []);
 
@@ -206,7 +209,11 @@ export default function NotificationsPage() {
       </div>
 
       <div className="mt-6">
-        <PaymentFollowupsPanel alerts={alerts} onRefresh={loadData} />
+        <PaymentFollowupsPanel
+          alerts={customerContextId ? alerts.filter((alert) => alert.customerId === customerContextId) : alerts}
+          customerId={customerContextId}
+          onRefresh={loadData}
+        />
       </div>
     </AdminModulePage>
   );

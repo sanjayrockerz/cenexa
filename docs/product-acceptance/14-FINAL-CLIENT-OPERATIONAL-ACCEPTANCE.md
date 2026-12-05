@@ -1,7 +1,7 @@
 # Cenexa Systems — Final Client Operational Acceptance
 
 Date: 2026-12-05  
-Revision: `edfb704` plus public-review/WhatsApp correction pending deployment
+Revision: `18f1435` plus connected-lifecycle remediation pending deployment
 
 ## Current conclusion
 
@@ -63,3 +63,33 @@ The remaining deductions are not presentation issues:
 Run the authenticated flagship lifecycle and the independent financial scenarios on isolated infrastructure, record before/after timings, verify production settings with the owner, complete TOTP and signup hardening, observe a scheduler run, rerun PDF/security regressions, then update this file with actual observed values.
 
 No owner sign-off or legal/tax configuration is inferred by this report.
+
+## Engineering functionality score
+
+This is separate from the historical practical score and excludes owner configuration. It credits implemented server/UI connections and executable regression evidence, while retaining deductions for unexecuted authenticated browser writes.
+
+| Parameter | Maximum | Awarded | Evidence |
+|---|---:|---:|---|
+| Customer onboarding | 10 | 9 | Customer 360 actions, selector context and source-level lifecycle paths |
+| Billing and PDFs | 12 | 10 | Billing regression suite, build, PDF routes and snapshot architecture |
+| Commercial agreements and subscriptions | 10 | 9 | Agreement schedules, occurrence engine and route controls |
+| Advance, credit, EMI and payments | 12 | 10 | Financial regression suite, atomic RPCs, credit/EMI controls and idempotency |
+| Notifications and follow-ups | 8 | 7 | Customer-scoped follow-up persistence and alert actions |
+| Referral commissions | 6 | 5 | Automatic payment trigger, first-order/recurring/capped policies and payout RPC |
+| Workers, payroll and documents | 8 | 7 | MFA-gated payroll and private attachment routes |
+| Expenses and client funds | 7 | 6 | Pass-through/recoverable paths, receipt routes and atomic recovery guards |
+| Customer workspace and analytics | 8 | 6 | Customer 360 aggregation and report routes; reconciled write run pending |
+| Settings functionality and authorization | 7 | 6 | Settings cache/update path and authorization enforcement |
+| Performance | 7 | 5 | Duplicate credit read removed; other authenticated timings not measurable here |
+| Administrator usability | 5 | 4 | 32 browser layout checks plus corrected context actions |
+| **Total** | **100** | **84** | **Engineering evidence score** |
+
+The engineering score is **84/100**, not 90+, because the environment still lacks an isolated authenticated browser/database run for the connected financial lifecycles. The feature architecture is now connected at the verified source/database boundary, but runtime proof remains outstanding.
+
+## Connected-lifecycle corrections in this run
+
+- Customer 360 follow-up now opens a customer-scoped persistent activity context instead of an unrelated notification.
+- Payment and client-spend deep links no longer lose the requested customer during asynchronous lookup loading.
+- Referral partner creation now requires an existing customer association and exposes first-order, recurring and capped policies.
+- Invoice receipts now automatically create one idempotent referral commission accrual through the applied database trigger.
+- Forward-only migration `20261205000001_auto_referral_accrual_on_payment.sql` applied to Supabase; applied migration count is now 32.

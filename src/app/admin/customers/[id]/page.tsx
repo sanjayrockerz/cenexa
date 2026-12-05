@@ -224,7 +224,7 @@ export default function CustomerDetailPage() {
         <Link href={`/admin/calendar?customerId=${customer.id}`} className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50">
           Schedule Meeting
         </Link>
-        <Link href="/admin/system/notifications" className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50">
+        <Link href={`/admin/system/notifications?customerId=${customer.id}`} className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50">
           Add Follow-up
         </Link>
         <Link href={`/admin/management/client-spend?customerId=${customer.id}&action=funds`} className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50">

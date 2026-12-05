@@ -33,7 +33,12 @@ export default function PaymentsPage() {
     setPayments(pays);
     setCustomers(custs.customers);
     setInvoices(invs.filter((invoice) => invoice.status !== "DRAFT" && invoice.status !== "CANCELLED"));
-    if (custs.customers.length > 0 && !customerId) {
+    const requestedCustomerId = typeof window !== "undefined"
+      ? new URLSearchParams(window.location.search).get("customerId")
+      : null;
+    if (requestedCustomerId && custs.customers.some((customer) => customer.id === requestedCustomerId)) {
+      setCustomerId(requestedCustomerId);
+    } else if (custs.customers.length > 0 && !customerId) {
       setCustomerId(custs.customers[0].id);
     }
   };

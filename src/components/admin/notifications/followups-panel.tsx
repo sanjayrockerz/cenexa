@@ -15,9 +15,11 @@ import { formatPaise } from "@/types/admin";
 export function PaymentFollowupsPanel({
   alerts,
   onRefresh,
+  customerId,
 }: {
   alerts: SystemAlert[];
   onRefresh: () => void;
+  customerId?: string;
 }) {
   const [selectedKey, setSelectedKey] = useState<string>("");
   const [channel, setChannel] = useState<"CALL" | "MESSAGE" | "NOTE">("CALL");
@@ -27,7 +29,24 @@ export function PaymentFollowupsPanel({
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
-  const selectedAlert = alerts.find((a) => a.id === selectedKey) || alerts[0];
+  const customerAlert: SystemAlert | undefined = customerId && alerts.length === 0
+    ? {
+        id: `customer-followup-${customerId}`,
+        category: "CUSTOMER_FOLLOWUP",
+        type: "UPCOMING_DUE",
+        stateTag: "UPCOMING",
+        severity: "INFO",
+        customerId,
+        entityId: customerId,
+        title: "Customer follow-up",
+        subtitle: "General customer activity note",
+        description: "General customer activity note",
+        timestamp: new Date().toISOString().slice(0, 10),
+        link: `/admin/customers/${customerId}`,
+        href: `/admin/customers/${customerId}`,
+      }
+    : undefined;
+  const selectedAlert = alerts.find((a) => a.id === selectedKey) || alerts[0] || customerAlert;
 
   const loadHistory = async (key?: string) => {
     try {
@@ -55,6 +74,7 @@ export function PaymentFollowupsPanel({
     try {
       await recordPaymentFollowup({
         alertKey: selectedAlert.id,
+        customerId: selectedAlert.customerId,
         channel,
         remark,
         promisedDate: promisedDate || undefined,

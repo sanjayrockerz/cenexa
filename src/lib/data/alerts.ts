@@ -20,6 +20,7 @@ export interface SystemAlert {
     | "AGREEMENT_RENEWAL"
     | "RECURRING_EXPENSE"
     | "LEAD_FOLLOWUP"
+    | "CUSTOMER_FOLLOWUP"
     | "NEW_INQUIRY";
   type: "OVERDUE" | "UPCOMING_DUE" | "INQUIRY";
   stateTag: "OVERDUE" | "DUE_TODAY" | "UPCOMING" | "INFO";

@@ -2,16 +2,18 @@
 
 import { useState, useEffect } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
-import { formatPaise, rupeesToPaise, ReferralPartnerEntity } from "@/types/admin";
+import { formatPaise, rupeesToPaise, ReferralPartnerEntity, CustomerEntity } from "@/types/admin";
 import {
   getReferralPartners,
   createReferralPartner,
   recordReferralPayout,
 } from "@/lib/data/referrals";
+import { getCustomers } from "@/lib/data/customers";
 import { Plus, CheckCircle2, DollarSign, X, HandCoins } from "lucide-react";
 
 export default function ReferralsPage() {
   const [partners, setPartners] = useState<ReferralPartnerEntity[]>([]);
+  const [customers, setCustomers] = useState<CustomerEntity[]>([]);
   const [loading, setLoading] = useState(true);
 
   // Add Partner Modal
@@ -20,8 +22,11 @@ export default function ReferralsPage() {
   const [partnerPhone, setPartnerPhone] = useState("");
   const [partnerEmail, setPartnerEmail] = useState("");
   const [referredClient, setReferredClient] = useState("");
+  const [referredCustomerId, setReferredCustomerId] = useState("");
   const [commissionType, setCommissionType] = useState<"PERCENTAGE" | "FLAT">("PERCENTAGE");
   const [commissionVal, setCommissionVal] = useState(10);
+  const [policyType, setPolicyType] = useState<"FIRST_ORDER" | "RECURRING" | "CAPPED">("FIRST_ORDER");
+  const [capRupees, setCapRupees] = useState(50000);
 
   // Record Payout Modal
   const [isPayoutOpen, setIsPayoutOpen] = useState(false);
@@ -33,8 +38,9 @@ export default function ReferralsPage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const data = await getReferralPartners();
+      const [data, customerResult] = await Promise.all([getReferralPartners(), getCustomers({ status: "ACTIVE", limit: 100 })]);
       setPartners(data);
+      setCustomers(customerResult.customers);
     } finally {
       setLoading(false);
     }
@@ -52,9 +58,12 @@ export default function ReferralsPage() {
       partnerName,
       contactPhone: partnerPhone,
       contactEmail: partnerEmail,
+      referredCustomerId: referredCustomerId || undefined,
       referredCustomerName: referredClient,
       commissionType,
       commissionValue: commissionVal,
+      policyType,
+      capPaise: policyType === "CAPPED" ? rupeesToPaise(capRupees) : undefined,
     });
 
     setIsAddPartnerOpen(false);
@@ -62,6 +71,7 @@ export default function ReferralsPage() {
     setPartnerPhone("");
     setPartnerEmail("");
     setReferredClient("");
+    setReferredCustomerId("");
     loadData();
   };
 
@@ -275,14 +285,50 @@ export default function ReferralsPage() {
 
               <div>
                 <label className="block text-slate-600 font-semibold mb-1">Referred Client / Business *</label>
-                <input
-                  type="text"
+                <select
                   required
-                  value={referredClient}
-                  onChange={(e) => setReferredClient(e.target.value)}
-                  placeholder="e.g. Apex Dental Clinic"
-                  className="w-full h-9 rounded-lg border border-slate-200 px-3"
-                />
+                  value={referredCustomerId}
+                  onChange={(e) => {
+                    const customer = customers.find((item) => item.id === e.target.value);
+                    setReferredCustomerId(e.target.value);
+                    setReferredClient(customer?.companyName || "");
+                  }}
+                  className="w-full h-9 rounded-lg border border-slate-200 px-3 bg-white"
+                >
+                  <option value="">Select an existing customer</option>
+                  {customers.map((customer) => (
+                    <option key={customer.id} value={customer.id}>
+                      {customer.code} — {customer.companyName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1">Commission Policy</label>
+                  <select
+                    value={policyType}
+                    onChange={(e) => setPolicyType(e.target.value as "FIRST_ORDER" | "RECURRING" | "CAPPED")}
+                    className="w-full h-9 rounded-lg border border-slate-200 px-2.5 bg-white"
+                  >
+                    <option value="FIRST_ORDER">First order</option>
+                    <option value="RECURRING">Recurring receipts</option>
+                    <option value="CAPPED">Recurring with cap</option>
+                  </select>
+                </div>
+                {policyType === "CAPPED" && (
+                  <div>
+                    <label className="block text-slate-600 font-semibold mb-1">Commission Cap (₹)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={capRupees}
+                      onChange={(e) => setCapRupees(Number(e.target.value))}
+                      className="w-full h-9 rounded-lg border border-slate-200 px-3 text-right"
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3">

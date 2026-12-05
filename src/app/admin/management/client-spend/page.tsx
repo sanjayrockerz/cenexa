@@ -64,7 +64,16 @@ export default function ClientSpendPage() {
     setSpends(sp);
     setCustomers(custs.customers);
     setInvoices(invs);
-    if (custs.customers.length > 0 && !customerId) {
+    const requestedCustomerId = typeof window !== "undefined"
+      ? new URLSearchParams(window.location.search).get("customerId")
+      : null;
+    const requestedCustomer = requestedCustomerId
+      ? custs.customers.find((customer) => customer.id === requestedCustomerId)
+      : undefined;
+    if (requestedCustomer) {
+      setCustomerId(requestedCustomer.id);
+      setCustomerName(requestedCustomer.companyName);
+    } else if (custs.customers.length > 0 && !customerId) {
       setCustomerId(custs.customers[0].id);
       setCustomerName(custs.customers[0].companyName);
     }
