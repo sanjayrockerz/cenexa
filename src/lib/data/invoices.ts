@@ -623,25 +623,30 @@ export async function recordInvoicePartPayment(
   invoiceId: string,
   amountPaise: number,
   _paymentMode?: string,
-  _referenceNote?: string
+  _referenceNote?: string,
+  options?: { paymentDate?: string; idempotencyKey?: string }
 ): Promise<InvoiceEntity> {
   const { supabase } = await requireAdminSession();
   const inv = await getInvoiceById(invoiceId);
   if (!inv) throw new Error("Invoice not found.");
-  if (amountPaise <= 0 || amountPaise > inv.balancePaise) {
-    throw new Error("Invalid payment amount: exceeds invoice balance.");
+  if (inv.status === "DRAFT" || inv.status === "CANCELLED" || inv.status === "PAID") {
+    throw new Error(`Cannot record payment against a ${inv.status} invoice.`);
+  }
+  if (!Number.isInteger(amountPaise) || amountPaise <= 0 || amountPaise > inv.balancePaise) {
+    throw new Error("Invalid payment amount: must be positive and not exceed invoice balance.");
   }
 
+  const paymentDate = options?.paymentDate || new Date().toISOString().slice(0, 10);
   const { data: paymentId, error } = await supabase.rpc("record_payment_atomic", {
     p_invoice_id: invoiceId,
     p_customer_id: inv.customerId,
     p_business_division: inv.businessDivision,
     p_amount_paise: amountPaise,
     p_payment_mode: _paymentMode || "BANK_TRANSFER",
-    p_payment_date: new Date().toISOString().slice(0, 10),
+    p_payment_date: paymentDate,
     p_reference_note: _referenceNote || "Invoice part payment",
     p_allocation_type: "DIRECT_INVOICE",
-    p_idempotency_key: null,
+    p_idempotency_key: options?.idempotencyKey || null,
   } as never);
   if (error || !paymentId) throw new Error(error?.message || "Could not record payment.");
 
@@ -649,10 +654,69 @@ export async function recordInvoicePartPayment(
     action: "RECORD_INVOICE_PART_PAYMENT",
     entityType: "INVOICE",
     entityId: invoiceId,
-    metadata: { amountPaise, paymentId },
+    metadata: { amountPaise, paymentId, paymentDate, idempotencyKey: options?.idempotencyKey || null },
   });
 
   return (await getInvoiceById(invoiceId))!;
+}
+
+export async function updateInvoiceDueDate(input: {
+  invoiceId: string;
+  newDueDate: string;
+  reason: string;
+}): Promise<InvoiceEntity> {
+  const { session, supabase } = await requireAdminSession();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.newDueDate)) {
+    throw new Error("Invalid due date format (expected YYYY-MM-DD).");
+  }
+  const reason = input.reason.trim();
+  if (!reason) {
+    throw new Error("Audit reason is required to change an invoice due date.");
+  }
+
+  const inv = await getInvoiceById(input.invoiceId);
+  if (!inv) throw new Error("Invoice not found.");
+  if (inv.status === "PAID" || inv.status === "CANCELLED") {
+    throw new Error(`Cannot edit due date for a ${inv.status} invoice.`);
+  }
+
+  const todayStr = new Date().toISOString().slice(0, 10);
+  let nextStatus = inv.status;
+  if (inv.status !== "DRAFT") {
+    if (input.newDueDate < todayStr && inv.balancePaise > 0) {
+      nextStatus = "OVERDUE";
+    } else if (inv.status === "OVERDUE" && input.newDueDate >= todayStr) {
+      nextStatus = inv.paidPaise > 0 ? "PART_PAID" : "PENDING";
+    }
+  }
+
+  const { error } = await supabase
+    .from("invoices")
+    .update({
+      due_date: input.newDueDate,
+      status: nextStatus,
+      updated_at: new Date().toISOString(),
+    } as never)
+    .eq("id", input.invoiceId);
+
+  if (error) throw new Error(`Failed to update due date: ${error.message}`);
+
+  await recordAudit({
+    action: "UPDATE_INVOICE_DUE_DATE",
+    entityType: "INVOICE",
+    entityId: input.invoiceId,
+    metadata: {
+      actor: session.profile.email,
+      invoiceNumber: inv.invoiceNumber,
+      oldDueDate: inv.dueDate,
+      newDueDate: input.newDueDate,
+      oldStatus: inv.status,
+      newStatus: nextStatus,
+      reason,
+    },
+  });
+
+  return (await getInvoiceById(input.invoiceId))!;
 }
 
 export async function cancelInvoice(id: string): Promise<InvoiceEntity> {

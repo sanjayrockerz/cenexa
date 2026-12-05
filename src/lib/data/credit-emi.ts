@@ -10,6 +10,8 @@ import { getInvoices } from "./invoices";
 const createEmiPlanSchema = z.object({
   customerId: z.string().min(1),
   invoiceId: z.string().optional(),
+  serviceId: z.string().optional(),
+  serviceName: z.string().optional(),
   businessDivision: z.enum(["WEB_DEV", "DIGITAL_MKT"]),
   totalPrincipalPaise: z.number().int().positive(),
   downPaymentPaise: z.number().int().nonnegative().default(0),
@@ -102,6 +104,9 @@ export async function createEmiPlan(input: CreateEmiPlanInput): Promise<EmiPlanE
     chargePaise = Math.round((parsed.totalPrincipalPaise * parsed.chargeValue) / 100);
   }
   const financedPaise = Math.max(0, parsed.totalPrincipalPaise - parsed.downPaymentPaise + chargePaise);
+  if (financedPaise <= 0) {
+    throw new Error("Financed EMI balance after down payment must be greater than zero.");
+  }
   const baseInstalmentPaise = Math.floor(financedPaise / parsed.durationMonths);
   const lastInstalmentPaise = financedPaise - baseInstalmentPaise * (parsed.durationMonths - 1);
   const instalmentAmountPaise = baseInstalmentPaise;
@@ -149,7 +154,13 @@ export async function createEmiPlan(input: CreateEmiPlanInput): Promise<EmiPlanE
     action: "CREATE_EMI_PLAN",
     entityType: "EMI_PLAN",
     entityId: planId,
-    metadata: { planNumber, financedPaise, durationMonths: parsed.durationMonths },
+    metadata: {
+      planNumber,
+      financedPaise,
+      durationMonths: parsed.durationMonths,
+      serviceId: parsed.serviceId || null,
+      serviceName: parsed.serviceName || null,
+    },
   });
 
   const all = await getEmiPlans();

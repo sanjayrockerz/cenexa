@@ -191,7 +191,22 @@ export default function AdvancesPage() {
 
       {/* Advance Orders List */}
       <div className="space-y-4">
-        {filteredAdvances.map((adv) => {
+        {filteredAdvances.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-12 text-center space-y-3">
+            <p className="text-sm font-semibold text-slate-600">No advance orders found.</p>
+            <p className="text-xs text-slate-400">
+              Create an advance order to track upfront deposits and instalment schedules.
+            </p>
+            <button
+              type="button"
+              onClick={() => setIsModalOpen(true)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-sm"
+            >
+              <Plus size={14} /> Create First Advance Order
+            </button>
+          </div>
+        ) : (
+        filteredAdvances.map((adv) => {
           const isExpanded = expandedId === adv.id;
           const percentCollected = Math.round((adv.receivedPaise / adv.totalOrderValuePaise) * 100);
 
@@ -335,7 +350,8 @@ export default function AdvancesPage() {
               )}
             </div>
           );
-        })}
+        })
+        )}
       </div>
 
       {/* Edit Advance Order Modal (P1.6) */}

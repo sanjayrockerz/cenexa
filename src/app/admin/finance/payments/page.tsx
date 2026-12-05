@@ -179,7 +179,23 @@ export default function PaymentsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filtered.map((pay) => (
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center space-y-3">
+                    <p className="text-slate-500 font-medium">No payments recorded yet.</p>
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => setIsModalOpen(true)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-sm"
+                      >
+                        <Plus size={14} /> Record First Payment
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ) : (
+              filtered.map((pay) => (
                 <tr key={pay.id} className="hover:bg-slate-50/70 transition-colors">
                   <td className="py-3 px-3 font-mono font-bold text-[#124BFF] flex items-center gap-1.5">
                     <ArrowDownLeft size={13} className="text-emerald-500" /> {pay.paymentNumber}
@@ -208,7 +224,8 @@ export default function PaymentsPage() {
                     {formatPaise(pay.amountPaise)}
                   </td>
                 </tr>
-              ))}
+              ))
+              )}
             </tbody>
           </table>
         </div>

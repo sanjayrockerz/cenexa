@@ -1,9 +1,40 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { PiggyBank, Plus, FileText, Download, CheckCircle2, Pencil } from "lucide-react";
-import { InvoiceEntity, EmiPlanEntity, CustomerEntity, formatPaise, rupeesToPaise } from "@/types/admin";
-import { getInvoices, recordInvoicePartPayment } from "@/lib/data/invoices";
+import { useState, useEffect, useMemo, useCallback } from "react";
+import Link from "next/link";
+import {
+  PiggyBank,
+  Plus,
+  FileText,
+  Download,
+  CheckCircle2,
+  Pencil,
+  Search,
+  IndianRupee,
+  CalendarClock,
+  MessageSquarePlus,
+  History,
+  Eye,
+  User,
+  RotateCcw,
+  BellOff,
+  X,
+  AlertTriangle,
+} from "lucide-react";
+import {
+  InvoiceEntity,
+  EmiPlanEntity,
+  CustomerEntity,
+  ServiceEntity,
+  PaymentEntity,
+  formatPaise,
+  rupeesToPaise,
+} from "@/types/admin";
+import {
+  getInvoices,
+  recordInvoicePartPayment,
+  updateInvoiceDueDate,
+} from "@/lib/data/invoices";
 import {
   getEmiPlans,
   createEmiPlan,
@@ -16,100 +47,508 @@ import {
   CreateEmiPlanInput,
 } from "@/lib/data/credit-emi";
 import { getCustomers } from "@/lib/data/customers";
+import { getServices } from "@/lib/data/services";
+import { getPayments } from "@/lib/data/payments";
+import {
+  getPaymentFollowups,
+  recordPaymentFollowup,
+  updateNotificationState,
+  PaymentFollowupRecord,
+} from "@/lib/data/alerts";
+
+type PaymentMode = "BANK_TRANSFER" | "UPI_QR" | "CASH" | "CARD" | "CHEQUE";
+
+function sanitizeCsvCell(val: unknown): string {
+  const s = String(val ?? "");
+  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+function getAgeingBucket(dueDate: string): "0_30" | "31_60" | "61_90" | "90_PLUS" {
+  const daysPast = Math.max(
+    0,
+    Math.floor((Date.now() - new Date(dueDate).getTime()) / (1000 * 60 * 60 * 24))
+  );
+  if (daysPast <= 30) return "0_30";
+  if (daysPast <= 60) return "31_60";
+  if (daysPast <= 90) return "61_90";
+  return "90_PLUS";
+}
+
+function getAlertKeyForInvoice(inv: InvoiceEntity, todayStr: string): string {
+  return inv.dueDate < todayStr || inv.status === "OVERDUE"
+    ? `alert-ovd-${inv.id}`
+    : `alert-due-${inv.id}`;
+}
 
 export default function CreditEmiPage() {
+  const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
+
   const [activeTab, setActiveTab] = useState<"CREDIT" | "EMI">("CREDIT");
   const [division, setDivision] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
+  const [loading, setLoading] = useState(true);
+  const [bannerError, setBannerError] = useState<string | null>(null);
+  const [bannerSuccess, setBannerSuccess] = useState<string | null>(null);
 
-  // Credit State
-  const [creditInvoices, setCreditInvoices] = useState<InvoiceEntity[]>([]);
+  // Core Data
+  const [allCreditInvoices, setAllCreditInvoices] = useState<InvoiceEntity[]>([]);
   const [agingReport, setAgingReport] = useState<CreditAgingReport | null>(null);
-
-  // EMI State
   const [emiPlans, setEmiPlans] = useState<EmiPlanEntity[]>([]);
   const [customers, setCustomers] = useState<CustomerEntity[]>([]);
+  const [services, setServices] = useState<ServiceEntity[]>([]);
 
-  // Part Payment Modal
+  // Credit Filters
+  const [creditView, setCreditView] = useState<"OUTSTANDING" | "SETTLED" | "ALL">("OUTSTANDING");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [customerFilter, setCustomerFilter] = useState("ALL");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [bucketFilter, setBucketFilter] = useState<"ALL" | "0_30" | "31_60" | "61_90" | "90_PLUS">("ALL");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+
+  // Record Payment Modal (Credit)
+  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [selectedInvoice, setSelectedInvoice] = useState<InvoiceEntity | null>(null);
-  const [payRupees, setPayRupees] = useState(10000);
-  const [payMode, setPayMode] = useState<"BANK_TRANSFER" | "UPI_QR" | "CASH" | "CARD" | "CHEQUE">("UPI_QR");
+  const [payRupees, setPayRupees] = useState<number>(0);
+  const [payDate, setPayDate] = useState<string>(todayStr);
+  const [payMode, setPayMode] = useState<PaymentMode>("UPI_QR");
   const [payReference, setPayReference] = useState("");
-  const [editingEmi, setEditingEmi] = useState<EmiPlanEntity | null>(null);
-  const [emiAmendReason, setEmiAmendReason] = useState("");
-  const [emiAmendRows, setEmiAmendRows] = useState<{ instalmentId: string; instalmentNumber: number; dueDate: string; amountRupees: number }[]>([]);
-  const [emiError, setEmiError] = useState<string | null>(null);
+  const [payNotes, setPayNotes] = useState("");
+  const [payIdempotencyKey, setPayIdempotencyKey] = useState("");
+  const [payError, setPayError] = useState<string | null>(null);
+  const [isSubmittingPay, setIsSubmittingPay] = useState(false);
 
-  // EMI Plan Modal
+  // View Invoice Modal
+  const [viewingInvoice, setViewingInvoice] = useState<InvoiceEntity | null>(null);
+
+  // Payment History Modal (Lazy fetched)
+  const [historyInvoice, setHistoryInvoice] = useState<InvoiceEntity | null>(null);
+  const [historyPayments, setHistoryPayments] = useState<PaymentEntity[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+
+  // Edit Due Date Modal
+  const [dueDateInvoice, setDueDateInvoice] = useState<InvoiceEntity | null>(null);
+  const [newDueDate, setNewDueDate] = useState("");
+  const [dueDateReason, setDueDateReason] = useState("");
+  const [dueDateError, setDueDateError] = useState<string | null>(null);
+  const [isSavingDueDate, setIsSavingDueDate] = useState(false);
+
+  // Follow-ups & Reminders Modal (Lazy fetched)
+  const [followupInvoice, setFollowupInvoice] = useState<InvoiceEntity | null>(null);
+  const [followups, setFollowups] = useState<PaymentFollowupRecord[]>([]);
+  const [loadingFollowups, setLoadingFollowups] = useState(false);
+  const [followupChannel, setFollowupChannel] = useState<"CALL" | "MESSAGE" | "NOTE">("CALL");
+  const [followupRemark, setFollowupRemark] = useState("");
+  const [followupPromisedDate, setFollowupPromisedDate] = useState("");
+  const [followupError, setFollowupError] = useState<string | null>(null);
+  const [isSavingFollowup, setIsSavingFollowup] = useState(false);
+
+  // Create EMI Plan Modal
   const [isEmiModalOpen, setIsEmiModalOpen] = useState(false);
   const [emiCustomerId, setEmiCustomerId] = useState("");
+  const [emiServiceId, setEmiServiceId] = useState("");
   const [emiDivision, setEmiDivision] = useState<"WEB_DEV" | "DIGITAL_MKT">("WEB_DEV");
   const [emiPrincipalRupees, setEmiPrincipalRupees] = useState(60000);
-  const [emiDownPaymentRupees, setEmiDownPaymentRupees] = useState(15000);
-  const [emiChargeType, setEmiChargeType] = useState<"FLAT_RUPEE" | "PERCENTAGE">("PERCENTAGE");
-  const [emiChargeValue, setEmiChargeValue] = useState(5);
-  const [emiMonths, setEmiMonths] = useState(3);
-  const [emiStartDate, setEmiStartDate] = useState(new Date().toISOString().split("T")[0]);
+  const [emiDownPaymentRupees, setEmiDownPaymentRupees] = useState(10000);
+  const [emiChargeType, setEmiChargeType] = useState<"FLAT_RUPEE" | "PERCENTAGE">("FLAT_RUPEE");
+  const [emiChargeValue, setEmiChargeValue] = useState(0);
+  const [emiMonths, setEmiMonths] = useState(5);
+  const [emiStartDate, setEmiStartDate] = useState(todayStr);
+  const [createEmiError, setCreateEmiError] = useState<string | null>(null);
+  const [isCreatingEmi, setIsCreatingEmi] = useState(false);
 
-  const loadData = async () => {
-    const [invs, emiList, cusList, aging] = await Promise.all([
-      getInvoices({ division }),
-      getEmiPlans(division),
-      getCustomers(),
-      getCreditAgingReport(division),
-    ]);
+  // Collect EMI Instalment Modal
+  const [collectTarget, setCollectTarget] = useState<{ emi: EmiPlanEntity; instId: string; instNum: number; amountPaise: number } | null>(null);
+  const [collectMode, setCollectMode] = useState<PaymentMode>("BANK_TRANSFER");
+  const [collectDate, setCollectDate] = useState(todayStr);
+  const [collectRef, setCollectRef] = useState("");
+  const [collectError, setCollectError] = useState<string | null>(null);
+  const [isCollectingInst, setIsCollectingInst] = useState(false);
 
-    setCreditInvoices(invs.filter((i) => i.balancePaise > 0));
-    setEmiPlans(emiList);
-    setCustomers(cusList.customers);
-    setAgingReport(aging);
+  // Amend EMI Modal
+  const [editingEmi, setEditingEmi] = useState<EmiPlanEntity | null>(null);
+  const [emiAmendReason, setEmiAmendReason] = useState("");
+  const [emiAmendRows, setEmiAmendRows] = useState<
+    { instalmentId: string; instalmentNumber: number; dueDate: string; amountRupees: number }[]
+  >([]);
+  const [emiError, setEmiError] = useState<string | null>(null);
+  const [isAmendingEmi, setIsAmendingEmi] = useState(false);
+  const [busyEmiId, setBusyEmiId] = useState<string | null>(null);
 
-    if (cusList.customers.length > 0 && !emiCustomerId) {
-      setEmiCustomerId(cusList.customers[0].id);
+  // Load static reference lists once
+  useEffect(() => {
+    Promise.all([getCustomers(), getServices().catch(() => [])])
+      .then(([cusRes, srvRes]) => {
+        setCustomers(cusRes.customers);
+        setServices(srvRes);
+        if (cusRes.customers.length > 0) {
+          setEmiCustomerId((prev) => prev || cusRes.customers[0].id);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const loadDivisionData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [invs, emiList, aging] = await Promise.all([
+        getInvoices({ division }),
+        getEmiPlans(division),
+        getCreditAgingReport(division),
+      ]);
+      // Preserve all CREDIT invoices (including settled/PAID) and any unpaid receivables
+      const tracked = invs.filter(
+        (i) => i.status !== "DRAFT" && i.status !== "CANCELLED" && (i.invoiceType === "CREDIT" || i.balancePaise > 0)
+      );
+      setAllCreditInvoices(tracked);
+      setEmiPlans(emiList);
+      setAgingReport(aging);
+    } catch (err) {
+      setBannerError(err instanceof Error ? err.message : "Failed to load credit & EMI data.");
+    } finally {
+      setLoading(false);
     }
-  };
+  }, [division]);
 
   useEffect(() => {
-    loadData();
-  }, [division]);
+    loadDivisionData();
+  }, [loadDivisionData]);
+
+  // Authoritative Credit KPIs
+  const creditKpis = useMemo(() => {
+    let totalIssuedPaise = 0;
+    let totalCollectedPaise = 0;
+    let totalOutstandingPaise = 0;
+    let totalOverduePaise = 0;
+    let outstandingCount = 0;
+    let settledCount = 0;
+
+    for (const inv of allCreditInvoices) {
+      totalIssuedPaise += inv.totalPaise;
+      totalCollectedPaise += inv.paidPaise;
+      totalOutstandingPaise += inv.balancePaise;
+      if (inv.balancePaise > 0) {
+        outstandingCount++;
+        if (inv.dueDate < todayStr || inv.status === "OVERDUE") {
+          totalOverduePaise += inv.balancePaise;
+        }
+      } else {
+        settledCount++;
+      }
+    }
+    return {
+      totalIssuedPaise,
+      totalCollectedPaise,
+      totalOutstandingPaise,
+      totalOverduePaise,
+      outstandingCount,
+      settledCount,
+    };
+  }, [allCreditInvoices, todayStr]);
+
+  const filteredInvoices = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return allCreditInvoices.filter((inv) => {
+      if (creditView === "OUTSTANDING" && inv.balancePaise <= 0) return false;
+      if (creditView === "SETTLED" && inv.balancePaise > 0) return false;
+      if (customerFilter !== "ALL" && inv.customerId !== customerFilter) return false;
+      if (statusFilter !== "ALL") {
+        const isOverdue = inv.balancePaise > 0 && (inv.dueDate < todayStr || inv.status === "OVERDUE");
+        if (statusFilter === "OVERDUE" && !isOverdue) return false;
+        if (statusFilter !== "OVERDUE" && inv.status !== statusFilter) return false;
+      }
+      if (bucketFilter !== "ALL") {
+        if (inv.balancePaise <= 0) return false;
+        if (getAgeingBucket(inv.dueDate) !== bucketFilter) return false;
+      }
+      if (dateFrom && inv.dueDate < dateFrom) return false;
+      if (dateTo && inv.dueDate > dateTo) return false;
+      if (
+        q &&
+        !inv.invoiceNumber.toLowerCase().includes(q) &&
+        !(inv.customerName || "").toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [allCreditInvoices, creditView, customerFilter, statusFilter, bucketFilter, dateFrom, dateTo, searchQuery, todayStr]);
+
+  const outstandingInvoices = useMemo(
+    () => allCreditInvoices.filter((i) => i.balancePaise > 0),
+    [allCreditInvoices]
+  );
+
+  const openRecordPaymentModal = (inv?: InvoiceEntity) => {
+    const target = inv || outstandingInvoices[0] || null;
+    setSelectedInvoice(target);
+    setPayRupees(target ? target.balancePaise / 100 : 0);
+    setPayDate(todayStr);
+    setPayMode("UPI_QR");
+    setPayReference("");
+    setPayNotes("");
+    setPayIdempotencyKey(`cr-pay-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+    setPayError(null);
+    setPaymentModalOpen(true);
+  };
 
   const handleRecordPartPayment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedInvoice) return;
+    if (!selectedInvoice || isSubmittingPay) return;
+    setPayError(null);
 
-    await recordInvoicePartPayment(
-      selectedInvoice.id,
-      rupeesToPaise(payRupees),
-      payMode,
-      payReference
-    );
-    setSelectedInvoice(null);
-    await loadData();
+    const amountPaise = rupeesToPaise(payRupees);
+    if (!Number.isFinite(amountPaise) || amountPaise <= 0) {
+      setPayError("Payment amount must be greater than ₹0.");
+      return;
+    }
+    if (amountPaise > selectedInvoice.balancePaise) {
+      setPayError(
+        `Excessive payment rejected: amount exceeds outstanding balance of ${formatPaise(selectedInvoice.balancePaise)}.`
+      );
+      return;
+    }
+
+    setIsSubmittingPay(true);
+    try {
+      const combinedNote = [payReference.trim(), payNotes.trim()].filter(Boolean).join(" — ") || "Credit invoice payment";
+      await recordInvoicePartPayment(selectedInvoice.id, amountPaise, payMode, combinedNote, {
+        paymentDate: payDate,
+        idempotencyKey: payIdempotencyKey,
+      });
+      setPaymentModalOpen(false);
+      setSelectedInvoice(null);
+      setBannerSuccess(`Recorded ${formatPaise(amountPaise)} payment against ${selectedInvoice.invoiceNumber}.`);
+      await loadDivisionData();
+    } catch (err) {
+      setPayError(err instanceof Error ? err.message : "Failed to record payment.");
+    } finally {
+      setIsSubmittingPay(false);
+    }
   };
+
+  const openPaymentHistory = async (inv: InvoiceEntity) => {
+    setHistoryInvoice(inv);
+    setHistoryPayments([]);
+    setLoadingHistory(true);
+    try {
+      const allPays = await getPayments(division);
+      setHistoryPayments(allPays.filter((p) => p.invoiceId === inv.id));
+    } catch (err) {
+      setBannerError(err instanceof Error ? err.message : "Failed to load payment history.");
+    } finally {
+      setLoadingHistory(false);
+    }
+  };
+
+  const openDueDateModal = (inv: InvoiceEntity) => {
+    setDueDateInvoice(inv);
+    setNewDueDate(inv.dueDate);
+    setDueDateReason("");
+    setDueDateError(null);
+  };
+
+  const handleSaveDueDate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!dueDateInvoice || isSavingDueDate) return;
+    setDueDateError(null);
+    setIsSavingDueDate(true);
+    try {
+      await updateInvoiceDueDate({
+        invoiceId: dueDateInvoice.id,
+        newDueDate,
+        reason: dueDateReason,
+      });
+      setBannerSuccess(`Updated due date for ${dueDateInvoice.invoiceNumber} to ${newDueDate}.`);
+      setDueDateInvoice(null);
+      await loadDivisionData();
+    } catch (err) {
+      setDueDateError(err instanceof Error ? err.message : "Failed to update due date.");
+    } finally {
+      setIsSavingDueDate(false);
+    }
+  };
+
+  const openFollowupModal = async (inv: InvoiceEntity) => {
+    setFollowupInvoice(inv);
+    setFollowupRemark("");
+    setFollowupPromisedDate("");
+    setFollowupError(null);
+    setLoadingFollowups(true);
+    try {
+      const key = getAlertKeyForInvoice(inv, todayStr);
+      const list = await getPaymentFollowups(key);
+      setFollowups(list);
+    } catch (err) {
+      setFollowupError(err instanceof Error ? err.message : "Failed to load follow-ups.");
+    } finally {
+      setLoadingFollowups(false);
+    }
+  };
+
+  const handleAddFollowup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!followupInvoice || isSavingFollowup) return;
+    setFollowupError(null);
+    setIsSavingFollowup(true);
+    try {
+      const key = getAlertKeyForInvoice(followupInvoice, todayStr);
+      const created = await recordPaymentFollowup({
+        alertKey: key,
+        customerId: followupInvoice.customerId,
+        channel: followupChannel,
+        remark: followupRemark,
+        promisedDate: followupPromisedDate || undefined,
+      });
+      setFollowups((prev) => [created, ...prev]);
+      setFollowupRemark("");
+      setFollowupPromisedDate("");
+    } catch (err) {
+      setFollowupError(err instanceof Error ? err.message : "Failed to save follow-up.");
+    } finally {
+      setIsSavingFollowup(false);
+    }
+  };
+
+  const handleSnoozeReminder = async () => {
+    if (!followupInvoice || followupInvoice.balancePaise <= 0) return;
+    setFollowupError(null);
+    try {
+      const key = getAlertKeyForInvoice(followupInvoice, todayStr);
+      await updateNotificationState(key, "SNOOZED");
+      setBannerSuccess(`Snoozed reminder for ${followupInvoice.invoiceNumber} for 24 hours (no payment fabricated).`);
+    } catch (err) {
+      setFollowupError(err instanceof Error ? err.message : "Failed to snooze reminder.");
+    }
+  };
+
+  // EMI Instalment Live Calculator Preview
+  const emiCalculator = useMemo(() => {
+    const principalPaise = rupeesToPaise(emiPrincipalRupees || 0);
+    const downPaise = rupeesToPaise(emiDownPaymentRupees || 0);
+    let chargePaise = 0;
+    if (emiChargeType === "FLAT_RUPEE") {
+      chargePaise = rupeesToPaise(emiChargeValue || 0);
+    } else {
+      chargePaise = Math.round((principalPaise * (emiChargeValue || 0)) / 100);
+    }
+    const financedPaise = Math.max(0, principalPaise - downPaise + chargePaise);
+    const months = Math.max(2, emiMonths || 2);
+    const basePaise = Math.floor(financedPaise / months);
+    const lastPaise = financedPaise - basePaise * (months - 1);
+    return { chargePaise, financedPaise, basePaise, lastPaise };
+  }, [emiPrincipalRupees, emiDownPaymentRupees, emiChargeType, emiChargeValue, emiMonths]);
 
   const handleCreateEmi = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!emiCustomerId) return;
+    if (!emiCustomerId || isCreatingEmi) return;
+    setCreateEmiError(null);
+    if (emiCalculator.financedPaise <= 0) {
+      setCreateEmiError("Financed amount after down payment must be greater than ₹0.");
+      return;
+    }
+    setIsCreatingEmi(true);
+    try {
+      const selectedSrv = services.find((s) => s.id === emiServiceId);
+      const payload: CreateEmiPlanInput = {
+        customerId: emiCustomerId,
+        serviceId: emiServiceId || undefined,
+        serviceName: selectedSrv?.name,
+        businessDivision: emiDivision,
+        totalPrincipalPaise: rupeesToPaise(emiPrincipalRupees),
+        downPaymentPaise: rupeesToPaise(emiDownPaymentRupees),
+        chargeType: emiChargeType,
+        chargeValue: emiChargeValue,
+        durationMonths: emiMonths,
+        startDate: emiStartDate,
+      };
+      await createEmiPlan(payload);
+      setIsEmiModalOpen(false);
+      setBannerSuccess("EMI schedule created.");
+      await loadDivisionData();
+    } catch (err) {
+      setCreateEmiError(err instanceof Error ? err.message : "Failed to create EMI plan.");
+    } finally {
+      setIsCreatingEmi(false);
+    }
+  };
 
-    const payload: CreateEmiPlanInput = {
-      customerId: emiCustomerId,
-      businessDivision: emiDivision,
-      totalPrincipalPaise: rupeesToPaise(emiPrincipalRupees),
-      downPaymentPaise: rupeesToPaise(emiDownPaymentRupees),
-      chargeType: emiChargeType,
-      chargeValue: emiChargeValue,
-      durationMonths: emiMonths,
-      startDate: emiStartDate,
-    };
+  const handleCollectInstalment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!collectTarget || isCollectingInst) return;
+    setCollectError(null);
+    setIsCollectingInst(true);
+    try {
+      await recordEmiInstalmentCollection({
+        emiId: collectTarget.emi.id,
+        instalmentId: collectTarget.instId,
+        paymentMode: collectMode,
+        paymentDate: collectDate,
+        referenceNote: collectRef.trim() || `EMI #${collectTarget.instNum} collection`,
+      });
+      setBannerSuccess(
+        `Collected instalment #${collectTarget.instNum} (${formatPaise(collectTarget.amountPaise)}) for ${collectTarget.emi.emiNumber}.`
+      );
+      setCollectTarget(null);
+      await loadDivisionData();
+    } catch (err) {
+      setCollectError(err instanceof Error ? err.message : "Failed to collect instalment.");
+    } finally {
+      setIsCollectingInst(false);
+    }
+  };
 
-    await createEmiPlan(payload);
-    setIsEmiModalOpen(false);
-    await loadData();
+  const handleExportCsv = () => {
+    if (activeTab === "CREDIT") {
+      const headers = ["Invoice No", "Customer", "Type", "Division", "Issue Date", "Due Date", "Total (INR)", "Paid (INR)", "Balance (INR)", "Status"];
+      const rows = filteredInvoices.map((inv) => [
+        inv.invoiceNumber,
+        inv.customerName,
+        inv.invoiceType,
+        inv.businessDivision,
+        inv.issueDate,
+        inv.dueDate,
+        (inv.totalPaise / 100).toFixed(2),
+        (inv.paidPaise / 100).toFixed(2),
+        (inv.balancePaise / 100).toFixed(2),
+        inv.status,
+      ]);
+      const csv = [headers, ...rows].map((r) => r.map(sanitizeCsvCell).join(",")).join("\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `cenexa-credit-invoices-${todayStr}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } else {
+      const headers = ["EMI No", "Customer", "Division", "Start Date", "Months", "Principal (INR)", "Down Payment (INR)", "Total Payable (INR)", "Status"];
+      const rows = emiPlans.map((e) => [
+        e.emiNumber,
+        e.customerName,
+        e.businessDivision,
+        e.startDate,
+        String(e.durationMonths),
+        (e.totalPrincipalPaise / 100).toFixed(2),
+        (e.downPaymentPaise / 100).toFixed(2),
+        (e.totalPayablePaise / 100).toFixed(2),
+        e.status,
+      ]);
+      const csv = [headers, ...rows].map((r) => r.map(sanitizeCsvCell).join(",")).join("\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `cenexa-emi-plans-${todayStr}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
   };
 
   return (
     <div className="space-y-6">
       {/* Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-100 shadow-sm">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-100 shadow-sm">
         <div>
           <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-blue-50 text-[#124BFF] text-xs font-bold mb-2">
             <PiggyBank size={13} />
@@ -117,25 +556,61 @@ export default function CreditEmiPage() {
           </div>
           <h1 className="text-2xl font-black text-[#0B1F40] tracking-tight">Credit Tracking &amp; EMI Schedules</h1>
           <p className="text-xs text-slate-500 mt-1">
-            Track customer credit, ageing buckets, part-payments on the same invoice, and monthly EMI schedules.
+            Issue credit invoices, track ageing &amp; follow-ups, record partial/full settlements, and manage EMI schedules.
           </p>
         </div>
 
-        <div className="flex gap-2">
-          {activeTab === "EMI" && (
-            <button
-              type="button"
-              onClick={() => setIsEmiModalOpen(true)}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-md shadow-blue-500/10 transition-all hover:scale-[1.02]"
-            >
-              <Plus size={15} /> Create EMI Plan
-            </button>
-          )}
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/admin/finance/invoices/new?invoiceType=CREDIT&returnTo=credit-emi"
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-md shadow-blue-500/10 transition-all"
+          >
+            <Plus size={14} /> Create Credit Invoice
+          </Link>
+          <button
+            type="button"
+            disabled={outstandingInvoices.length === 0}
+            onClick={() => openRecordPaymentModal()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-xs transition-all"
+          >
+            <IndianRupee size={14} /> Record Payment
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab("EMI");
+              setCreateEmiError(null);
+              setIsEmiModalOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs transition-all"
+          >
+            <Plus size={14} /> Create EMI Plan
+          </button>
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs transition-all"
+          >
+            <Download size={14} /> Export
+          </button>
         </div>
       </div>
 
-      {/* Tabs */}
-      <div className="flex justify-between items-center bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
+      {bannerError && (
+        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-semibold flex items-center justify-between">
+          <span className="inline-flex items-center gap-2"><AlertTriangle size={14} /> {bannerError}</span>
+          <button type="button" onClick={() => setBannerError(null)}><X size={14} /></button>
+        </div>
+      )}
+      {bannerSuccess && (
+        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-700 font-semibold flex items-center justify-between">
+          <span className="inline-flex items-center gap-2"><CheckCircle2 size={14} /> {bannerSuccess}</span>
+          <button type="button" onClick={() => setBannerSuccess(null)}><X size={14} /></button>
+        </div>
+      )}
+
+      {/* Tabs + Division Switch */}
+      <div className="flex flex-wrap justify-between items-center gap-3 bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
         <div className="flex gap-2">
           <button
             type="button"
@@ -146,7 +621,7 @@ export default function CreditEmiPage() {
                 : "bg-slate-50 text-slate-600 hover:bg-slate-100"
             }`}
           >
-            Credit Invoices &amp; Ageing
+            Credit Invoices &amp; Ageing ({allCreditInvoices.length})
           </button>
           <button
             type="button"
@@ -157,83 +632,199 @@ export default function CreditEmiPage() {
                 : "bg-slate-50 text-slate-600 hover:bg-slate-100"
             }`}
           >
-            EMI Plans &amp; Schedules
+            EMI Plans &amp; Schedules ({emiPlans.length})
           </button>
         </div>
 
-        {/* Division Switch */}
         <div className="inline-flex p-1 bg-slate-100 rounded-lg text-xs font-semibold">
-          <button
-            type="button"
-            onClick={() => setDivision("COMBINED")}
-            className={`px-3 py-1 rounded-md ${
-              division === "COMBINED" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
-            }`}
-          >
-            Combined
-          </button>
-          <button
-            type="button"
-            onClick={() => setDivision("WEB_DEV")}
-            className={`px-3 py-1 rounded-md ${
-              division === "WEB_DEV" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
-            }`}
-          >
-            Web Dev
-          </button>
-          <button
-            type="button"
-            onClick={() => setDivision("DIGITAL_MKT")}
-            className={`px-3 py-1 rounded-md ${
-              division === "DIGITAL_MKT" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
-            }`}
-          >
-            Digital Mkt
-          </button>
+          {(["COMBINED", "WEB_DEV", "DIGITAL_MKT"] as const).map((d) => (
+            <button
+              key={d}
+              type="button"
+              onClick={() => setDivision(d)}
+              className={`px-3 py-1 rounded-md ${
+                division === d ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
+              }`}
+            >
+              {d === "COMBINED" ? "Combined" : d === "WEB_DEV" ? "Web Dev" : "Digital Mkt"}
+            </button>
+          ))}
         </div>
       </div>
 
       {activeTab === "CREDIT" ? (
         <div className="space-y-6">
-          {/* Ageing Buckets Cards */}
+          {/* Authoritative Credit KPI Cards */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
+              <div className="text-[11px] font-semibold text-slate-400">Total Credit Issued</div>
+              <div className="text-xl font-bold font-mono text-[#0B1F40] mt-1">
+                {formatPaise(creditKpis.totalIssuedPaise)}
+              </div>
+              <div className="text-[10px] text-slate-500 mt-1">{allCreditInvoices.length} tracked invoices</div>
+            </div>
+            <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
+              <div className="text-[11px] font-semibold text-slate-400">Payments Collected</div>
+              <div className="text-xl font-bold font-mono text-emerald-600 mt-1">
+                {formatPaise(creditKpis.totalCollectedPaise)}
+              </div>
+              <div className="text-[10px] text-emerald-600 font-semibold mt-1">
+                {creditKpis.settledCount} settled invoices preserved
+              </div>
+            </div>
+            <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
+              <div className="text-[11px] font-semibold text-slate-400">Outstanding Balance</div>
+              <div className="text-xl font-bold font-mono text-[#124BFF] mt-1">
+                {formatPaise(creditKpis.totalOutstandingPaise)}
+              </div>
+              <div className="text-[10px] text-slate-500 mt-1">{creditKpis.outstandingCount} open receivables</div>
+            </div>
+            <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
+              <div className="text-[11px] font-semibold text-slate-400">Overdue Credit</div>
+              <div className="text-xl font-bold font-mono text-rose-600 mt-1">
+                {formatPaise(creditKpis.totalOverduePaise)}
+              </div>
+              <div className="text-[10px] text-rose-600 font-semibold mt-1">Past due date</div>
+            </div>
+          </div>
+
+          {/* Ageing Buckets (clickable filters) */}
           {agingReport && (
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm border-l-4 border-l-emerald-500">
-                <div className="text-[11px] font-semibold text-slate-400">0 - 30 Days</div>
-                <div className="text-lg font-bold font-mono text-[#0B1F40] mt-1">
-                  {formatPaise(agingReport.bucket0to30Paise)}
-                </div>
-                <div className="text-[10px] text-emerald-600 font-semibold mt-1">Low risk receivables</div>
-              </div>
-              <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm border-l-4 border-l-blue-500">
-                <div className="text-[11px] font-semibold text-slate-400">31 - 60 Days</div>
-                <div className="text-lg font-bold font-mono text-[#0B1F40] mt-1">
-                  {formatPaise(agingReport.bucket31to60Paise)}
-                </div>
-                <div className="text-[10px] text-blue-600 font-semibold mt-1">Due follow-up</div>
-              </div>
-              <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm border-l-4 border-l-amber-500">
-                <div className="text-[11px] font-semibold text-slate-400">61 - 90 Days</div>
-                <div className="text-lg font-bold font-mono text-amber-600 mt-1">
-                  {formatPaise(agingReport.bucket61to90Paise)}
-                </div>
-                <div className="text-[10px] text-amber-600 font-semibold mt-1">Critical collection</div>
-              </div>
-              <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm border-l-4 border-l-rose-500">
-                <div className="text-[11px] font-semibold text-slate-400">90+ Days</div>
-                <div className="text-lg font-bold font-mono text-rose-600 mt-1">
-                  {formatPaise(agingReport.bucket90PlusPaise)}
-                </div>
-                <div className="text-[10px] text-rose-600 font-semibold mt-1">Immediate action needed</div>
-              </div>
+              {[
+                { key: "0_30" as const, label: "0 - 30 Days", val: agingReport.bucket0to30Paise, sub: "Low risk receivables", border: "border-l-emerald-500", subColor: "text-emerald-600" },
+                { key: "31_60" as const, label: "31 - 60 Days", val: agingReport.bucket31to60Paise, sub: "Due follow-up", border: "border-l-blue-500", subColor: "text-blue-600" },
+                { key: "61_90" as const, label: "61 - 90 Days", val: agingReport.bucket61to90Paise, sub: "Critical collection", border: "border-l-amber-500", subColor: "text-amber-600" },
+                { key: "90_PLUS" as const, label: "90+ Days", val: agingReport.bucket90PlusPaise, sub: "Immediate action needed", border: "border-l-rose-500", subColor: "text-rose-600" },
+              ].map((b) => (
+                <button
+                  key={b.key}
+                  type="button"
+                  onClick={() => setBucketFilter((prev) => (prev === b.key ? "ALL" : b.key))}
+                  className={`text-left bg-white p-4 rounded-xl border shadow-sm border-l-4 ${b.border} transition-all ${
+                    bucketFilter === b.key ? "ring-2 ring-[#124BFF] border-blue-200" : "border-slate-100 hover:border-slate-200"
+                  }`}
+                >
+                  <div className="text-[11px] font-semibold text-slate-400">{b.label}</div>
+                  <div className="text-lg font-bold font-mono text-[#0B1F40] mt-1">{formatPaise(b.val)}</div>
+                  <div className={`text-[10px] font-semibold mt-1 ${b.subColor}`}>
+                    {bucketFilter === b.key ? "Filtered (click to clear)" : b.sub}
+                  </div>
+                </button>
+              ))}
             </div>
           )}
 
+          {/* Search & Filters Bar */}
+          <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex p-1 bg-slate-100 rounded-lg text-xs font-semibold">
+                {([
+                  { key: "OUTSTANDING", label: `Outstanding (${creditKpis.outstandingCount})` },
+                  { key: "SETTLED", label: `Settled (${creditKpis.settledCount})` },
+                  { key: "ALL", label: `All (${allCreditInvoices.length})` },
+                ] as const).map((v) => (
+                  <button
+                    key={v.key}
+                    type="button"
+                    onClick={() => setCreditView(v.key)}
+                    className={`px-3 py-1.5 rounded-md ${
+                      creditView === v.key ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
+                    }`}
+                  >
+                    {v.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative flex-1 min-w-[220px] max-w-sm">
+                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search invoice # or customer..."
+                  className="w-full pl-8 pr-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-2.5 text-xs">
+              <select
+                value={customerFilter}
+                onChange={(e) => setCustomerFilter(e.target.value)}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
+              >
+                <option value="ALL">All Customers</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.companyName}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
+              >
+                <option value="ALL">All Statuses</option>
+                <option value="PENDING">PENDING</option>
+                <option value="PART_PAID">PART_PAID</option>
+                <option value="OVERDUE">OVERDUE</option>
+                <option value="PAID">PAID (Settled)</option>
+              </select>
+              <select
+                value={bucketFilter}
+                onChange={(e) => setBucketFilter(e.target.value as typeof bucketFilter)}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
+              >
+                <option value="ALL">All Ageing Buckets</option>
+                <option value="0_30">0 – 30 Days</option>
+                <option value="31_60">31 – 60 Days</option>
+                <option value="61_90">61 – 90 Days</option>
+                <option value="90_PLUS">90+ Days</option>
+              </select>
+              <input
+                type="date"
+                value={dateFrom}
+                onChange={(e) => setDateFrom(e.target.value)}
+                aria-label="Due date from"
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
+              />
+              <input
+                type="date"
+                value={dateTo}
+                onChange={(e) => setDateTo(e.target.value)}
+                aria-label="Due date to"
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
+              />
+            </div>
+          </div>
+
           {/* Credit Invoices Table */}
           <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
-            <div className="p-4 border-b border-slate-100 font-bold text-xs text-slate-700">
-              Outstanding Credit Invoices ({creditInvoices.length})
+            <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+              <span className="font-bold text-xs text-slate-700">
+                Credit Invoices ({filteredInvoices.length})
+              </span>
+              {(searchQuery || customerFilter !== "ALL" || statusFilter !== "ALL" || bucketFilter !== "ALL" || dateFrom || dateTo) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setCustomerFilter("ALL");
+                    setStatusFilter("ALL");
+                    setBucketFilter("ALL");
+                    setDateFrom("");
+                    setDateTo("");
+                  }}
+                  className="text-[11px] font-semibold text-[#124BFF] hover:underline"
+                >
+                  Reset Filters
+                </button>
+              )}
             </div>
+
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
                 <thead className="bg-slate-50/50 text-slate-400 font-semibold text-[11px] border-b border-slate-100">
@@ -241,47 +832,153 @@ export default function CreditEmiPage() {
                     <th className="py-2.5 px-3">Invoice No.</th>
                     <th className="py-2.5 px-3">Customer</th>
                     <th className="py-2.5 px-3">Due Date</th>
-                    <th className="py-2.5 px-3 text-right">Invoice Total</th>
-                    <th className="py-2.5 px-3 text-right">Paid So Far</th>
+                    <th className="py-2.5 px-3 text-right">Total</th>
+                    <th className="py-2.5 px-3 text-right">Collected</th>
                     <th className="py-2.5 px-3 text-right">Balance Due</th>
-                    <th className="py-2.5 px-3 text-right">Status</th>
-                    <th className="py-2.5 px-3 text-center">Action</th>
+                    <th className="py-2.5 px-3 text-center">Status</th>
+                    <th className="py-2.5 px-3 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {creditInvoices.map((inv) => (
-                    <tr key={inv.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-3 px-3 font-mono font-bold text-[#124BFF]">{inv.invoiceNumber}</td>
-                      <td className="py-3 px-3 font-semibold text-slate-900">{inv.customerName}</td>
-                      <td className="py-3 px-3 text-slate-500">{inv.dueDate}</td>
-                      <td className="py-3 px-3 text-right font-mono text-slate-600">
-                        {formatPaise(inv.totalPaise)}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono text-emerald-600">
-                        {formatPaise(inv.paidPaise)}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono font-bold text-rose-600">
-                        {formatPaise(inv.balancePaise)}
-                      </td>
-                      <td className="py-3 px-3 text-right">
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                          {inv.status}
-                        </span>
-                      </td>
-                      <td className="py-3 px-3 text-center">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedInvoice(inv);
-                            setPayRupees(inv.balancePaise / 100);
-                          }}
-                          className="px-3 py-1 bg-[#124BFF] hover:bg-blue-600 text-white rounded-lg font-bold text-[11px] transition-colors"
-                        >
-                          Record Part-Payment
-                        </button>
+                  {loading ? (
+                    <tr>
+                      <td colSpan={8} className="py-10 text-center text-slate-400">
+                        Loading credit receivables...
                       </td>
                     </tr>
-                  ))}
+                  ) : filteredInvoices.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-12 text-center space-y-3">
+                        <p className="text-slate-500 font-medium">
+                          {allCreditInvoices.length === 0
+                            ? "No credit invoices created yet."
+                            : "No credit invoices match the active filters."}
+                        </p>
+                        <div>
+                          <Link
+                            href="/admin/finance/invoices/new?invoiceType=CREDIT&returnTo=credit-emi"
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-sm"
+                          >
+                            <Plus size={14} /> Create First Credit Invoice
+                          </Link>
+                        </div>
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredInvoices.map((inv) => {
+                      const isOverdue = inv.balancePaise > 0 && (inv.dueDate < todayStr || inv.status === "OVERDUE");
+                      return (
+                        <tr key={inv.id} className="hover:bg-slate-50/70 transition-colors">
+                          <td className="py-3 px-3 font-mono font-bold text-[#124BFF]">
+                            <div>{inv.invoiceNumber}</div>
+                            <div className="text-[10px] font-sans font-normal text-slate-400">
+                              {inv.invoiceType} · {inv.businessDivision === "WEB_DEV" ? "Web" : "Mkt"}
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 font-semibold text-slate-900">{inv.customerName}</td>
+                          <td className="py-3 px-3 text-slate-600">
+                            <span className={isOverdue ? "text-rose-600 font-bold" : ""}>{inv.dueDate}</span>
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono text-slate-700">
+                            {formatPaise(inv.totalPaise)}
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono text-emerald-600">
+                            {formatPaise(inv.paidPaise)}
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono font-bold text-rose-600">
+                            {formatPaise(inv.balancePaise)}
+                          </td>
+                          <td className="py-3 px-3 text-center">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                inv.balancePaise === 0
+                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                  : isOverdue
+                                  ? "bg-rose-50 text-rose-700 border-rose-200"
+                                  : "bg-amber-50 text-amber-700 border-amber-200"
+                              }`}
+                            >
+                              {isOverdue ? "OVERDUE" : inv.status}
+                            </span>
+                          </td>
+                          <td className="py-3 px-3">
+                            <div className="flex flex-wrap items-center justify-end gap-1">
+                              <button
+                                type="button"
+                                onClick={() => setViewingInvoice(inv)}
+                                title="View Invoice"
+                                className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100"
+                              >
+                                <Eye size={12} />
+                              </button>
+                              {inv.balancePaise > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => openRecordPaymentModal(inv)}
+                                  className="px-2.5 py-1 bg-[#124BFF] hover:bg-blue-600 text-white rounded-lg font-bold text-[11px]"
+                                >
+                                  Record Payment
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => openPaymentHistory(inv)}
+                                title="Payment History"
+                                className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100"
+                              >
+                                <History size={12} />
+                              </button>
+                              {inv.balancePaise > 0 && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => openDueDateModal(inv)}
+                                    title="Edit Due Date"
+                                    className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100"
+                                  >
+                                    <CalendarClock size={12} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => openFollowupModal(inv)}
+                                    title="Follow-up & Reminders"
+                                    className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100"
+                                  >
+                                    <MessageSquarePlus size={12} />
+                                  </button>
+                                </>
+                              )}
+                              <a
+                                href={`/api/admin/invoices/${inv.id}/pdf`}
+                                target="_blank"
+                                rel="noreferrer"
+                                title="Download PDF"
+                                className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100"
+                              >
+                                <Download size={12} />
+                              </a>
+                              <Link
+                                href={`/admin/customers/${inv.customerId}`}
+                                title="View Customer"
+                                className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100"
+                              >
+                                <User size={12} />
+                              </Link>
+                              {inv.paidPaise > 0 && (
+                                <Link
+                                  href={`/admin/finance/refunds?customerId=${inv.customerId}&invoiceId=${inv.id}`}
+                                  title="Issue Refund"
+                                  className="p-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50"
+                                >
+                                  <RotateCcw size={12} />
+                                </Link>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
@@ -290,166 +987,598 @@ export default function CreditEmiPage() {
       ) : (
         /* EMI Plans Tab */
         <div className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {emiPlans.map((emi) => (
-              <div key={emi.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 space-y-4">
-                <div className="flex justify-between items-start">
-                  <div>
-                    <span className="font-mono text-xs font-bold text-[#124BFF]">{emi.emiNumber}</span>
-                    <h3 className="font-bold text-slate-900 text-sm">{emi.customerName}</h3>
-                    <span className="text-[11px] text-slate-400">
-                      Duration: {emi.durationMonths} Months ({emi.status})
-                    </span>
+          {emiPlans.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-12 text-center space-y-3">
+              <p className="text-sm font-semibold text-slate-600">No EMI schedules created yet.</p>
+              <p className="text-xs text-slate-400">
+                Create an instalment schedule with down payment, optional charges, and monthly invoicing.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setCreateEmiError(null);
+                  setIsEmiModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-sm"
+              >
+                <Plus size={14} /> Create First EMI Plan
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {emiPlans.map((emi) => (
+                <div key={emi.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 space-y-4">
+                  <div className="flex justify-between items-start">
+                    <div>
+                      <span className="font-mono text-xs font-bold text-[#124BFF]">{emi.emiNumber}</span>
+                      <h3 className="font-bold text-slate-900 text-sm">{emi.customerName}</h3>
+                      <span className="text-[11px] text-slate-400">
+                        Duration: {emi.durationMonths} Months ({emi.status})
+                      </span>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-xs text-slate-400">Monthly Instalment</div>
+                      <div className="text-base font-bold font-mono text-emerald-600">
+                        {formatPaise(emi.monthlyInstalmentPaise)} / mo
+                      </div>
+                    </div>
                   </div>
-                  <div className="text-right">
-                    <div className="text-xs text-slate-400">Monthly Instalment</div>
-                    <div className="text-base font-bold font-mono text-emerald-600">
-                      {formatPaise(emi.monthlyInstalmentPaise)} / mo
+
+                  <div className="grid grid-cols-3 gap-2 p-3 bg-slate-50 rounded-xl text-center text-xs">
+                    <div>
+                      <div className="text-[10px] text-slate-400 font-semibold">Principal</div>
+                      <div className="font-bold font-mono text-slate-800">{formatPaise(emi.totalPrincipalPaise)}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-slate-400 font-semibold">Down Payment</div>
+                      <div className="font-bold font-mono text-slate-800">{formatPaise(emi.downPaymentPaise)}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-slate-400 font-semibold">Total Payable</div>
+                      <div className="font-bold font-mono text-[#0B1F40]">{formatPaise(emi.totalPayablePaise)}</div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-bold text-slate-700">Monthly Schedule</div>
+                    <div className="space-y-1">
+                      {emi.instalments.map((inst) => (
+                        <div
+                          key={inst.id}
+                          className="flex justify-between items-center text-xs p-2 bg-white rounded-lg border border-slate-100"
+                        >
+                          <span className="font-medium text-slate-700">
+                            Instalment #{inst.instalmentNumber} (Due: {inst.dueDate})
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-bold text-slate-900">
+                              {formatPaise(inst.amountPaise)}
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                                inst.status === "PAID"
+                                  ? "bg-emerald-50 text-emerald-700"
+                                  : "bg-amber-50 text-amber-700"
+                              }`}
+                            >
+                              {inst.status}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={busyEmiId === inst.id}
+                              onClick={async () => {
+                                setBusyEmiId(inst.id);
+                                try {
+                                  const { invoiceId } = await generateEmiInstalmentInvoice(emi.id, inst.id, true);
+                                  window.open(`/api/admin/invoices/${invoiceId}/pdf`, "_blank");
+                                  await loadDivisionData();
+                                } catch (err) {
+                                  setBannerError(err instanceof Error ? err.message : "Failed to generate instalment invoice.");
+                                } finally {
+                                  setBusyEmiId(null);
+                                }
+                              }}
+                              className="px-2 py-0.5 rounded border border-slate-200 text-[10px] font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1 disabled:opacity-50"
+                            >
+                              <FileText size={10} /> Invoice
+                            </button>
+                            {inst.status !== "PAID" && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCollectTarget({
+                                    emi,
+                                    instId: inst.id,
+                                    instNum: inst.instalmentNumber,
+                                    amountPaise: inst.amountPaise,
+                                  });
+                                  setCollectMode("BANK_TRANSFER");
+                                  setCollectDate(todayStr);
+                                  setCollectRef("");
+                                  setCollectError(null);
+                                }}
+                                className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-semibold hover:bg-emerald-700 inline-flex items-center gap-1"
+                              >
+                                <CheckCircle2 size={10} /> Collect
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-500">
+                      Actual Received:{" "}
+                      <strong>
+                        {formatPaise(
+                          emi.downPaymentPaise +
+                            emi.instalments.filter((i) => i.status === "PAID").reduce((s, i) => s + i.amountPaise, 0)
+                        )}
+                      </strong>
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {emi.status !== "COMPLETED" && !emi.instalments.every((i) => i.status === "PAID") && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingEmi(emi);
+                              setEmiAmendReason("");
+                              setEmiError(null);
+                              setEmiAmendRows(
+                                emi.instalments
+                                  .filter((i) => i.status !== "PAID")
+                                  .map((i) => ({
+                                    instalmentId: i.id,
+                                    instalmentNumber: i.instalmentNumber,
+                                    dueDate: i.dueDate,
+                                    amountRupees: i.amountPaise / 100,
+                                  }))
+                              );
+                            }}
+                            className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1"
+                          >
+                            <Pencil size={11} /> Amend Schedule
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyEmiId === emi.id}
+                            onClick={async () => {
+                              if (!window.confirm(`Settle all remaining unpaid instalments for ${emi.emiNumber} via Bank Transfer?`)) return;
+                              setBusyEmiId(emi.id);
+                              try {
+                                await settleEmiEarly({ emiId: emi.id, paymentMode: "BANK_TRANSFER" });
+                                setBannerSuccess(`Settled remaining instalments for ${emi.emiNumber}.`);
+                                await loadDivisionData();
+                              } catch (err) {
+                                setBannerError(err instanceof Error ? err.message : "Early settlement failed.");
+                              } finally {
+                                setBusyEmiId(null);
+                              }
+                            }}
+                            className="px-2.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 inline-flex items-center gap-1 disabled:opacity-50"
+                          >
+                            <CheckCircle2 size={11} /> Early Settle
+                          </button>
+                        </>
+                      )}
+                      {emi.status === "COMPLETED" || emi.instalments.every((i) => i.status === "PAID") ? (
+                        <a
+                          href={`/api/admin/emi/${emi.id}/consolidated-pdf`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="px-3 py-1.5 rounded-xl bg-[#0B1F40] text-white text-xs font-semibold hover:bg-slate-800 inline-flex items-center gap-1.5"
+                        >
+                          <Download size={12} /> Final Consolidated Statement (PDF)
+                        </a>
+                      ) : (
+                        <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-400 text-xs font-medium">
+                          Consolidated document after settlement
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
-                <div className="grid grid-cols-3 gap-2 p-3 bg-slate-50 rounded-xl text-center text-xs">
+      {/* Record Credit Payment Modal */}
+      {paymentModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-md p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-slate-900">Record Credit Payment</h2>
+              <button type="button" onClick={() => setPaymentModalOpen(false)} className="text-slate-400 hover:text-slate-700">
+                <X size={16} />
+              </button>
+            </div>
+
+            {payError && (
+              <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 font-semibold">
+                {payError}
+              </div>
+            )}
+
+            <form onSubmit={handleRecordPartPayment} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Select Outstanding Invoice</label>
+                <select
+                  value={selectedInvoice?.id || ""}
+                  onChange={(e) => {
+                    const found = outstandingInvoices.find((i) => i.id === e.target.value) || null;
+                    setSelectedInvoice(found);
+                    setPayRupees(found ? found.balancePaise / 100 : 0);
+                    setPayError(null);
+                  }}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
+                >
+                  {outstandingInvoices.map((inv) => (
+                    <option key={inv.id} value={inv.id}>
+                      {inv.invoiceNumber} — {inv.customerName} (Due {formatPaise(inv.balancePaise)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {selectedInvoice && (
+                <div className="grid grid-cols-3 gap-2 p-3 rounded-xl bg-slate-50 text-center">
                   <div>
-                    <div className="text-[10px] text-slate-400 font-semibold">Principal</div>
-                    <div className="font-bold font-mono text-slate-800">{formatPaise(emi.totalPrincipalPaise)}</div>
+                    <div className="text-[10px] text-slate-400">Original Total</div>
+                    <div className="font-mono font-bold text-slate-800">{formatPaise(selectedInvoice.totalPaise)}</div>
                   </div>
                   <div>
-                    <div className="text-[10px] text-slate-400 font-semibold">Down Payment</div>
-                    <div className="font-bold font-mono text-slate-800">{formatPaise(emi.downPaymentPaise)}</div>
+                    <div className="text-[10px] text-slate-400">Received</div>
+                    <div className="font-mono font-bold text-emerald-600">
+                      {formatPaise(selectedInvoice.paidPaise)}
+                    </div>
                   </div>
                   <div>
-                    <div className="text-[10px] text-slate-400 font-semibold">Total Payable</div>
-                    <div className="font-bold font-mono text-[#0B1F40]">{formatPaise(emi.totalPayablePaise)}</div>
+                    <div className="text-[10px] text-slate-400">Balance</div>
+                    <div className="font-mono font-bold text-rose-600">{formatPaise(selectedInvoice.balancePaise)}</div>
                   </div>
                 </div>
+              )}
 
-                <div className="space-y-2">
-                  <div className="text-[11px] font-bold text-slate-700">Monthly Schedule</div>
-                  <div className="space-y-1">
-                    {emi.instalments.map((inst) => (
-                      <div
-                        key={inst.id}
-                        className="flex justify-between items-center text-xs p-2 bg-white rounded-lg border border-slate-100"
-                      >
-                        <span className="font-medium text-slate-700">
-                          Instalment #{inst.instalmentNumber} (Due: {inst.dueDate})
-                        </span>
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono font-bold text-slate-900">
-                            {formatPaise(inst.amountPaise)}
-                          </span>
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
-                              inst.status === "PAID"
-                                ? "bg-emerald-50 text-emerald-700"
-                                : "bg-amber-50 text-amber-700"
-                            }`}
-                          >
-                            {inst.status}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              const { invoiceId } = await generateEmiInstalmentInvoice(emi.id, inst.id, true);
-                              window.open(`/api/admin/invoices/${invoiceId}/pdf`, "_blank");
-                              await loadData();
-                            }}
-                            className="px-2 py-0.5 rounded border border-slate-200 text-[10px] font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1"
-                          >
-                            <FileText size={10} /> Invoice
-                          </button>
-                          {inst.status !== "PAID" && (
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                await recordEmiInstalmentCollection({
-                                  emiId: emi.id,
-                                  instalmentId: inst.id,
-                                  paymentMode: "BANK_TRANSFER",
-                                });
-                                await loadData();
-                              }}
-                              className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-semibold hover:bg-emerald-700 inline-flex items-center gap-1"
-                            >
-                              <CheckCircle2 size={10} /> Collect
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Amount (₹)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min={0.01}
+                    value={payRupees}
+                    onChange={(e) => setPayRupees(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono"
+                    required
+                  />
                 </div>
-
-                {/* Consolidated Settlement Statement, Amend Schedule & Early Settlement Controls */}
-                <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] text-slate-500">
-                    Actual Received: <strong>{formatPaise(emi.downPaymentPaise + emi.instalments.filter((i) => i.status === "PAID").reduce((s, i) => s + i.amountPaise, 0))}</strong>
-                  </span>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {emi.status !== "COMPLETED" && !emi.instalments.every((i) => i.status === "PAID") && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingEmi(emi);
-                            setEmiAmendReason("");
-                            setEmiError(null);
-                            setEmiAmendRows(
-                              emi.instalments
-                                .filter((i) => i.status !== "PAID")
-                                .map((i) => ({
-                                  instalmentId: i.id,
-                                  instalmentNumber: i.instalmentNumber,
-                                  dueDate: i.dueDate,
-                                  amountRupees: i.amountPaise / 100,
-                                }))
-                            );
-                          }}
-                          className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1"
-                        >
-                          <Pencil size={11} /> Amend Schedule
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            if (!window.confirm(`Settle all remaining unpaid instalments for ${emi.emiNumber} via Bank Transfer?`)) return;
-                            try {
-                              await settleEmiEarly({ emiId: emi.id, paymentMode: "BANK_TRANSFER" });
-                              await loadData();
-                            } catch (err) {
-                              window.alert(err instanceof Error ? err.message : "Early settlement failed.");
-                            }
-                          }}
-                          className="px-2.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 inline-flex items-center gap-1"
-                        >
-                          <CheckCircle2 size={11} /> Early Settle
-                        </button>
-                      </>
-                    )}
-                    {emi.status === "COMPLETED" || emi.instalments.every((i) => i.status === "PAID") ? (
-                      <a
-                        href={`/api/admin/emi/${emi.id}/consolidated-pdf`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="px-3 py-1.5 rounded-xl bg-[#0B1F40] text-white text-xs font-semibold hover:bg-slate-800 inline-flex items-center gap-1.5"
-                      >
-                        <Download size={12} /> Final Consolidated Statement (PDF)
-                      </a>
-                    ) : (
-                      <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-400 text-xs font-medium">
-                        Final consolidated document — available after settlement
-                      </span>
-                    )}
-                  </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Payment Date</label>
+                  <input
+                    type="date"
+                    value={payDate}
+                    onChange={(e) => setPayDate(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200"
+                    required
+                  />
                 </div>
               </div>
-            ))}
+
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Payment Mode</label>
+                <select
+                  value={payMode}
+                  onChange={(e) => setPayMode(e.target.value as PaymentMode)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
+                >
+                  <option value="UPI_QR">UPI / QR Code</option>
+                  <option value="BANK_TRANSFER">Bank Transfer</option>
+                  <option value="CASH">Cash</option>
+                  <option value="CARD">Card</option>
+                  <option value="CHEQUE">Cheque</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Transaction Reference</label>
+                <input
+                  type="text"
+                  placeholder="e.g. UTR / UPI Ref #"
+                  value={payReference}
+                  onChange={(e) => setPayReference(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200"
+                />
+              </div>
+
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Notes</label>
+                <input
+                  type="text"
+                  placeholder="Optional payment note"
+                  value={payNotes}
+                  onChange={(e) => setPayNotes(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPaymentModalOpen(false)}
+                  className="px-4 py-2 font-bold text-slate-600 hover:bg-slate-100 rounded-lg"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingPay || !selectedInvoice}
+                  className="px-4 py-2 font-bold text-white bg-[#124BFF] hover:bg-blue-600 disabled:opacity-50 rounded-lg"
+                >
+                  {isSubmittingPay ? "Recording..." : "Confirm Payment"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
 
-      {/* Amend EMI Schedule Modal (P1.7) */}
+      {/* View Invoice Modal */}
+      {viewingInvoice && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-lg p-6 space-y-4 text-xs">
+            <div className="flex items-center justify-between">
+              <div>
+                <span className="font-mono font-bold text-[#124BFF]">{viewingInvoice.invoiceNumber}</span>
+                <h2 className="text-base font-bold text-slate-900">{viewingInvoice.customerName}</h2>
+              </div>
+              <button type="button" onClick={() => setViewingInvoice(null)}><X size={16} /></button>
+            </div>
+            <div className="grid grid-cols-3 gap-2 p-3 bg-slate-50 rounded-xl">
+              <div><span className="text-slate-400 block">Issue Date</span><strong>{viewingInvoice.issueDate}</strong></div>
+              <div><span className="text-slate-400 block">Due Date</span><strong>{viewingInvoice.dueDate}</strong></div>
+              <div><span className="text-slate-400 block">Status</span><strong>{viewingInvoice.status}</strong></div>
+            </div>
+            <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 border border-slate-100 rounded-xl">
+              {viewingInvoice.items.map((it) => (
+                <div key={it.id} className="p-2.5 flex justify-between items-center">
+                  <div>
+                    <div className="font-semibold text-slate-800">{it.description}</div>
+                    <div className="text-[10px] text-slate-400">Qty {it.quantity} × {formatPaise(it.ratePaise)}</div>
+                  </div>
+                  <div className="font-mono font-bold text-slate-900">{formatPaise(it.amountPaise)}</div>
+                </div>
+              ))}
+            </div>
+            <div className="space-y-1 text-right font-mono">
+              <div>Subtotal: {formatPaise(viewingInvoice.subtotalPaise)}</div>
+              {viewingInvoice.discountPaise > 0 && <div>Discount: -{formatPaise(viewingInvoice.discountPaise)}</div>}
+              {viewingInvoice.gstEnabled && <div>GST: {formatPaise(viewingInvoice.totalTaxPaise)}</div>}
+              <div className="text-sm font-bold text-[#0B1F40]">Total: {formatPaise(viewingInvoice.totalPaise)}</div>
+              <div className="text-emerald-600">Collected: {formatPaise(viewingInvoice.paidPaise)}</div>
+              <div className="text-rose-600 font-bold">Balance: {formatPaise(viewingInvoice.balancePaise)}</div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <a
+                href={`/api/admin/invoices/${viewingInvoice.id}/pdf`}
+                target="_blank"
+                rel="noreferrer"
+                className="px-3 py-2 rounded-lg border border-slate-200 font-bold inline-flex items-center gap-1"
+              >
+                <Download size={12} /> Download PDF
+              </a>
+              <button type="button" onClick={() => setViewingInvoice(null)} className="px-4 py-2 rounded-lg bg-slate-900 text-white font-bold">
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Payment History Modal */}
+      {historyInvoice && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-lg p-6 space-y-4 text-xs">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-slate-900">
+                Payment History — {historyInvoice.invoiceNumber}
+              </h2>
+              <button type="button" onClick={() => setHistoryInvoice(null)}><X size={16} /></button>
+            </div>
+            {loadingHistory ? (
+              <p className="py-6 text-center text-slate-400">Loading receipts...</p>
+            ) : historyPayments.length === 0 ? (
+              <p className="py-6 text-center text-slate-400">No payments recorded yet for this invoice.</p>
+            ) : (
+              <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl max-h-64 overflow-y-auto">
+                {historyPayments.map((p) => (
+                  <div key={p.id} className="p-3 flex justify-between items-center">
+                    <div>
+                      <div className="font-mono font-bold text-[#124BFF]">{p.paymentNumber}</div>
+                      <div className="text-[11px] text-slate-500">
+                        {p.paymentDate} · {p.paymentMode} {p.referenceNote ? `· ${p.referenceNote}` : ""}
+                      </div>
+                    </div>
+                    <div className="font-mono font-bold text-emerald-600">{formatPaise(p.amountPaise)}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="flex justify-end">
+              <button type="button" onClick={() => setHistoryInvoice(null)} className="px-4 py-2 rounded-lg bg-slate-900 text-white font-bold">
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Due Date Modal */}
+      {dueDateInvoice && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-md p-6 space-y-4 text-xs">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-slate-900">Edit Due Date — {dueDateInvoice.invoiceNumber}</h2>
+              <button type="button" onClick={() => setDueDateInvoice(null)}><X size={16} /></button>
+            </div>
+            {dueDateError && <div className="p-2 rounded bg-rose-50 text-rose-700 font-semibold">{dueDateError}</div>}
+            <form onSubmit={handleSaveDueDate} className="space-y-3">
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">New Due Date</label>
+                <input
+                  type="date"
+                  value={newDueDate}
+                  onChange={(e) => setNewDueDate(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-600 mb-1">Audit Reason *</label>
+                <input
+                  type="text"
+                  value={dueDateReason}
+                  onChange={(e) => setDueDateReason(e.target.value)}
+                  placeholder="e.g. Customer requested 15-day extension"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200"
+                  required
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setDueDateInvoice(null)} className="px-4 py-2 rounded-lg border border-slate-200 font-bold">
+                  Cancel
+                </button>
+                <button type="submit" disabled={isSavingDueDate} className="px-4 py-2 rounded-lg bg-[#124BFF] text-white font-bold disabled:opacity-50">
+                  {isSavingDueDate ? "Saving..." : "Update Due Date"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Credit Reminders & Follow-up Modal */}
+      {followupInvoice && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-lg p-6 space-y-4 text-xs">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Credit Reminder &amp; Follow-up — {followupInvoice.invoiceNumber}
+                </h2>
+                <p className="text-slate-500">
+                  Outstanding: <strong className="text-rose-600">{formatPaise(followupInvoice.balancePaise)}</strong> · Due: {followupInvoice.dueDate}
+                </p>
+              </div>
+              <button type="button" onClick={() => setFollowupInvoice(null)}><X size={16} /></button>
+            </div>
+
+            {followupError && <div className="p-2 rounded bg-rose-50 text-rose-700 font-semibold">{followupError}</div>}
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const inv = followupInvoice;
+                  setFollowupInvoice(null);
+                  openDueDateModal(inv);
+                }}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 font-semibold inline-flex items-center gap-1"
+              >
+                <CalendarClock size={12} /> Configure Due Date
+              </button>
+              <button
+                type="button"
+                onClick={handleSnoozeReminder}
+                className="px-2.5 py-1.5 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 font-semibold inline-flex items-center gap-1"
+              >
+                <BellOff size={12} /> Snooze 24h
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const inv = followupInvoice;
+                  setFollowupInvoice(null);
+                  openRecordPaymentModal(inv);
+                }}
+                className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold inline-flex items-center gap-1"
+              >
+                <IndianRupee size={12} /> Record Payment
+              </button>
+            </div>
+
+            <form onSubmit={handleAddFollowup} className="space-y-2.5 p-3 bg-slate-50 rounded-xl border border-slate-100">
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  value={followupChannel}
+                  onChange={(e) => setFollowupChannel(e.target.value as "CALL" | "MESSAGE" | "NOTE")}
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
+                >
+                  <option value="CALL">Phone Call</option>
+                  <option value="MESSAGE">WhatsApp / Message</option>
+                  <option value="NOTE">Internal Note</option>
+                </select>
+                <input
+                  type="date"
+                  value={followupPromisedDate}
+                  onChange={(e) => setFollowupPromisedDate(e.target.value)}
+                  title="Promised payment date"
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white"
+                />
+              </div>
+              <textarea
+                rows={2}
+                required
+                placeholder="Log follow-up remark or customer commitment..."
+                value={followupRemark}
+                onChange={(e) => setFollowupRemark(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
+              />
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={isSavingFollowup}
+                  className="px-3.5 py-1.5 rounded-lg bg-[#124BFF] text-white font-bold disabled:opacity-50"
+                >
+                  {isSavingFollowup ? "Saving..." : "Save Follow-up"}
+                </button>
+              </div>
+            </form>
+
+            <div className="space-y-2">
+              <div className="font-bold text-slate-700">Follow-up History</div>
+              {loadingFollowups ? (
+                <p className="text-slate-400">Loading history...</p>
+              ) : followups.length === 0 ? (
+                <p className="text-slate-400">No follow-ups recorded yet.</p>
+              ) : (
+                <div className="max-h-40 overflow-y-auto space-y-1.5">
+                  {followups.map((f) => (
+                    <div key={f.id} className="p-2 rounded-lg border border-slate-100 bg-white">
+                      <div className="flex justify-between text-[10px] text-slate-400">
+                        <span className="font-bold text-slate-700">{f.channel}</span>
+                        <span>{f.createdAt.slice(0, 10)}</span>
+                      </div>
+                      <p className="text-slate-700 mt-0.5">{f.remark}</p>
+                      {f.promisedDate && (
+                        <div className="text-[10px] text-blue-600 font-semibold mt-0.5">
+                          Promised Payment Date: {f.promisedDate}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Amend EMI Schedule Modal */}
       {editingEmi && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
           <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-lg p-6 space-y-4">
@@ -458,7 +1587,9 @@ export default function CreditEmiPage() {
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
+                if (isAmendingEmi) return;
                 setEmiError(null);
+                setIsAmendingEmi(true);
                 try {
                   await amendEmiSchedule({
                     emiId: editingEmi.id,
@@ -470,9 +1601,12 @@ export default function CreditEmiPage() {
                     })),
                   });
                   setEditingEmi(null);
-                  await loadData();
+                  setBannerSuccess(`Amended schedule for ${editingEmi.emiNumber}.`);
+                  await loadDivisionData();
                 } catch (err) {
                   setEmiError(err instanceof Error ? err.message : "Failed to amend EMI schedule.");
+                } finally {
+                  setIsAmendingEmi(false);
                 }
               }}
               className="space-y-3 text-xs"
@@ -517,8 +1651,8 @@ export default function CreditEmiPage() {
                 <button type="button" onClick={() => setEditingEmi(null)} className="px-4 py-2 rounded-lg border border-slate-200 font-semibold">
                   Cancel
                 </button>
-                <button type="submit" className="px-4 py-2 rounded-lg bg-[#124BFF] text-white font-bold">
-                  Save Schedule Amendment
+                <button type="submit" disabled={isAmendingEmi} className="px-4 py-2 rounded-lg bg-[#124BFF] text-white font-bold disabled:opacity-50">
+                  {isAmendingEmi ? "Saving..." : "Save Schedule Amendment"}
                 </button>
               </div>
             </form>
@@ -526,69 +1660,63 @@ export default function CreditEmiPage() {
         </div>
       )}
 
-      {/* Part Payment Modal */}
-      {selectedInvoice && (
+      {/* Collect EMI Instalment Modal */}
+      {collectTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-md p-6 space-y-4 animate-in fade-in zoom-in-95">
-            <h2 className="text-base font-bold text-slate-900">
-              Record Part-Payment for {selectedInvoice.invoiceNumber}
-            </h2>
-            <p className="text-xs text-slate-500">
-              Customer: <strong>{selectedInvoice.customerName}</strong> | Balance:{" "}
-              <strong className="text-rose-600">{formatPaise(selectedInvoice.balancePaise)}</strong>
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-md p-6 space-y-4 text-xs">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-slate-900">
+                Collect Instalment #{collectTarget.instNum} — {collectTarget.emi.emiNumber}
+              </h2>
+              <button type="button" onClick={() => setCollectTarget(null)}><X size={16} /></button>
+            </div>
+            <p className="text-slate-500">
+              Amount: <strong className="font-mono text-emerald-600">{formatPaise(collectTarget.amountPaise)}</strong>
             </p>
-
-            <form onSubmit={handleRecordPartPayment} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Payment Amount (₹)</label>
-                <input
-                  type="number"
-                  min={1}
-                  value={payRupees}
-                  onChange={(e) => setPayRupees(Number(e.target.value))}
-                  className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200"
-                />
+            {collectError && <div className="p-2 rounded bg-rose-50 text-rose-700 font-semibold">{collectError}</div>}
+            <form onSubmit={handleCollectInstalment} className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Payment Mode</label>
+                  <select
+                    value={collectMode}
+                    onChange={(e) => setCollectMode(e.target.value as PaymentMode)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
+                  >
+                    <option value="BANK_TRANSFER">Bank Transfer</option>
+                    <option value="UPI_QR">UPI / QR</option>
+                    <option value="CASH">Cash</option>
+                    <option value="CARD">Card</option>
+                    <option value="CHEQUE">Cheque</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Payment Date</label>
+                  <input
+                    type="date"
+                    value={collectDate}
+                    onChange={(e) => setCollectDate(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200"
+                    required
+                  />
+                </div>
               </div>
-
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Payment Mode</label>
-                <select
-                  value={payMode}
-                  onChange={(e) => setPayMode(e.target.value as "BANK_TRANSFER" | "UPI_QR" | "CASH" | "CARD" | "CHEQUE")}
-                  className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white"
-                >
-                  <option value="UPI_QR">UPI / QR Code</option>
-                  <option value="BANK_TRANSFER">Bank Transfer (NEFT/IMPS)</option>
-                  <option value="CASH">Cash</option>
-                  <option value="CARD">Credit/Debit Card</option>
-                  <option value="CHEQUE">Cheque</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Txn Reference / Notes</label>
+                <label className="block font-medium text-slate-600 mb-1">Reference / Note</label>
                 <input
                   type="text"
-                  placeholder="e.g. UPI Ref #481920"
-                  value={payReference}
-                  onChange={(e) => setPayReference(e.target.value)}
-                  className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200"
+                  value={collectRef}
+                  onChange={(e) => setCollectRef(e.target.value)}
+                  placeholder="Optional UTR / receipt reference"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200"
                 />
               </div>
-
               <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setSelectedInvoice(null)}
-                  className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-lg"
-                >
+                <button type="button" onClick={() => setCollectTarget(null)} className="px-4 py-2 rounded-lg border border-slate-200 font-bold">
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 text-xs font-bold text-white bg-[#124BFF] hover:bg-blue-600 rounded-lg"
-                >
-                  Confirm Payment
+                <button type="submit" disabled={isCollectingInst} className="px-4 py-2 rounded-lg bg-emerald-600 text-white font-bold disabled:opacity-50">
+                  {isCollectingInst ? "Recording..." : "Confirm Collection"}
                 </button>
               </div>
             </form>
@@ -599,16 +1727,21 @@ export default function CreditEmiPage() {
       {/* Create EMI Modal */}
       {isEmiModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-lg p-6 space-y-4 animate-in fade-in zoom-in-95">
-            <h2 className="text-base font-bold text-slate-900">Create New EMI Plan</h2>
-            <form onSubmit={handleCreateEmi} className="space-y-4">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-lg p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-slate-900">Create New EMI Plan</h2>
+              <button type="button" onClick={() => setIsEmiModalOpen(false)}><X size={16} /></button>
+            </div>
+            {createEmiError && <div className="p-2 rounded bg-rose-50 text-xs text-rose-700 font-semibold">{createEmiError}</div>}
+            <form onSubmit={handleCreateEmi} className="space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Customer</label>
+                  <label className="block font-medium text-slate-600 mb-1">Customer *</label>
                   <select
                     value={emiCustomerId}
                     onChange={(e) => setEmiCustomerId(e.target.value)}
-                    className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
+                    required
                   >
                     {customers.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -618,96 +1751,143 @@ export default function CreditEmiPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Division</label>
+                  <label className="block font-medium text-slate-600 mb-1">Service (Optional)</label>
                   <select
-                    value={emiDivision}
-                    onChange={(e) => setEmiDivision(e.target.value as "WEB_DEV" | "DIGITAL_MKT")}
-                    className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white"
+                    value={emiServiceId}
+                    onChange={(e) => {
+                      const sid = e.target.value;
+                      setEmiServiceId(sid);
+                      const srv = services.find((s) => s.id === sid);
+                      if (srv) {
+                        setEmiDivision(srv.businessDivision);
+                        if (srv.defaultPricePaise > 0) {
+                          setEmiPrincipalRupees(srv.defaultPricePaise / 100);
+                        }
+                      }
+                    }}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
                   >
-                    <option value="WEB_DEV">Web Dev</option>
-                    <option value="DIGITAL_MKT">Digital Mkt</option>
+                    <option value="">Custom / Manual Amount</option>
+                    {services.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({formatPaise(s.defaultPricePaise)})
+                      </option>
+                    ))}
                   </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Total Principal (₹)</label>
-                  <input
-                    type="number"
-                    value={emiPrincipalRupees}
-                    onChange={(e) => setEmiPrincipalRupees(Number(e.target.value))}
-                    className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Down Payment (₹)</label>
-                  <input
-                    type="number"
-                    value={emiDownPaymentRupees}
-                    onChange={(e) => setEmiDownPaymentRupees(Number(e.target.value))}
-                    className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200"
-                  />
                 </div>
               </div>
 
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Tenure (Months)</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={24}
-                    value={emiMonths}
-                    onChange={(e) => setEmiMonths(Number(e.target.value))}
-                    className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Charge Type</label>
+                  <label className="block font-medium text-slate-600 mb-1">Division</label>
                   <select
-                    value={emiChargeType}
-                    onChange={(e) => setEmiChargeType(e.target.value as "FLAT_RUPEE" | "PERCENTAGE")}
-                    className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white"
+                    value={emiDivision}
+                    onChange={(e) => setEmiDivision(e.target.value as "WEB_DEV" | "DIGITAL_MKT")}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
                   >
-                    <option value="PERCENTAGE">Percentage %</option>
-                    <option value="FLAT_RUPEE">Flat ₹</option>
+                    <option value="WEB_DEV">Web Dev</option>
+                    <option value="DIGITAL_MKT">Digital Mkt</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Charge Value</label>
+                  <label className="block font-medium text-slate-600 mb-1">Total Amount (₹)</label>
                   <input
                     type="number"
-                    value={emiChargeValue}
-                    onChange={(e) => setEmiChargeValue(Number(e.target.value))}
-                    className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200"
+                    min={1}
+                    value={emiPrincipalRupees}
+                    onChange={(e) => setEmiPrincipalRupees(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Down Payment (₹)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={emiDownPaymentRupees}
+                    onChange={(e) => setEmiDownPaymentRupees(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono"
                   />
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Start Date</label>
-                <input
-                  type="date"
-                  value={emiStartDate}
-                  onChange={(e) => setEmiStartDate(e.target.value)}
-                  className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200"
-                />
+              <div className="grid grid-cols-4 gap-2">
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Tenure (Mo)</label>
+                  <input
+                    type="number"
+                    min={2}
+                    max={36}
+                    value={emiMonths}
+                    onChange={(e) => setEmiMonths(Number(e.target.value))}
+                    className="w-full px-2.5 py-2 rounded-lg border border-slate-200 font-mono"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Charge Type</label>
+                  <select
+                    value={emiChargeType}
+                    onChange={(e) => setEmiChargeType(e.target.value as "FLAT_RUPEE" | "PERCENTAGE")}
+                    className="w-full px-2 py-2 rounded-lg border border-slate-200 bg-white"
+                  >
+                    <option value="FLAT_RUPEE">Flat ₹</option>
+                    <option value="PERCENTAGE">%</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Charges</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={emiChargeValue}
+                    onChange={(e) => setEmiChargeValue(Number(e.target.value))}
+                    className="w-full px-2.5 py-2 rounded-lg border border-slate-200 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-600 mb-1">Start Date</label>
+                  <input
+                    type="date"
+                    value={emiStartDate}
+                    onChange={(e) => setEmiStartDate(e.target.value)}
+                    className="w-full px-2 py-2 rounded-lg border border-slate-200"
+                    required
+                  />
+                </div>
+              </div>
+
+              {/* Live Instalment Calculator */}
+              <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-100 grid grid-cols-3 gap-2 text-center">
+                <div>
+                  <div className="text-[10px] text-slate-500">Charges</div>
+                  <div className="font-mono font-bold text-slate-800">{formatPaise(emiCalculator.chargePaise)}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-slate-500">Financed Balance</div>
+                  <div className="font-mono font-bold text-[#0B1F40]">{formatPaise(emiCalculator.financedPaise)}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-slate-500">Est. Instalment ({emiMonths}×)</div>
+                  <div className="font-mono font-bold text-[#124BFF]">{formatPaise(emiCalculator.basePaise)} / mo</div>
+                </div>
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setIsEmiModalOpen(false)}
-                  className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-lg"
+                  className="px-4 py-2 font-bold text-slate-600 hover:bg-slate-100 rounded-lg"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-bold text-white bg-[#124BFF] hover:bg-blue-600 rounded-lg"
+                  disabled={isCreatingEmi}
+                  className="px-4 py-2 font-bold text-white bg-[#124BFF] hover:bg-blue-600 disabled:opacity-50 rounded-lg"
                 >
-                  Generate Plan
+                  {isCreatingEmi ? "Creating..." : "Generate Plan"}
                 </button>
               </div>
             </form>

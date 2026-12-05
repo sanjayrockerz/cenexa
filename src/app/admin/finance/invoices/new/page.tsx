@@ -30,6 +30,8 @@ export default function NewInvoiceWorkspacePage() {
   const searchParams = useSearchParams();
   const draftId = searchParams.get("draftId");
   const initialCustomerId = searchParams.get("customerId");
+  const initialInvoiceType = searchParams.get("invoiceType");
+  const returnTo = searchParams.get("returnTo");
 
   const [customers, setCustomers] = useState<CustomerEntity[]>([]);
   const [services, setServices] = useState<ServiceEntity[]>([]);
@@ -142,17 +144,22 @@ export default function NewInvoiceWorkspacePage() {
               );
             }
           }
-        } else if (initialCustomerId) {
-          setSelectedCustomerId(initialCustomerId);
-        } else if (cusRes.customers.length > 0) {
-          setSelectedCustomerId(cusRes.customers[0].id);
+        } else {
+          if (initialInvoiceType === "CREDIT" || initialInvoiceType === "ADVANCE_INVOICE") {
+            setInvoiceType(initialInvoiceType);
+          }
+          if (initialCustomerId) {
+            setSelectedCustomerId(initialCustomerId);
+          } else if (cusRes.customers.length > 0) {
+            setSelectedCustomerId(cusRes.customers[0].id);
+          }
         }
       } finally {
         setLoading(false);
       }
     }
     loadMasterData();
-  }, [draftId, initialCustomerId]);
+  }, [draftId, initialCustomerId, initialInvoiceType]);
 
   const filteredCustomers = customers.filter((c) => {
     if (!customerSearch.trim()) return true;
@@ -341,7 +348,7 @@ export default function NewInvoiceWorkspacePage() {
         if (Object.keys(customFields).length > 0) {
           await saveCustomFieldValues("BILLING", created.id, customFields);
         }
-        router.push("/admin/finance/invoices");
+        router.push(returnTo === "credit-emi" ? "/admin/finance/credit-emi" : "/admin/finance/invoices");
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to save invoice.";
@@ -357,9 +364,9 @@ export default function NewInvoiceWorkspacePage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
         <div className="flex items-center gap-3">
           <Link
-            href="/admin/finance/invoices"
+            href={returnTo === "credit-emi" ? "/admin/finance/credit-emi" : "/admin/finance/invoices"}
             className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
-            title="Back to invoices"
+            title={returnTo === "credit-emi" ? "Back to Credit & EMI" : "Back to invoices"}
           >
             <ArrowLeft size={18} />
           </Link>
