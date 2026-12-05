@@ -255,7 +255,18 @@ export default function RefundsPage() {
               ))}
               {filteredRefunds.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="py-8 text-center text-slate-400">No refunds or credit notes recorded yet.</td>
+                  <td colSpan={9} className="py-10 text-center space-y-3">
+                    <p className="text-slate-500">No refunds or credit notes recorded yet.</p>
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => setIsModalOpen(true)}
+                        className="px-4 py-2 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-sm"
+                      >
+                        + Issue First Refund
+                      </button>
+                    </div>
+                  </td>
                 </tr>
               )}
             </tbody>

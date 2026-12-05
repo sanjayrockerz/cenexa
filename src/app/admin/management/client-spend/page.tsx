@@ -75,6 +75,17 @@ export default function ClientSpendPage() {
 
   useEffect(() => {
     loadData();
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const qCus = sp.get("customerId");
+      const qAct = sp.get("action");
+      if (qCus) {
+        setCustomerId(qCus);
+        if (qAct === "funds") setFundingType("PASS_THROUGH_FUND");
+        if (qAct === "spend") setFundingType("RECOVERABLE_POST_PAY");
+        setIsModalOpen(true);
+      }
+    }
   }, []);
 
   const handleRecordSpend = async (e: React.FormEvent) => {
@@ -249,8 +260,17 @@ export default function ClientSpendPage() {
               <tbody className="divide-y divide-slate-100">
                 {filteredSpends.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-8 text-center text-slate-400 italic">
-                      No spend entries found.
+                    <td colSpan={7} className="py-10 text-center space-y-3">
+                      <p className="text-slate-500">No spend entries found.</p>
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => setIsModalOpen(true)}
+                          className="px-4 py-2 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-sm"
+                        >
+                          + Record First Client Spend
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ) : (

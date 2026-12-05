@@ -355,8 +355,16 @@ export default function InvoicesPage() {
             <tbody className="divide-y divide-slate-100">
               {invoices.length === 0 ? (
                 <tr>
-                  <td colSpan={12} className="py-8 text-center text-slate-400">
-                    No invoices found matching current filters.
+                  <td colSpan={12} className="py-10 text-center space-y-3">
+                    <p className="text-slate-500">No invoices found matching current filters.</p>
+                    <div>
+                      <Link
+                        href="/admin/finance/invoices/new"
+                        className="inline-block px-4 py-2 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-sm"
+                      >
+                        + Create First Invoice
+                      </Link>
+                    </div>
                   </td>
                 </tr>
               ) : (

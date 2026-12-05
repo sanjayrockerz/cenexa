@@ -50,6 +50,14 @@ export default function AdvancesPage() {
 
   useEffect(() => {
     loadData();
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const qCus = sp.get("customerId");
+      if (qCus) {
+        setSelectedCustomerId(qCus);
+        setIsModalOpen(true);
+      }
+    }
   }, [division]);
 
   const filteredAdvances = advances.filter((a) => {

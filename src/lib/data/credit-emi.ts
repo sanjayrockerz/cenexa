@@ -1,7 +1,7 @@
 "use server";
 
 import { z } from "zod";
-import type { EmiPlanEntity, EmiInstalmentEntity } from "@/types/admin";
+import type { EmiPlanEntity, EmiInstalmentEntity, InvoiceEntity } from "@/types/admin";
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
 import { generateNextCode } from "./code-seq";
@@ -168,9 +168,10 @@ export async function createEmiPlan(input: CreateEmiPlanInput): Promise<EmiPlanE
 }
 
 export async function getCreditAgingReport(
-  division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT"
+  division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT",
+  preloadedInvoices?: InvoiceEntity[]
 ): Promise<CreditAgingReport> {
-  const invoices = await getInvoices({ division });
+  const invoices = preloadedInvoices || (await getInvoices({ division }));
   const now = new Date();
   let totalOutstandingPaise = 0;
   let bucket0to30Paise = 0;

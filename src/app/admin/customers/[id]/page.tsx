@@ -198,22 +198,40 @@ export default function CustomerDetailPage() {
         </div>
       </div>
 
-      {/* 8-Tab Segmented Navigation */}
+      {/* Customer 360 Quick Actions (Section 4) */}
       <div className="flex flex-wrap items-center gap-2 text-xs">
+        <Link href={`/admin/projects?customerId=${customer.id}`} className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-semibold hover:bg-slate-800">
+          + Create Project
+        </Link>
+        <Link href={`/admin/commercial/agreements?customerId=${customer.id}`} className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50">
+          + Create Agreement
+        </Link>
         <Link href={`/admin/finance/invoices/new?customerId=${customer.id}`} className="px-3 py-1.5 rounded-lg bg-[#124BFF] text-white font-semibold hover:bg-blue-700">
-          + New Invoice
+          + Create Invoice
         </Link>
         <Link href={`/admin/finance/payments?customerId=${customer.id}`} className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50">
           Record Payment
         </Link>
-        <Link href="/admin/commercial/agreements" className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50">
-          Agreements
+        <Link href={`/admin/finance/advances?customerId=${customer.id}`} className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50">
+          + Create Advance Order
         </Link>
-        <Link href="/admin/finance/advances" className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50">
-          Advance Orders
+        <Link href={`/admin/finance/invoices/new?invoiceType=CREDIT&customerId=${customer.id}&returnTo=credit-emi`} className="px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 font-semibold text-[#124BFF] hover:bg-blue-100">
+          + Create Credit Invoice
         </Link>
-        <Link href="/admin/calendar" className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50">
+        <Link href={`/admin/finance/credit-emi?tab=EMI&customerId=${customer.id}`} className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50">
+          + Create EMI Plan
+        </Link>
+        <Link href={`/admin/calendar?customerId=${customer.id}`} className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50">
           Schedule Meeting
+        </Link>
+        <Link href="/admin/system/notifications" className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50">
+          Add Follow-up
+        </Link>
+        <Link href={`/admin/management/client-spend?customerId=${customer.id}&action=funds`} className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50">
+          Record Client Funds
+        </Link>
+        <Link href={`/admin/management/client-spend?customerId=${customer.id}&action=spend`} className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50">
+          Record Client Expenditure
         </Link>
       </div>
 

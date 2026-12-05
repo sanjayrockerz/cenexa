@@ -387,8 +387,17 @@ export default function WorkersPage() {
             <tbody className="divide-y divide-slate-100">
               {workers.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-slate-400">
-                    No workers found matching the search criteria.
+                  <td colSpan={8} className="py-10 text-center space-y-3">
+                    <p className="text-slate-500">No workers found matching the search criteria.</p>
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => setModalOpen(true)}
+                        className="px-4 py-2 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-sm"
+                      >
+                        + Add First Worker
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ) : (

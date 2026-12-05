@@ -194,8 +194,17 @@ export default function CalendarPage() {
         {/* Events Schedule List */}
         <div className="space-y-3">
           {filteredEvents.length === 0 ? (
-            <div className="text-center py-12 bg-white rounded-xl border border-slate-200 text-slate-400 text-xs italic">
-              No calendar events found matching filter criteria.
+            <div className="text-center py-12 bg-white rounded-xl border border-slate-200 space-y-3">
+              <p className="text-slate-500 text-xs">No calendar events found matching filter criteria.</p>
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(true)}
+                  className="px-4 py-2 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-sm"
+                >
+                  + Schedule First Meeting
+                </button>
+              </div>
             </div>
           ) : (
             filteredEvents.map((ev) => {

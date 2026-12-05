@@ -1,5 +1,6 @@
 "use server";
 
+import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient as createServerSupabase } from "@/lib/supabase/server";
@@ -133,7 +134,7 @@ export async function signOutAdmin(): Promise<void> {
 /**
  * Verify administrator session on the server using Supabase Auth + admin_profiles.
  */
-export async function getAdminSession() {
+const loadCachedAdminSession = cache(async () => {
   if (!isSupabaseConfigured()) {
     return null;
   }
@@ -179,6 +180,10 @@ export async function getAdminSession() {
   } catch {
     return null;
   }
+});
+
+export async function getAdminSession() {
+  return loadCachedAdminSession();
 }
 
 /**

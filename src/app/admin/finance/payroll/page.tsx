@@ -283,8 +283,17 @@ export default function PayrollPage() {
             <tbody className="divide-y divide-slate-100">
               {ledger.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-slate-400">
-                    No payroll accruals or payouts recorded yet.
+                  <td colSpan={6} className="py-10 text-center space-y-3">
+                    <p className="text-slate-500">No payroll accruals or payouts recorded yet.</p>
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => setIsEntryOpen(true)}
+                        className="px-4 py-2 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-sm"
+                      >
+                        + Record First Payroll Entry
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ) : (

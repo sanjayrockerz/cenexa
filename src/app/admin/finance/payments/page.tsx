@@ -2,13 +2,15 @@
 
 import { useState, useEffect } from "react";
 import { CreditCard, Plus, ArrowDownLeft } from "lucide-react";
-import { PaymentEntity, CustomerEntity, formatPaise, rupeesToPaise } from "@/types/admin";
+import { PaymentEntity, CustomerEntity, InvoiceEntity, formatPaise, rupeesToPaise } from "@/types/admin";
 import { getPayments, recordPayment, RecordPaymentInput } from "@/lib/data/payments";
 import { getCustomers } from "@/lib/data/customers";
+import { getInvoices } from "@/lib/data/invoices";
 
 export default function PaymentsPage() {
   const [payments, setPayments] = useState<PaymentEntity[]>([]);
   const [customers, setCustomers] = useState<CustomerEntity[]>([]);
+  const [invoices, setInvoices] = useState<InvoiceEntity[]>([]);
   const [division, setDivision] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
   const [methodFilter, setMethodFilter] = useState("ALL");
   const [search, setSearch] = useState("");
@@ -16,6 +18,7 @@ export default function PaymentsPage() {
   // Record Payment Modal
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [customerId, setCustomerId] = useState("");
+  const [invoiceId, setInvoiceId] = useState("");
   const [payDivision, setPayDivision] = useState<"WEB_DEV" | "DIGITAL_MKT">("WEB_DEV");
   const [amountRupees, setAmountRupees] = useState(25000);
   const [payMode, setPayMode] = useState<"BANK_TRANSFER" | "UPI_QR" | "CASH" | "CARD" | "CHEQUE">("UPI_QR");
@@ -23,11 +26,13 @@ export default function PaymentsPage() {
     "DIRECT_INVOICE" | "ADVANCE_DEPOSIT" | "ADVANCE_SETTLEMENT" | "CREDIT_INSTALLMENT" | "EMI_INSTALLMENT"
   >("DIRECT_INVOICE");
   const [refNote, setRefNote] = useState("");
+  const [isRecording, setIsRecording] = useState(false);
 
   const loadData = async () => {
-    const [pays, custs] = await Promise.all([getPayments(division), getCustomers()]);
+    const [pays, custs, invs] = await Promise.all([getPayments(division), getCustomers(), getInvoices({ division })]);
     setPayments(pays);
     setCustomers(custs.customers);
+    setInvoices(invs.filter((invoice) => invoice.status !== "DRAFT" && invoice.status !== "CANCELLED"));
     if (custs.customers.length > 0 && !customerId) {
       setCustomerId(custs.customers[0].id);
     }
@@ -38,12 +43,22 @@ export default function PaymentsPage() {
     if (typeof window !== "undefined") {
       const sp = new URLSearchParams(window.location.search);
       const qCus = sp.get("customerId");
+      const qInvoice = sp.get("invoiceId");
       if (qCus) {
         setCustomerId(qCus);
         setIsModalOpen(true);
       }
+      if (qInvoice) {
+        setInvoiceId(qInvoice);
+        setAllocationType("DIRECT_INVOICE");
+        setIsModalOpen(true);
+      }
     }
   }, [division]);
+
+  const customerInvoices = invoices.filter(
+    (invoice) => invoice.customerId === customerId && invoice.balancePaise > 0
+  );
 
   const filtered = payments.filter((p) => {
     if (methodFilter !== "ALL" && p.paymentMode !== methodFilter) return false;
@@ -62,21 +77,31 @@ export default function PaymentsPage() {
 
   const handleRecord = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!customerId) return;
+    if (!customerId || isRecording) return;
+    setIsRecording(true);
 
     const payload: RecordPaymentInput = {
       customerId,
+      invoiceId: invoiceId || undefined,
       businessDivision: payDivision,
       amountPaise: rupeesToPaise(amountRupees),
       paymentMode: payMode,
       paymentDate: new Date().toISOString().split("T")[0],
       referenceNote: refNote,
       allocationType,
+      idempotencyKey: `payment-ui-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
     };
 
-    await recordPayment(payload);
-    setIsModalOpen(false);
-    await loadData();
+    try {
+      await recordPayment({
+        ...payload,
+        allocationType: invoiceId ? "DIRECT_INVOICE" : allocationType,
+      });
+      setIsModalOpen(false);
+      await loadData();
+    } finally {
+      setIsRecording(false);
+    }
   };
 
   return (
@@ -241,7 +266,10 @@ export default function PaymentsPage() {
                 <label className="block text-xs font-medium text-slate-600 mb-1">Customer</label>
                 <select
                   value={customerId}
-                  onChange={(e) => setCustomerId(e.target.value)}
+                  onChange={(e) => {
+                    setCustomerId(e.target.value);
+                    setInvoiceId("");
+                  }}
                   className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white"
                 >
                   {customers.map((c) => (
@@ -250,6 +278,33 @@ export default function PaymentsPage() {
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Invoice (optional)</label>
+                <select
+                  value={invoiceId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setInvoiceId(nextId);
+                    const invoice = customerInvoices.find((item) => item.id === nextId);
+                    if (invoice) {
+                      setAmountRupees(invoice.balancePaise / 100);
+                      setAllocationType("DIRECT_INVOICE");
+                    }
+                  }}
+                  className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white"
+                >
+                  <option value="">On account / choose allocation type</option>
+                  {customerInvoices.map((invoice) => (
+                    <option key={invoice.id} value={invoice.id}>
+                      {invoice.invoiceNumber} — outstanding {formatPaise(invoice.balancePaise)}
+                    </option>
+                  ))}
+                </select>
+                {invoiceId && (
+                  <p className="text-[10px] text-blue-700 mt-1">This collection will be allocated directly to the selected invoice.</p>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -328,9 +383,10 @@ export default function PaymentsPage() {
                 </button>
                 <button
                   type="submit"
+                  disabled={isRecording}
                   className="px-4 py-2 text-xs font-bold text-white bg-[#124BFF] hover:bg-blue-600 rounded-lg"
                 >
-                  Save Payment
+                  {isRecording ? "Recording..." : "Save Payment"}
                 </button>
               </div>
             </form>

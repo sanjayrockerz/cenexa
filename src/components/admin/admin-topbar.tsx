@@ -74,7 +74,8 @@ export function AdminTopbar({ onOpenMobile }: TopbarProps) {
 
   useEffect(() => {
     fetchAlerts();
-  }, [pathname]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Compute breadcrumbs from pathname
   const segments = pathname.split("/").filter(Boolean);

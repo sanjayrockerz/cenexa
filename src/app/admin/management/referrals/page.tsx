@@ -147,8 +147,17 @@ export default function ReferralsPage() {
                   </tr>
                 ) : partners.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-8 text-center text-slate-400 italic">
-                      No referral partners registered.
+                    <td colSpan={9} className="py-10 text-center space-y-3">
+                      <p className="text-slate-500">No referral partners registered.</p>
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => setIsAddPartnerOpen(true)}
+                          className="px-4 py-2 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-sm"
+                        >
+                          + Register First Partner
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ) : (

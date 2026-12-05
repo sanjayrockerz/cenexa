@@ -239,8 +239,17 @@ export default function ExpensesPage() {
           <tbody className="divide-y divide-slate-100">
             {filtered.length === 0 ? (
               <tr>
-                <td colSpan={6} className="py-10 text-center text-slate-400">
-                  No expenses recorded yet.
+                <td colSpan={6} className="py-10 text-center space-y-3">
+                  <p className="text-slate-500">No expenses recorded yet.</p>
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => setIsModalOpen(true)}
+                      className="px-4 py-2 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-sm"
+                    >
+                      + Record First Expense
+                    </button>
+                  </div>
                 </td>
               </tr>
             ) : (

@@ -175,8 +175,20 @@ export default function CreditEmiPage() {
   const [isAmendingEmi, setIsAmendingEmi] = useState(false);
   const [busyEmiId, setBusyEmiId] = useState<string | null>(null);
 
-  // Load static reference lists once
+  // Load static reference lists once + handle ?tab=EMI&customerId=
   useEffect(() => {
+    const sp = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+    const qTab = sp?.get("tab");
+    const qCus = sp?.get("customerId");
+    if (qTab === "EMI") {
+      setActiveTab("EMI");
+      setIsEmiModalOpen(true);
+    }
+    if (qCus) {
+      setEmiCustomerId(qCus);
+      setCustomerFilter(qCus);
+    }
+
     Promise.all([getCustomers(), getServices().catch(() => [])])
       .then(([cusRes, srvRes]) => {
         setCustomers(cusRes.customers);
@@ -191,10 +203,10 @@ export default function CreditEmiPage() {
   const loadDivisionData = useCallback(async () => {
     setLoading(true);
     try {
-      const [invs, emiList, aging] = await Promise.all([
-        getInvoices({ division }),
+      const invs = await getInvoices({ division });
+      const [emiList, aging] = await Promise.all([
         getEmiPlans(division),
-        getCreditAgingReport(division),
+        getCreditAgingReport(division, invs),
       ]);
       // Preserve all CREDIT invoices (including settled/PAID) and any unpaid receivables
       const tracked = invs.filter(

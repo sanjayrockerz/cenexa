@@ -368,8 +368,17 @@ export default function AgreementsPage() {
             <tbody className="divide-y divide-slate-100">
               {agreements.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-12 text-center text-slate-400">
-                    No agreements match the current filters.
+                  <td colSpan={7} className="px-4 py-12 text-center space-y-3">
+                    <p className="text-slate-500">No agreements match the current filters.</p>
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => setOpen(true)}
+                        className="px-4 py-2 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-sm"
+                      >
+                        + Create First Agreement
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ) : (

@@ -5,6 +5,8 @@ import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
 
 const DEFAULT_SETTINGS_ID = "00000000-0000-0000-0000-000000000001";
+const SETTINGS_CACHE_TTL_MS = 30_000;
+let cachedSettings: { value: AgencySettingsEntity; expiresAt: number } | null = null;
 
 function mapSettingsRow(row: Record<string, unknown>): AgencySettingsEntity {
   const addressLine1 = row.address_line1 ? String(row.address_line1) : "";
@@ -54,6 +56,10 @@ function mapSettingsRow(row: Record<string, unknown>): AgencySettingsEntity {
 export async function getAgencySettings(): Promise<AgencySettingsEntity> {
   const { supabase } = await requireAdminSession();
 
+  if (cachedSettings && Date.now() < cachedSettings.expiresAt) {
+    return cachedSettings.value;
+  }
+
   const { data, error } = await supabase
     .from("agency_settings")
     .select("*")
@@ -68,7 +74,9 @@ export async function getAgencySettings(): Promise<AgencySettingsEntity> {
     throw new Error("Agency settings record not found in database.");
   }
 
-  return mapSettingsRow(data as Record<string, unknown>);
+  const mapped = mapSettingsRow(data as Record<string, unknown>);
+  cachedSettings = { value: mapped, expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS };
+  return mapped;
 }
 
 export async function updateAgencySettings(
@@ -130,5 +138,7 @@ export async function updateAgencySettings(
     metadata: { actor: session.profile.email, companyName: (data as Record<string, unknown>).company_name },
   });
 
-  return mapSettingsRow(data as Record<string, unknown>);
+  const mapped = mapSettingsRow(data as Record<string, unknown>);
+  cachedSettings = { value: mapped, expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS };
+  return mapped;
 }

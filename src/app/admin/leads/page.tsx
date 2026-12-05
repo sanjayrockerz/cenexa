@@ -289,8 +289,17 @@ export default function LeadsPage() {
                     </tr>
                   ) : leads.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="py-8 text-center text-slate-400 italic">
-                        No leads found for the selected division.
+                      <td colSpan={9} className="py-10 text-center space-y-3">
+                        <p className="text-slate-500">No leads found for the selected division.</p>
+                        <div>
+                          <button
+                            type="button"
+                            onClick={() => setIsModalOpen(true)}
+                            className="px-4 py-2 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-sm"
+                          >
+                            + Add First Lead
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ) : (
