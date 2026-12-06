@@ -102,7 +102,7 @@ export async function generateAgreementPdf(
   page.drawText(data.legalName || data.companyName, { x: MARGIN + 34, y: y - 23, size: 7.5, font, color: slate });
 
   page.drawText("SERVICE AGREEMENT", { x: PAGE_W - 210, y: y - 12, size: 14, font: fontBold, color: navy });
-  page.drawText(`${data.agreementCode}  ·  v${data.versionNumber} (${data.status})`, {
+  page.drawText(`${data.agreementCode}  |  v${data.versionNumber} (${data.status})`, {
     x: PAGE_W - 210,
     y: y - 24,
     size: 8.5,
@@ -121,7 +121,7 @@ export async function generateAgreementPdf(
     data.companyGstin ? `GSTIN: ${data.companyGstin}` : "",
   ]
     .filter(Boolean)
-    .join("  ·  ");
+    .join("  |  ");
   if (compMeta) {
     page.drawText(compMeta, { x: MARGIN, y, size: 8, font, color: slate });
     y -= 12;
@@ -132,7 +132,7 @@ export async function generateAgreementPdf(
 
   if (data.status === "DRAFT" && data.components.length === 0) {
     page.drawRectangle({ x: MARGIN, y: y - 22, width: PAGE_W - MARGIN * 2, height: 28, color: rgb(1, 0.95, 0.85) });
-    page.drawText("INCOMPLETE DRAFT — no commercial components are saved", { x: MARGIN + 10, y: y - 12, size: 9, font: fontBold, color: navy });
+    page.drawText("INCOMPLETE DRAFT - no commercial components are saved", { x: MARGIN + 10, y: y - 12, size: 9, font: fontBold, color: navy });
     y -= 42;
   }
 
@@ -159,10 +159,12 @@ export async function generateAgreementPdf(
     leftY -= 12;
   }
 
-  const metaX = PAGE_W - 210;
+  const metaX = 300;
+  const metaValueX = metaX + 90;
+  const metaValueWidth = PAGE_W - MARGIN - metaValueX;
   let rightY = y;
   const metaRows: [string, string][] = [
-    ["Agreement Title", data.name.slice(0, 28)],
+    ["Agreement Title", data.name],
     ["Effective From", data.effectiveFrom],
     ["End Date", data.endDate || "Ongoing"],
     ["Payment Terms", `${data.paymentTermsDays} Days`],
@@ -170,12 +172,13 @@ export async function generateAgreementPdf(
     ["Division", data.businessDivision.replace(/_/g, " ")],
   ];
   if (data.projectName) {
-    metaRows.push(["Linked Project", `${data.projectCode ? `${data.projectCode} ` : ""}${data.projectName}`.slice(0, 26)]);
+    metaRows.push(["Linked Project", `${data.projectCode ? `${data.projectCode} ` : ""}${data.projectName}`]);
   }
   for (const [k, v] of metaRows) {
     page.drawText(k, { x: metaX, y: rightY, size: 8, font, color: slate });
-    page.drawText(v, { x: metaX + 82, y: rightY, size: 8.5, font: fontBold, color: dark });
-    rightY -= 13;
+    const valueLines = wrapText(v, fontBold, 8.2, metaValueWidth);
+    valueLines.forEach((line, index) => page.drawText(line, { x: metaValueX, y: rightY - index * 10, size: 8.2, font: fontBold, color: dark }));
+    rightY -= Math.max(13, valueLines.length * 10 + 3);
   }
 
   y = Math.min(leftY, rightY) - 14;

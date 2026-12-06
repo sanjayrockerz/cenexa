@@ -21,6 +21,10 @@ Module.prototype.require = function (request) {
 const { generateAgreementPdf } = require(path.resolve('src/lib/pdf/agreement-pdf.ts'));
 const { generateInvoicePdf } = require(path.resolve('src/lib/pdf/invoice-pdf.ts'));
 const { generatePaymentReceiptPdf } = require(path.resolve('src/lib/pdf/payment-receipt-pdf.ts'));
+const { sanitizePdfValue } = require(path.resolve('src/lib/pdf/text.ts'));
+assert.equal(sanitizePdfValue('Cenexa Systems \u2013 Sample'), 'Cenexa Systems - Sample');
+assert.equal(sanitizePdfValue('Sample Document \u2014 Not for execution'), 'Sample Document - Not for execution');
+assert.equal(sanitizePdfValue('\u20b91,500 \u00b7 approved'), 'Rs. 1,500 | approved');
 const baseAgreement = {
   agreementCode: 'SAMPLE-AGR-0001', versionNumber: 1, name: 'Website and Hosting Commercial Schedule', status: 'DRAFT', businessDivision: 'WEB_DEV',
   effectiveFrom: '2026-12-01', endDate: '2027-11-30', paymentTermsDays: 14, renewalType: 'MANUAL',
