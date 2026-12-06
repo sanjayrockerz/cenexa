@@ -61,8 +61,6 @@ export default function ReportsPage() {
       ["Payroll Paid Out", (fin.totalPayrollPaidPaise / 100).toFixed(2)],
       ["Outstanding Worker Liability", (fin.outstandingWorkerLiabilityPaise / 100).toFixed(2)],
       ["Referral Commissions Accrued", (fin.totalReferralAccruedPaise / 100).toFixed(2)],
-      ["Client-Held Ad Funds (Non-Revenue)", (fin.clientHeldFundsPaise / 100).toFixed(2)],
-      ["Recoverable Client Expenditure", (fin.recoverableSpendPaise / 100).toFixed(2)],
       ["Net Position (P&L)", (fin.netProfitPaise / 100).toFixed(2)],
       ["Web Dev Invoiced", (webDev.totalInvoicedPaise / 100).toFixed(2)],
       ["Web Dev Collected", (webDev.totalCollectedPaise / 100).toFixed(2)],
@@ -198,8 +196,8 @@ export default function ReportsPage() {
 
         {/* Payroll, Costs & Client Funds Summary */}
         <div className="p-5 rounded-xl border border-slate-200 bg-white space-y-4 lg:col-span-2">
-          <h3 className="text-sm font-bold text-[#0B1F40]">Payroll, Referrals &amp; Client Advertising Funds</h3>
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+          <h3 className="text-sm font-bold text-[#0B1F40]">Payroll &amp; Referral Liabilities</h3>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
             <div className="p-3 rounded-lg bg-slate-50 border border-slate-100">
               <span className="text-slate-500 block">Payroll Accrued</span>
               <span className="font-mono font-bold text-[#0B1F40]">
@@ -216,18 +214,6 @@ export default function ReportsPage() {
               <span className="text-slate-500 block">Referrals Accrued</span>
               <span className="font-mono font-bold text-[#0B1F40]">
                 {fin ? formatPaise(fin.totalReferralAccruedPaise) : "₹0"}
-              </span>
-            </div>
-            <div className="p-3 rounded-lg bg-blue-50/70 border border-blue-100">
-              <span className="text-blue-800 block">Client-Held Funds</span>
-              <span className="font-mono font-bold text-blue-900">
-                {fin ? formatPaise(fin.clientHeldFundsPaise) : "₹0"}
-              </span>
-            </div>
-            <div className="p-3 rounded-lg bg-amber-50/70 border border-amber-100">
-              <span className="text-amber-800 block">Recoverable Spend</span>
-              <span className="font-mono font-bold text-amber-900">
-                {fin ? formatPaise(fin.recoverableSpendPaise) : "₹0"}
               </span>
             </div>
           </div>

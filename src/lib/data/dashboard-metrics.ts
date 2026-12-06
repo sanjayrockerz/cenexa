@@ -15,7 +15,6 @@ import { getAdvanceOrders } from "./advances";
 import { getCreditAgingReport, getEmiPlans } from "./credit-emi";
 import { getWorkerPayrollLedger, getWorkerPayrollSummaries } from "./payroll";
 import { getReferralPartners } from "./referrals";
-import { getClientSpends } from "./client-spend";
 import { formatPaise } from "@/types/admin";
 
 export interface MasterDataMetrics {
@@ -48,8 +47,6 @@ export interface FinancialOperationalMetrics {
   totalPayrollPaidPaise: number;
   outstandingWorkerLiabilityPaise: number;
   totalReferralAccruedPaise: number;
-  clientHeldFundsPaise: number;
-  recoverableSpendPaise: number;
   totalRefundsPaise: number;
   netProfitPaise: number;
   overdueInvoicesCount: number;
@@ -65,7 +62,7 @@ export interface FinancialOperationalMetrics {
 export async function getFinancialOperationalMetrics(
   division: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT" = "COMBINED"
 ): Promise<FinancialOperationalMetrics> {
-  const [invoices, payments, expenses, refunds, payrollEntries, payrollSummaries, referrals, clientSpends] =
+  const [invoices, payments, expenses, refunds, payrollEntries, payrollSummaries, referrals] =
     await Promise.all([
       getInvoices({ division }),
       getPayments(division),
@@ -74,7 +71,6 @@ export async function getFinancialOperationalMetrics(
       getWorkerPayrollLedger({ division }),
       getWorkerPayrollSummaries(division),
       getReferralPartners(),
-      getClientSpends(),
     ]);
 
   const activeInvoices = invoices.filter((i) => i.status !== "DRAFT" && i.status !== "CANCELLED");
@@ -112,17 +108,6 @@ export async function getFinancialOperationalMetrics(
   const totalReferralAccruedPaise =
     division === "COMBINED" ? referrals.reduce((s, r) => s + r.earnedPaise, 0) : 0;
 
-  // Client-held pass-through funds are NEVER agency revenue
-  const passThrough = clientSpends.filter((s) => s.fundingType === "PASS_THROUGH_FUND");
-  const clientHeldFundsPaise = Math.max(
-    0,
-    passThrough.reduce((s, x) => s + (x.budgetDepositedPaise || 0), 0) -
-      passThrough.reduce((s, x) => s + (x.amountPaise || 0), 0)
-  );
-  const recoverableSpendPaise = clientSpends
-    .filter((s) => s.fundingType === "RECOVERABLE_POST_PAY")
-    .reduce((s, x) => s + x.remainingRecoverablePaise, 0);
-
   const totalRefundsPaise = refunds.reduce((sum, r) => sum + r.refundAmountPaise, 0);
 
   // Net Profit = (Collections - Refunds) - (Operating Expenses + Payroll Accruals + Referral Commissions)
@@ -151,8 +136,6 @@ export async function getFinancialOperationalMetrics(
     totalPayrollPaidPaise,
     outstandingWorkerLiabilityPaise,
     totalReferralAccruedPaise,
-    clientHeldFundsPaise,
-    recoverableSpendPaise,
     totalRefundsPaise,
     netProfitPaise,
     overdueInvoicesCount,

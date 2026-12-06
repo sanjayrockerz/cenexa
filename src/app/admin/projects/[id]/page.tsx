@@ -232,6 +232,12 @@ export default function ProjectDetailPage() {
             {formatPaise(project.agreedValuePaise)}
           </span>
           <p className="text-[10px] text-slate-400 mt-0.5">Sum of agreed rate items (not recognized revenue)</p>
+          <Link
+            href={`/admin/finance/invoices/new?customerId=${encodeURIComponent(project.customerId)}&projectId=${encodeURIComponent(project.id)}`}
+            className="inline-flex mt-3 items-center rounded-lg bg-[#124BFF] px-3 py-2 text-xs font-bold text-white hover:bg-blue-700"
+          >
+            Create invoice for this project
+          </Link>
         </div>
       </div>
 

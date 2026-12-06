@@ -318,7 +318,7 @@ export async function getDetailedReportDataset(params: {
     const allSpends = await getClientSpends();
     const spends = allSpends.filter((s) => inRange(s.spendDate));
     return {
-      title: "Client Advertising Expenditure Report",
+      title: "Historical Client Funds Reconciliation",
       period: { from, to },
       summary: [
         { label: "Client Funds Deposited", amountPaise: spends.reduce((s, x) => s + (x.budgetDepositedPaise || 0), 0) },

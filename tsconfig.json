@@ -29,7 +29,6 @@
     }
   },
   "include": [
-    ".next/types/**/*.ts",
     "next-env.d.ts",
     "src/**/*.ts",
     "src/**/*.tsx",

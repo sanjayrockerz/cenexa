@@ -4,7 +4,6 @@
 // The boundary is intentionally isolated here until types are regenerated after deployment.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-import { z } from "zod";
 import type {
   AgreementChargeComponentEntity,
   BillingOccurrenceEntity,
@@ -13,42 +12,6 @@ import type {
 } from "@/types/admin";
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
-
-const frequency = z.enum(["ONE_TIME", "WEEKLY", "MONTHLY", "YEARLY"]);
-const componentSchema = z.object({
-  description: z.string().min(2),
-  serviceId: z.string().uuid().optional(),
-  amountPaise: z.number().int().nonnegative(),
-  quantity: z.number().int().positive().default(1),
-  frequency,
-  billingTrigger: z.enum(["SCHEDULED", "MILESTONE", "MANUAL"]).default("SCHEDULED"),
-  anchorDate: z.string().min(10),
-  startDate: z.string().min(10),
-  endDate: z.string().min(10).optional(),
-  dueTermsDays: z.number().int().min(0).max(365).default(15),
-  milestoneId: z.string().uuid().optional(),
-});
-
-const agreementSchema = z.object({
-  idempotencyKey: z.string().uuid().optional(),
-  customerId: z.string().uuid(),
-  name: z.string().min(2),
-  arrangementType: z.enum(["ONE_TIME", "RETAINER", "SAAS", "HOSTING", "DOMAIN", "MAINTENANCE", "HYBRID", "CUSTOM"]),
-  businessDivision: z.enum(["WEB_DEV", "DIGITAL_MKT"]),
-  serviceId: z.string().uuid().optional(),
-  projectId: z.string().uuid().optional(),
-  responsibleWorkerId: z.string().uuid().optional(),
-  startDate: z.string().min(10),
-  endDate: z.string().min(10).optional(),
-  paymentTermsDays: z.number().int().min(0).max(365).default(15),
-  renewalType: z.enum(["NONE", "MONTHLY", "YEARLY", "CUSTOM"]).default("NONE"),
-  renewalNoticeDays: z.number().int().min(0).default(30),
-  timezone: z.string().default("Asia/Kolkata"),
-  notes: z.string().optional(),
-  components: z.array(componentSchema).min(1),
-});
-
-export type AgreementInput = z.input<typeof agreementSchema>;
 
 type Db = any;
 
@@ -171,70 +134,6 @@ export async function getAgreements(options?: { status?: string; customerId?: st
   return result;
 }
 
-export async function createAgreement(input: AgreementInput): Promise<{ success: boolean; agreementId?: string; agreementCode?: string; error?: string }> {
-  const parsed = agreementSchema.safeParse(input);
-  if (!parsed.success) return { success: false, error: parsed.error.issues[0]?.message || "Invalid agreement" };
-  const { supabase, session } = await requireAdminSession();
-  const db = supabase as Db;
-  const a = parsed.data;
-  const { data: createdResult, error } = await db.rpc("create_commercial_agreement_idempotent", {
-    p_agreement: {
-      customer_id: a.customerId,
-      name: a.name.trim(),
-      arrangement_type: a.arrangementType,
-      business_division: a.businessDivision,
-      service_id: a.serviceId || null,
-      project_id: a.projectId || null,
-      responsible_worker_id: a.responsibleWorkerId || null,
-      start_date: a.startDate,
-      end_date: a.endDate || null,
-      payment_terms_days: a.paymentTermsDays,
-      renewal_type: a.renewalType,
-      renewal_notice_days: a.renewalNoticeDays,
-      timezone: a.timezone,
-      notes: a.notes?.trim() || null,
-    },
-    p_components: a.components.map((c) => ({
-      description: c.description.trim(), service_id: c.serviceId || null,
-      amount_paise: c.amountPaise, quantity: c.quantity, frequency: c.frequency,
-      billing_trigger: c.billingTrigger, anchor_date: c.anchorDate, start_date: c.startDate,
-      end_date: c.endDate || null, due_terms_days: c.dueTermsDays, milestone_id: c.milestoneId || null,
-    })),
-    p_actor_id: session.profile.id,
-    p_idempotency_key: a.idempotencyKey || crypto.randomUUID(),
-  } as never);
-  if (error || !createdResult) return { success: false, error: error?.message || "Could not create agreement." };
-  const result = createdResult as { agreement_id?: string; replayed?: boolean };
-  const agreementId = result.agreement_id;
-  if (!agreementId) return { success: false, error: "Agreement was saved but could not be confirmed." };
-  const { data: created, error: lookupError } = await db.from("commercial_agreements").select("id, agreement_code").eq("id", agreementId).single();
-  if (lookupError || !created) return { success: false, error: "Agreement was saved but could not be reloaded. Refresh the agreement list." };
-  if (!result.replayed) await recordAudit({ action: "CREATE_AGREEMENT", entityType: "AGREEMENT", entityId: String(created.id), metadata: { agreementCode: created.agreement_code } });
-  return { success: true, agreementId, agreementCode: String(created.agreement_code) };
-}
-
-export async function transitionAgreement(id: string, status: "ACTIVE" | "PAUSED" | "CANCELLED" | "EXPIRED"): Promise<{ success: boolean; error?: string }> {
-  const { supabase, session } = await requireAdminSession();
-  const db = supabase as Db;
-  const { data: existing } = await db.from("commercial_agreements").select("status, agreement_code").eq("id", id).maybeSingle();
-  if (!existing) return { success: false, error: "Agreement not found." };
-  if (existing.status === "CANCELLED" || existing.status === "EXPIRED") return { success: false, error: "A closed agreement cannot be resumed." };
-  if (status === "ACTIVE") {
-    const { data: versions } = await db.from("commercial_agreement_versions").select("id").eq("agreement_id", id);
-    const versionIds = (versions || []).map((v: { id: string }) => v.id);
-    const { count } = versionIds.length
-      ? await db.from("agreement_charge_components").select("id", { count: "exact", head: true }).in("agreement_version_id", versionIds).eq("status", "ACTIVE")
-      : { count: 0 };
-    if (!count) return { success: false, error: "An agreement needs at least one active charge component." };
-  }
-  const { error } = await db.from("commercial_agreements").update({ status, updated_at: new Date().toISOString() }).eq("id", id);
-  if (error) return { success: false, error: error.message };
-  await db.from("billing_schedules").update({ status: status === "ACTIVE" ? "ACTIVE" : status === "PAUSED" ? "PAUSED" : "COMPLETED", updated_at: new Date().toISOString() }).eq("agreement_id", id);
-  await db.from("agreement_history").insert({ agreement_id: id, event_type: status === "ACTIVE" ? "ACTIVATED" : status === "PAUSED" ? "PAUSED" : status === "CANCELLED" ? "CANCELLED" : "EXPIRED", from_status: existing.status, to_status: status, effective_date: new Date().toISOString().slice(0, 10), actor_admin_id: session.profile.id });
-  await recordAudit({ action: `AGREEMENT_${status}`, entityType: "AGREEMENT", entityId: id, metadata: { agreementCode: existing.agreement_code } });
-  return { success: true };
-}
-
 export async function reassignCustomerResponsibility(customerId: string, responsibilityType: "ACQUISITION_OWNER" | "ACCOUNT_MANAGER" | "SALES_REPRESENTATIVE", newWorkerId: string, reason?: string) {
   const { supabase } = await requireAdminSession();
   const { error } = await (supabase as Db).rpc("reassign_customer_responsibility", { p_customer_id: customerId, p_responsibility_type: responsibilityType, p_new_worker_id: newWorkerId, p_reason: reason || null });
@@ -246,18 +145,6 @@ export async function getCustomerResponsibilityHistory(customerId: string) {
   const { data, error } = await (supabase as Db).from("customer_responsibility_history").select("*").eq("customer_id", customerId).order("created_at", { ascending: false });
   if (error) throw new Error(error.message);
   return data || [];
-}
-
-export async function amendAgreement(id: string, effectiveFrom: string, changeReason: string, name?: string, endDate?: string) {
-  const { supabase } = await requireAdminSession();
-  const { data, error } = await (supabase as Db).rpc("amend_commercial_agreement", { p_agreement_id: id, p_effective_from: effectiveFrom, p_change_reason: changeReason, p_name: name || null, p_end_date: endDate || null });
-  return error ? { success: false, error: error.message } : { success: true, versionNumber: Number(data) };
-}
-
-export async function renewAgreement(id: string, newEndDate?: string) {
-  const { supabase } = await requireAdminSession();
-  const { data, error } = await (supabase as Db).rpc("renew_commercial_agreement", { p_agreement_id: id, p_new_end_date: newEndDate || null });
-  return error ? { success: false, error: error.message } : { success: true, endDate: String(data) };
 }
 
 export async function reassignAgreementOwner(
@@ -311,16 +198,6 @@ export async function reassignAgreementOwner(
   return { success: true };
 }
 
-export async function processDueAgreementBilling(): Promise<{ success: boolean; generated: number; error?: string }> {
-  const { supabase, session } = await requireAdminSession();
-  const db = supabase as Db;
-  const { data, error } = await db.rpc("process_due_billing_schedules", { p_now: new Date().toISOString().slice(0, 10), p_limit: 100 });
-  if (error) return { success: false, generated: 0, error: error.message };
-  const generated = Number(data || 0);
-  await recordAudit({ action: "PROCESS_DUE_AGREEMENT_BILLING", entityType: "AGREEMENT", metadata: { generated, actor: session.profile.email } });
-  return { success: true, generated };
-}
-
 export async function invoiceBillingOccurrence(occurrenceId: string): Promise<{ success: boolean; invoiceId?: string; error?: string }> {
   const { supabase } = await requireAdminSession();
   const { data, error } = await (supabase as Db).rpc("invoice_from_billing_occurrence", { p_occurrence_id: occurrenceId });
@@ -346,13 +223,4 @@ export async function getBillingExecutionJobs(limit = 15) {
     started_at: string;
     completed_at: string | null;
   }[];
-}
-
-export async function getAgreementMetrics() {
-  const agreements = await getAgreements();
-  const active = agreements.filter((a) => a.status === "ACTIVE");
-  const monthlyRunRate = active.flatMap((a) => a.components).filter((c) => c.frequency === "MONTHLY" && c.status === "ACTIVE").reduce((sum, c) => sum + c.amountPaise * c.quantity, 0);
-  const annualRunRate = active.flatMap((a) => a.components).filter((c) => c.frequency === "YEARLY" && c.status === "ACTIVE").reduce((sum, c) => sum + c.amountPaise * c.quantity, 0);
-  const occurrences = agreements.flatMap((a) => a.occurrences).filter((o) => o.state === "ELIGIBLE");
-  return { activeAgreements: active.length, activeSubscriptions: active.filter((a) => a.arrangementType === "SAAS").length, monthlyRunRatePaise: monthlyRunRate, annualRunRatePaise: annualRunRate, upcomingCharges: occurrences.length, upcomingChargesPaise: occurrences.reduce((sum, o) => sum + o.amountPaise, 0), expiredAgreements: agreements.filter((a) => a.status === "EXPIRED").length };
 }

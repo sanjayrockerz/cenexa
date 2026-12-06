@@ -36,7 +36,7 @@ const REPORT_OPTIONS: { value: ReportKind; label: string }[] = [
   { value: "EXPENSES_BUDGET", label: "Expenses & Budget vs Actual" },
   { value: "WORKER_PAY", label: "Worker Payroll (MFA Protected)" },
   { value: "REFERRALS", label: "Referral Commissions" },
-  { value: "CLIENT_SPEND", label: "Client Advertising Expenditure" },
+  { value: "CLIENT_SPEND", label: "Historical Client Funds Reconciliation" },
   { value: "PROFIT_LOSS", label: "Profit & Loss" },
 ];
 

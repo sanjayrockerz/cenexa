@@ -7,7 +7,6 @@ import { getInquiries } from "./inquiries";
 import { getCalendarEvents } from "./calendar";
 import { getInternshipApplications } from "./internships";
 import { getWorkerPayrollSummaries } from "./payroll";
-import { getClientSpends } from "./client-spend";
 import { recordAudit } from "./audit";
 
 export interface SystemAlert {
@@ -73,7 +72,6 @@ export async function getSystemAlerts(): Promise<{
     meetings,
     applications,
     payrollSummaries,
-    clientSpends,
     { data: stateRows },
     { data: settingsRow },
     { data: emiInstRows },
@@ -88,7 +86,6 @@ export async function getSystemAlerts(): Promise<{
     getCalendarEvents().catch(() => []),
     getInternshipApplications().catch(() => []),
     getWorkerPayrollSummaries().catch(() => []),
-    getClientSpends().catch(() => []),
     supabase.from("notification_states").select("alert_key, state, snoozed_until"),
     supabase.from("agency_settings").select("reminder_lead_days, overdue_escalation_days, popup_alarm_enabled, sound_alarm_enabled, snooze_duration_minutes").limit(1).maybeSingle(),
     supabase.from("emi_instalments").select("id, emi_id, instalment_number, due_date, amount_paise, status").neq("status", "PAID"),
@@ -323,39 +320,6 @@ export async function getSystemAlerts(): Promise<{
     });
   }
 
-  const fundByCustomer = new Map<string, { name: string; deposited: number; spent: number }>();
-  for (const sp of clientSpends) {
-    if (sp.fundingType !== "PASS_THROUGH_FUND" || !sp.customerId) continue;
-    const custName = sp.customerName || "Customer";
-    const cur = fundByCustomer.get(sp.customerId) || { name: custName, deposited: 0, spent: 0 };
-    cur.deposited += sp.budgetDepositedPaise || 0;
-    cur.spent += sp.amountPaise || 0;
-    fundByCustomer.set(sp.customerId, cur);
-  }
-  for (const [cid, f] of fundByCustomer.entries()) {
-    const rem = f.deposited - f.spent;
-    if (f.deposited > 0 && rem < 500000) {
-      upcomingDueCount++;
-      const desc = `Remaining client ad fund ₹${(Math.max(0, rem) / 100).toLocaleString("en-IN")}`;
-      alerts.push({
-        id: `alert-fund-${cid}`,
-        category: "UPCOMING_DUE",
-        type: "UPCOMING_DUE",
-        stateTag: "UPCOMING",
-        severity: "WARNING",
-        customerId: cid,
-        title: `Low Ad Fund: ${f.name}`,
-        subtitle: desc,
-        description: desc,
-        amountPaise: Math.max(0, rem),
-        entityId: cid,
-        href: "/admin/management/client-spend",
-        link: "/admin/management/client-spend",
-        timestamp: todayStr,
-      });
-    }
-  }
-
   for (const emi of (emiInstRows || []) as { id: string; emi_id: string; instalment_number: number; due_date: string; amount_paise: number }[]) {
     if (emi.due_date <= leadLimitStr) {
       const isOvd = emi.due_date < todayStr;
@@ -384,7 +348,7 @@ export async function getSystemAlerts(): Promise<{
     if (ag.end_date <= leadLimitStr) {
       const isOvd = ag.end_date < todayStr;
       const isToday = ag.end_date === todayStr;
-      const desc = `Agreement ${ag.agreement_code} ends ${ag.end_date}.`;
+      const desc = `Scheduled service term ${ag.agreement_code} ends ${ag.end_date}.`;
       alerts.push({
         id: `alert-agr-ren-${ag.id}`,
         category: "AGREEMENT_RENEWAL",
@@ -395,11 +359,11 @@ export async function getSystemAlerts(): Promise<{
         customerId: ag.customer_id,
         entityId: ag.id,
         entityCode: ag.agreement_code,
-        href: "/admin/commercial/agreements",
-        link: "/admin/commercial/agreements",
+        href: `/admin/customers/${encodeURIComponent(ag.customer_id)}`,
+        link: `/admin/customers/${encodeURIComponent(ag.customer_id)}`,
         dueDate: ag.end_date,
         timestamp: ag.end_date,
-        title: `Renewal Due: ${ag.name}`,
+        title: `Service renewal due: ${ag.name}`,
         subtitle: desc,
         description: desc,
       });

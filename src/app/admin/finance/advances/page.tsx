@@ -28,8 +28,7 @@ export default function AdvancesPage() {
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
   const [businessDivision, setBusinessDivision] = useState<"WEB_DEV" | "DIGITAL_MKT">("DIGITAL_MKT");
   const [projectId, setProjectId] = useState("");
-  const [agreementId, setAgreementId] = useState("");
-  const [relationshipOptions, setRelationshipOptions] = useState<AdvanceRelationshipOptions>({ projects: [], agreements: [] });
+  const [relationshipOptions, setRelationshipOptions] = useState<AdvanceRelationshipOptions>({ projects: [] });
   const [relationshipOptionsError, setRelationshipOptionsError] = useState<string | null>(null);
   const [totalOrderRupees, setTotalOrderRupees] = useState(0);
   const [depositRupees, setDepositRupees] = useState(0);
@@ -88,7 +87,7 @@ export default function AdvancesPage() {
     setRelationshipOptionsError(null);
     getAdvanceRelationshipOptions(selectedCustomerId)
       .then((options) => { if (!cancelled) setRelationshipOptions(options); })
-      .catch((error) => { if (!cancelled) setRelationshipOptionsError(error instanceof Error ? error.message : "Could not load linked projects and agreements."); });
+      .catch((error) => { if (!cancelled) setRelationshipOptionsError(error instanceof Error ? error.message : "Could not load linked projects."); });
     return () => { cancelled = true; };
   }, [isModalOpen, selectedCustomerId]);
 
@@ -109,7 +108,6 @@ export default function AdvancesPage() {
     setDepositReceived(false);
     setDepositReference("");
     setProjectId("");
-    setAgreementId("");
     setFutureInstalments([{ amountRupees: Math.max(0, totalOrderRupees - depositRupees), dueDate: balanceDueDate }]);
     createRequestKey.current = null;
     setIsModalOpen(true);
@@ -129,7 +127,6 @@ export default function AdvancesPage() {
       idempotencyKey: createRequestKey.current || (createRequestKey.current = crypto.randomUUID()),
       customerId: selectedCustomerId,
       projectId: projectId || undefined,
-      agreementId: agreementId || undefined,
       businessDivision,
       totalOrderValuePaise: rupeesToPaise(totalOrderRupees),
       initialReceiptReference: depositReference,
@@ -492,7 +489,7 @@ export default function AdvancesPage() {
               }}
               className="space-y-3 text-xs"
             >
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3">
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Total Order Value (₹)</label>
                   <NumericInput
@@ -619,7 +616,6 @@ export default function AdvancesPage() {
                       const customerId = e.target.value;
                       setSelectedCustomerId(customerId);
                       setProjectId("");
-                      setAgreementId("");
                       const allowed = customers.find((customer) => customer.id === customerId)?.businessDivisions || [];
                       if (allowed.length && !allowed.includes(businessDivision)) setBusinessDivision(allowed[0]);
                     }}
@@ -646,7 +642,7 @@ export default function AdvancesPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">Linked project (optional)</label>
                   <select value={projectId} onChange={(event) => setProjectId(event.target.value)} className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white">
@@ -656,16 +652,7 @@ export default function AdvancesPage() {
                     ))}
                   </select>
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Linked agreement (optional)</label>
-                  <select value={agreementId} onChange={(event) => setAgreementId(event.target.value)} className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white">
-                    <option value="">No agreement link</option>
-                    {relationshipOptions.agreements.filter((agreement) => agreement.businessDivision === businessDivision).map((agreement) => (
-                      <option key={agreement.id} value={agreement.id}>{agreement.agreementCode} · {agreement.name}</option>
-                    ))}
-                  </select>
-                </div>
-                {relationshipOptionsError && <p className="col-span-2 text-xs text-rose-600" role="alert">{relationshipOptionsError}</p>}
+                {relationshipOptionsError && <p className="text-xs text-rose-600" role="alert">{relationshipOptionsError}</p>}
               </div>
 
               <div className="grid grid-cols-2 gap-3">

@@ -13,7 +13,6 @@ const files = {
   advanceData: await readFile(new URL("../src/lib/data/advances.ts", import.meta.url), "utf8"),
   referralSql: await readFile(new URL("../supabase/migrations/20261207000011_idempotent_referral_payouts.sql", import.meta.url), "utf8"),
   partnerSql: await readFile(new URL("../supabase/migrations/20261207000012_idempotent_referral_partner_creation.sql", import.meta.url), "utf8"),
-  clientSpend: await readFile(new URL("../src/app/admin/management/client-spend/page.tsx", import.meta.url), "utf8"),
   workers: await readFile(new URL("../src/app/admin/management/workers/page.tsx", import.meta.url), "utf8"),
   projects: await readFile(new URL("../src/app/admin/projects/page.tsx", import.meta.url), "utf8"),
   invoiceForm: await readFile(new URL("../src/app/admin/finance/invoices/new/page.tsx", import.meta.url), "utf8"),
@@ -34,8 +33,6 @@ assert.match(files.referralSql, /referral_payouts_idempotency_key_uidx[\s\S]*?pe
   "referral payouts must be idempotent and serialized in the database");
 assert.match(files.partnerSql, /referral_partners_idempotency_key_uidx/,
   "referral partner creation must be protected against duplicate retries");
-assert.match(files.clientSpend, /recoveryRequestKey\.current \|\| \(recoveryRequestKey\.current = crypto\.randomUUID\(\)\)/,
-  "recoverable client-spend requests should retain a stable key on retry");
 assert.match(files.advances, /Audited duplicate advance correction[\s\S]*?does not create a cash refund/i,
   "advance correction must disclose that no cash refund is created");
 assert.match(files.advanceData, /correct_duplicate_advance_atomic/,
@@ -61,4 +58,4 @@ assert.match(files.invoiceForm, /submitLock\.current\) return/,
   "rapid invoice submissions must be blocked synchronously");
 assert.match(files.invoiceForm, /idempotencyKey: invoiceRequestKey\.current \|\| \(invoiceRequestKey\.current = crypto\.randomUUID\(\)\)/,
   "invoice creation retries must carry a stable request key to the server action");
-console.log("PASS: Payment, expense, payroll, client recovery and referral payout retries retain stable request keys; DB idempotency protects payments and referral payouts.");
+console.log("PASS: Payment, expense, payroll and referral payout retries retain stable request keys; DB idempotency protects payments and referral payouts.");

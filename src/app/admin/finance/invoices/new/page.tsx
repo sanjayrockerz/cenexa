@@ -14,11 +14,11 @@ import {
   AlertCircle,
   Loader2,
 } from "lucide-react";
-import { CustomerEntity, ServiceEntity, ProjectEntity, CommercialAgreementEntity } from "@/types/admin";
+import { CustomerEntity, ServiceEntity, ProjectEntity } from "@/types/admin";
 import { getCustomers } from "@/lib/data/customers";
 import { getServices } from "@/lib/data/services";
 import { getProjects } from "@/lib/data/projects";
-import { getAgreements } from "@/lib/data/agreements";
+import { getEligibleBillingOccurrences, type ScheduledBillingOption } from "@/lib/data/billing-occurrences";
 import { getAgencySettings } from "@/lib/data/settings";
 import { createInvoice, getInvoiceById, updateDraftInvoice } from "@/lib/data/invoices";
 import { saveCustomFieldValues } from "@/lib/data/custom-fields";
@@ -31,13 +31,14 @@ export default function NewInvoiceWorkspacePage() {
   const searchParams = useSearchParams();
   const draftId = searchParams.get("draftId");
   const initialCustomerId = searchParams.get("customerId");
+  const initialProjectId = searchParams.get("projectId");
   const initialInvoiceType = searchParams.get("invoiceType");
   const returnTo = searchParams.get("returnTo");
 
   const [customers, setCustomers] = useState<CustomerEntity[]>([]);
   const [services, setServices] = useState<ServiceEntity[]>([]);
   const [projects, setProjects] = useState<ProjectEntity[]>([]);
-  const [agreements, setAgreements] = useState<CommercialAgreementEntity[]>([]);
+  const [billingOccurrences, setBillingOccurrences] = useState<ScheduledBillingOption[]>([]);
   const [customerSearch, setCustomerSearch] = useState("");
   const [loading, setLoading] = useState(true);
 
@@ -45,7 +46,6 @@ export default function NewInvoiceWorkspacePage() {
   const [invoiceType, setInvoiceType] = useState<"TAX_INVOICE" | "ADVANCE_INVOICE" | "CREDIT">("TAX_INVOICE");
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
   const [selectedProjectId, setSelectedProjectId] = useState("");
-  const [selectedAgreementId, setSelectedAgreementId] = useState("");
   const [issueDate, setIssueDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [dueDate, setDueDate] = useState(() => {
     const d = new Date();
@@ -103,11 +103,11 @@ export default function NewInvoiceWorkspacePage() {
   useEffect(() => {
     async function loadMasterData() {
       try {
-        const [cusRes, srvRes, prjRes, agRes, settingsRes] = await Promise.all([
+        const [cusRes, srvRes, prjRes, occurrences, settingsRes] = await Promise.all([
           getCustomers(),
           getServices(),
           getProjects(),
-          getAgreements().catch(() => []),
+          getEligibleBillingOccurrences().catch(() => []),
           getAgencySettings().catch(() => null),
         ]);
         if (settingsRes) {
@@ -117,12 +117,13 @@ export default function NewInvoiceWorkspacePage() {
         setCustomers(cusRes.customers);
         setServices(srvRes);
         setProjects(prjRes);
-        setAgreements(agRes);
+        setBillingOccurrences(occurrences);
 
         if (draftId) {
           const draft = await getInvoiceById(draftId);
           if (draft && draft.status === "DRAFT") {
             setSelectedCustomerId(draft.customerId);
+            setSelectedProjectId(draft.projectId || "");
             setInvoiceType(draft.invoiceType === "CREDIT" ? "CREDIT" : draft.invoiceType === "ADVANCE_INVOICE" ? "ADVANCE_INVOICE" : "TAX_INVOICE");
             setIssueDate(draft.issueDate);
             setDueDate(draft.dueDate);
@@ -156,13 +157,14 @@ export default function NewInvoiceWorkspacePage() {
           } else if (cusRes.customers.length > 0) {
             setSelectedCustomerId(cusRes.customers[0].id);
           }
+          if (initialProjectId) setSelectedProjectId(initialProjectId);
         }
       } finally {
         setLoading(false);
       }
     }
     loadMasterData();
-  }, [draftId, initialCustomerId, initialInvoiceType]);
+  }, [draftId, initialCustomerId, initialInvoiceType, initialProjectId]);
 
   const filteredCustomers = customers.filter((c) => {
     if (!customerSearch.trim()) return true;
@@ -175,9 +177,7 @@ export default function NewInvoiceWorkspacePage() {
   });
   const selectedCustomer = customers.find((c) => c.id === selectedCustomerId) || customers[0];
   const customerProjects = projects.filter((p) => p.customerId === selectedCustomer?.id);
-  const customerAgreements = agreements.filter((a) => a.customerId === selectedCustomer?.id);
-  const selectedAgreement = agreements.find((a) => a.id === selectedAgreementId);
-  const eligibleOccurrences = (selectedAgreement?.occurrences || []).filter((o) => o.state === "ELIGIBLE");
+  const eligibleOccurrences = billingOccurrences.filter((occurrence) => occurrence.customerId === selectedCustomer?.id);
   const selectedProject = projects.find((p) => p.id === selectedProjectId);
 
   const handleImportOccurrence = (occurrenceId: string) => {
@@ -190,7 +190,7 @@ export default function NewInvoiceWorkspacePage() {
         {
           id: `occ-${occ.id}`,
           occurrenceId: occ.id,
-          description: `${selectedAgreement?.name || "Commercial Charge"} (${occ.servicePeriodStart} to ${occ.servicePeriodEnd})`,
+          description: `${occ.description} (${occ.servicePeriodStart} to ${occ.servicePeriodEnd})`,
           timeline: "One-time",
           quantity: 1,
           rate: occ.amountPaise / 100,
@@ -302,7 +302,6 @@ export default function NewInvoiceWorkspacePage() {
         idempotencyKey: invoiceRequestKey.current || (invoiceRequestKey.current = crypto.randomUUID()),
         customerId: selectedCustomerId,
         projectId: selectedProjectId || undefined,
-        agreementId: selectedAgreementId || undefined,
         businessDivision: division,
         invoiceType: (invoiceType === "CREDIT" ? "CREDIT" : invoiceType === "ADVANCE_INVOICE" ? "ADVANCE_INVOICE" : "TAX_INVOICE") as "TAX_INVOICE" | "ADVANCE_INVOICE" | "CREDIT",
         items: items.map((i) => ({
@@ -488,7 +487,6 @@ export default function NewInvoiceWorkspacePage() {
                 onChange={(e) => {
                   setSelectedCustomerId(e.target.value);
                   setSelectedProjectId("");
-                  setSelectedAgreementId("");
                 }}
                 className="w-full h-11 px-3.5 rounded-xl border border-slate-200 text-xs text-slate-800 bg-white focus:outline-none focus:border-[#124BFF] focus:ring-2 focus:ring-[#124BFF]/20 transition-all cursor-pointer font-medium"
               >
@@ -508,7 +506,7 @@ export default function NewInvoiceWorkspacePage() {
 
             <div className="space-y-1.5">
               <label className="block text-xs font-semibold text-slate-700">
-                Project &amp; Commercial Agreement
+                Project and scheduled charges
               </label>
               <select
                 value={selectedProjectId}
@@ -522,18 +520,6 @@ export default function NewInvoiceWorkspacePage() {
                   </option>
                 ))}
               </select>
-              <select
-                value={selectedAgreementId}
-                onChange={(e) => setSelectedAgreementId(e.target.value)}
-                className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-xs text-slate-800 bg-white"
-              >
-                <option value="">No Commercial Agreement</option>
-                {customerAgreements.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.agreementCode} — {a.name}
-                  </option>
-                ))}
-              </select>
               {eligibleOccurrences.length > 0 && (
                 <select
                   defaultValue=""
@@ -543,10 +529,10 @@ export default function NewInvoiceWorkspacePage() {
                   }}
                   className="w-full h-9 px-3 rounded-lg border border-blue-200 bg-blue-50 text-xs text-[#124BFF] font-semibold mt-1"
                 >
-                  <option value="">+ Import Eligible Billing Occurrence ({eligibleOccurrences.length})</option>
+                  <option value="">+ Import Scheduled Service Charge ({eligibleOccurrences.length})</option>
                   {eligibleOccurrences.map((o) => (
                     <option key={o.id} value={o.id}>
-                      {o.triggerKey} — ₹{(o.amountPaise / 100).toLocaleString("en-IN")} (Due {o.dueDate})
+                      {o.description} · {o.triggerKey} — ₹{(o.amountPaise / 100).toLocaleString("en-IN")} (Due {o.dueDate})
                     </option>
                   ))}
                 </select>

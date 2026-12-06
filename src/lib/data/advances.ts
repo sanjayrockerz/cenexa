@@ -37,29 +37,22 @@ export type CreateAdvanceOrderInput = z.input<typeof createAdvanceOrderSchema>;
 
 export interface AdvanceRelationshipOptions {
   projects: Array<{ id: string; code: string; name: string; businessDivision: "WEB_DEV" | "DIGITAL_MKT" }>;
-  agreements: Array<{ id: string; agreementCode: string; name: string; businessDivision: "WEB_DEV" | "DIGITAL_MKT" }>;
 }
 
 export async function getAdvanceRelationshipOptions(customerId: string): Promise<AdvanceRelationshipOptions> {
   const { supabase } = await requireAdminSession();
-  const [{ data: projects, error: projectError }, { data: agreements, error: agreementError }] = await Promise.all([
-    supabase.from("projects").select("id, code, name, business_division").eq("customer_id", customerId).order("created_at", { ascending: false }),
-    supabase.from("commercial_agreements").select("id, agreement_code, name, business_division").eq("customer_id", customerId).in("status", ["DRAFT", "ACTIVE", "PAUSED"]).order("created_at", { ascending: false }),
-  ]);
+  const { data: projects, error: projectError } = await supabase
+    .from("projects")
+    .select("id, code, name, business_division")
+    .eq("customer_id", customerId)
+    .order("created_at", { ascending: false });
   if (projectError) throw new Error(`Failed to load customer projects: ${projectError.message}`);
-  if (agreementError) throw new Error(`Failed to load customer agreements: ${agreementError.message}`);
   return {
     projects: ((projects || []) as Record<string, unknown>[]).map((project) => ({
       id: String(project.id),
       code: String(project.code),
       name: String(project.name),
       businessDivision: String(project.business_division) as "WEB_DEV" | "DIGITAL_MKT",
-    })),
-    agreements: ((agreements || []) as Record<string, unknown>[]).map((agreement) => ({
-      id: String(agreement.id),
-      agreementCode: String(agreement.agreement_code),
-      name: String(agreement.name),
-      businessDivision: String(agreement.business_division) as "WEB_DEV" | "DIGITAL_MKT",
     })),
   };
 }

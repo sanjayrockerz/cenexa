@@ -222,9 +222,6 @@ export default function CustomerDetailPage() {
         <Link href={`/admin/projects?customerId=${customer.id}`} className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-semibold hover:bg-slate-800">
           + Create Project
         </Link>
-        <Link href={`/admin/commercial/agreements?customerId=${customer.id}`} className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50">
-          + Create Agreement
-        </Link>
         <Link href={`/admin/finance/invoices/new?customerId=${customer.id}`} className="px-3 py-1.5 rounded-lg bg-[#124BFF] text-white font-semibold hover:bg-blue-700">
           + Create Invoice
         </Link>
@@ -246,24 +243,18 @@ export default function CustomerDetailPage() {
         <Link href={`/admin/system/notifications?customerId=${customer.id}`} className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50">
           Add Follow-up
         </Link>
-        <Link href={`/admin/management/client-spend?customerId=${customer.id}&action=funds`} className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50">
-          Record Client Funds
-        </Link>
-        <Link href={`/admin/management/client-spend?customerId=${customer.id}&action=spend`} className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50">
-          Record Client Expenditure
-        </Link>
       </div>
 
       <div className="flex items-center gap-1 border-b border-slate-200 overflow-x-auto text-xs font-semibold pb-px">
         {[
           { key: "OVERVIEW", label: "Overview" },
           { key: "PROJECTS", label: `Projects (${projects.length})` },
-          { key: "AGREEMENTS", label: `Agreements (${agreements.length})` },
+          { key: "AGREEMENTS", label: `Service Terms History (${agreements.length})` },
           { key: "INVOICES", label: `Invoices (${invoices.length})` },
           { key: "PAYMENTS", label: `Payments (${payments.length})` },
           { key: "ADVANCES", label: `Advances & EMI (${advances.length + emiPlans.length})` },
           { key: "REFUNDS", label: `Refunds (${refunds.length})` },
-          { key: "EXPENSES", label: `Expenses & Ad Funds (${expenses.length + clientSpends.length})` },
+          { key: "EXPENSES", label: `Expenses & Legacy Funds (${expenses.length + clientSpends.length})` },
           { key: "MEETINGS", label: `Meetings (${meetings.length})` },
           { key: "ACTIVITY", label: `Activity (${customerAuditHistory.length})` },
         ].map((tab) => (
@@ -338,7 +329,7 @@ export default function CustomerDetailPage() {
               </h3>
               <div className="space-y-2 text-xs">
                 <div className="flex justify-between py-1.5 border-b border-slate-100">
-                  <span className="text-slate-500">Active Projects / Agreements:</span>
+                  <span className="text-slate-500">Active Projects / Service Schedules:</span>
                   <span className="font-bold text-slate-800">{projects.length} / {agreements.filter((a) => a.status === "ACTIVE").length}</span>
                 </div>
                 <div className="flex justify-between py-1.5 border-b border-slate-100">
@@ -578,11 +569,15 @@ export default function CustomerDetailPage() {
           </div>
         )}
 
-        {/* Tab: Commercial Agreements & Subscriptions */}
+        {/* Historical terms stay visible for records and billing traceability; no new terms are created here. */}
         {activeTab === "AGREEMENTS" && (
           <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+            <div>
+              <h3 className="font-bold text-sm text-[#0B1F40]">Historical service terms and billing schedules</h3>
+              <p className="mt-1 text-xs text-slate-500">Existing records remain available for financial history. New billing is configured from services, projects and invoices.</p>
+            </div>
             {agreements.length === 0 ? (
-              <p className="text-xs text-slate-400 text-center py-6">No commercial agreements linked to this customer.</p>
+              <p className="text-xs text-slate-400 text-center py-6">No historical service terms are linked to this customer.</p>
             ) : (
               agreements.map((ag) => (
                 <div key={ag.id} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
@@ -599,6 +594,9 @@ export default function CustomerDetailPage() {
                     <span>Start: {ag.startDate}</span>
                     {ag.endDate && <span>End: {ag.endDate}</span>}
                   </div>
+                  <a href={`/api/admin/agreements/${ag.id}/pdf`} className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#124BFF] hover:underline">
+                    <Download size={12} /> Download saved document
+                  </a>
                   <div className="space-y-1 pt-1">
                     {ag.components.map((c) => (
                       <div key={c.id} className="flex justify-between text-[11px] text-slate-700">
@@ -637,7 +635,7 @@ export default function CustomerDetailPage() {
           </div>
         )}
 
-        {/* Tab 6: Expenses & Client Advertising Funds */}
+        {/* Existing legacy fund history remains readable for reconciliation. */}
         {activeTab === "EXPENSES" && (
           <div className="space-y-4">
             <div className="p-5 bg-white rounded-xl border border-slate-200 space-y-3 text-xs">
@@ -654,7 +652,7 @@ export default function CustomerDetailPage() {
               )}
             </div>
             <div className="p-5 bg-white rounded-xl border border-slate-200 space-y-3 text-xs">
-              <h3 className="font-bold uppercase tracking-wider text-[#0B1F40]">Client Advertising Funds (Pass-Through &amp; Recoverable) ({clientSpends.length})</h3>
+              <h3 className="font-bold uppercase tracking-wider text-[#0B1F40]">Historical Client Funds &amp; Recoveries (read only) ({clientSpends.length})</h3>
               {clientSpends.length === 0 ? (
                 <p className="text-slate-400">No client advertising fund entries recorded.</p>
               ) : (
