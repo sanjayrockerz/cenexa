@@ -93,7 +93,7 @@ export function CenexaFooter() {
               <Logo invert />
             </Link>
             <p className="text-sm text-slate-300 leading-relaxed max-w-xs">
-              Websites, software, AI and digital marketing for growing businesses worldwide.
+              Cenexa Systems. Websites, software, AI and digital marketing for growing businesses worldwide.
             </p>
             <div className="pt-1">
               <a

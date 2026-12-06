@@ -4,7 +4,8 @@ import { createInquiry } from "@/lib/data/inquiries";
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const { fullName, businessName, email, phone, country, budget, services, message } = body;
+    const { fullName: submittedFullName, name, businessName, email, phone, country, budget, services, message } = body;
+    const fullName = submittedFullName ?? name;
 
     if (!fullName || !fullName.trim() || !phone || !phone.trim() || !message || !message.trim()) {
       return NextResponse.json(
