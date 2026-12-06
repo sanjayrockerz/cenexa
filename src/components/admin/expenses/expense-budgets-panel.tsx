@@ -10,6 +10,7 @@ import {
 import { upsertExpenseBudget } from "@/lib/data/detailed-reports";
 import { formatPaise, rupeesToPaise } from "@/types/admin";
 import { NumericInput } from "@/components/ui/numeric-input";
+import { ConfirmActionDialog } from "@/components/admin/confirm-action-dialog";
 
 const CATEGORIES = ["RENT", "SOFTWARE", "OWN_ADS", "TRAVEL", "UTILITIES", "SALARIES", "TOOLS", "OTHER"];
 const DIVISIONS = ["COMBINED", "WEB_DEV", "DIGITAL_MKT", "SHARED"] as const;
@@ -25,6 +26,9 @@ export function ExpenseBudgetsPanel() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ExpenseBudgetRow | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   const load = useCallback(async () => {
     const rows = await getExpenseBudgets({
@@ -60,10 +64,16 @@ export function ExpenseBudgetsPanel() {
     }
   }
 
-  async function handleDelete(id: string) {
-    if (!window.confirm("Remove this budget record?")) return;
-    await deleteExpenseBudget(id);
-    await load();
+  async function handleDelete(reason?: string) {
+    if (!deleteTarget || !reason || deleteBusy) return;
+    setDeleteBusy(true); setDeleteError("");
+    try {
+      await deleteExpenseBudget(deleteTarget.id, reason);
+      setDeleteTarget(null);
+      await load();
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : "Could not remove the budget.");
+    } finally { setDeleteBusy(false); }
   }
 
   return (
@@ -212,7 +222,7 @@ export function ExpenseBudgetsPanel() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleDelete(b.id)}
+                      onClick={() => { setDeleteError(""); setDeleteTarget(b); }}
                       className="text-rose-600 hover:underline inline-flex items-center gap-0.5"
                     >
                       <Trash2 size={12} />
@@ -224,6 +234,17 @@ export function ExpenseBudgetsPanel() {
           </tbody>
         </table>
       </div>
+      <ConfirmActionDialog
+        open={Boolean(deleteTarget)}
+        action="Remove"
+        recordName="expense budget"
+        reference={deleteTarget ? `${deleteTarget.category} · ${deleteTarget.businessDivision} · ${deleteTarget.periodMonth} · ${formatPaise(deleteTarget.budgetPaise)}` : undefined}
+        consequence="This removes a planning target and its variance row. It does not change company expenses or cash transactions. The reason will be stored in the audit log."
+        busy={deleteBusy}
+        error={deleteError}
+        onCancel={() => { if (!deleteBusy) setDeleteTarget(null); }}
+        onConfirm={handleDelete}
+      />
     </div>
   );
 }

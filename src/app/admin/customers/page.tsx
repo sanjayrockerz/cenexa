@@ -3,6 +3,10 @@
 import { useState, useEffect, useMemo, useTransition } from "react";
 import Link from "next/link";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
+import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
+import { ConfirmActionDialog } from "@/components/admin/confirm-action-dialog";
+import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
+import { buildCsv } from "@/lib/admin-controls/csv";
 import { CustomerEntity } from "@/types/admin";
 import {
   getCustomers,
@@ -10,6 +14,7 @@ import {
   updateCustomer,
   archiveCustomer,
   restoreCustomer,
+  getCustomersForExport,
   CustomerInput,
 } from "@/lib/data/customers";
 import { saveCustomFieldValues } from "@/lib/data/custom-fields";
@@ -18,7 +23,6 @@ import { NumericInput } from "@/components/ui/numeric-input";
 import { getReferralPartners, type ExtendedReferralPartnerEntity } from "@/lib/data/referrals";
 import {
   Users,
-  Search,
   Eye,
   Edit2,
   Archive,
@@ -43,6 +47,10 @@ export default function CustomersPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState<CustomerEntity | null>(null);
   const [isPending, startTransition] = useTransition();
+  const [archiveTarget, setArchiveTarget] = useState<CustomerEntity | null>(null);
+  const [archiveBusy, setArchiveBusy] = useState(false);
+  const [archiveError, setArchiveError] = useState("");
+  const [exportBusy, setExportBusy] = useState(false);
 
   // Form Fields
   const [companyName, setCompanyName] = useState("");
@@ -85,6 +93,8 @@ export default function CustomersPage() {
     setTotalCount(res.total);
     setTotalPages(res.totalPages);
   };
+
+  useAdminRefresh(fetchCustomers);
 
   useEffect(() => {
     fetchCustomers();
@@ -217,11 +227,41 @@ export default function CustomersPage() {
   const handleToggleArchive = async (c: CustomerEntity, e: React.MouseEvent) => {
     e.stopPropagation();
     if (c.status === "ACTIVE") {
-      await archiveCustomer(c.id);
+      setArchiveError("");
+      setArchiveTarget(c);
     } else {
       await restoreCustomer(c.id);
+      await fetchCustomers();
     }
-    fetchCustomers();
+  };
+
+  const confirmArchive = async (reason?: string) => {
+    if (!archiveTarget || !reason || archiveBusy) return;
+    setArchiveBusy(true);
+    setArchiveError("");
+    try {
+      const result = await archiveCustomer(archiveTarget.id, reason);
+      if (!result.success) { setArchiveError(result.error || "Could not archive the customer."); return; }
+      setArchiveTarget(null);
+      await fetchCustomers();
+    } catch (error) {
+      setArchiveError(error instanceof Error ? error.message : "Could not archive the customer.");
+    } finally { setArchiveBusy(false); }
+  };
+
+  const exportFilteredCustomers = async () => {
+    if (exportBusy) return;
+    setExportBusy(true);
+    try {
+      const rows = await getCustomersForExport({ query, division: divisionFilter, status: statusFilter });
+      const csv = buildCsv([
+        ["Customer Code", "Company", "Contact", "Phone", "Email", "Division", "Status", "Registered"],
+        ...rows.map((customer) => [customer.code, customer.companyName, customer.contactPerson, customer.phone, customer.email, customer.businessDivisions.join(" / "), customer.status, customer.createdAt]),
+      ]);
+      const url = URL.createObjectURL(new Blob(["\\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+      const anchor = document.createElement("a"); anchor.href = url; anchor.download = "cenexa-customers-filtered.csv"; anchor.click(); URL.revokeObjectURL(url);
+    } catch (error) { setFormError(error instanceof Error ? error.message : "Customer export failed."); }
+    finally { setExportBusy(false); }
   };
 
   const toggleDivision = (div: "WEB_DEV" | "DIGITAL_MKT") => {
@@ -239,7 +279,7 @@ export default function CustomersPage() {
       { label: "Total Customers", value: String(totalCount) },
       { label: "Active Clients", value: String(customers.filter((c) => c.status === "ACTIVE").length) },
       { label: "Both Divisions", value: String(customers.filter((c) => c.businessDivisions.length > 1).length) },
-      { label: "Sequential ID", value: "CUS-0001 (Atomic)" },
+      { label: "Customer codes", value: "CUS001 (Sequential)" },
     ];
   }, [totalCount, customers]);
 
@@ -253,79 +293,19 @@ export default function CustomersPage() {
       stats={stats}
     >
       <div className="space-y-4">
-        {/* Search & Filter Toolbar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-white rounded-xl border border-slate-200">
-          <div className="flex flex-wrap items-center gap-2 flex-1">
-            <div className="relative w-full sm:w-64">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Search by name, code, contact or email..."
-                value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  setCurrentPage(1);
-                }}
-                className="w-full h-8 pl-8 pr-3 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-[#124BFF]"
-              />
-            </div>
-
-            <div className="inline-flex p-0.5 bg-slate-100 rounded-lg border border-slate-200 text-xs font-semibold">
-              <button
-                type="button"
-                onClick={() => {
-                  setDivisionFilter("COMBINED");
-                  setCurrentPage(1);
-                }}
-                className={`px-2.5 py-1 rounded-md transition-all ${
-                  divisionFilter === "COMBINED" ? "bg-white text-[#124BFF] shadow-2xs font-bold" : "text-slate-600"
-                }`}
-              >
-                Combined
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setDivisionFilter("WEB_DEV");
-                  setCurrentPage(1);
-                }}
-                className={`px-2.5 py-1 rounded-md transition-all ${
-                  divisionFilter === "WEB_DEV" ? "bg-white text-[#124BFF] shadow-2xs font-bold" : "text-slate-600"
-                }`}
-              >
-                Web Dev
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setDivisionFilter("DIGITAL_MKT");
-                  setCurrentPage(1);
-                }}
-                className={`px-2.5 py-1 rounded-md transition-all ${
-                  divisionFilter === "DIGITAL_MKT" ? "bg-white text-[#124BFF] shadow-2xs font-bold" : "text-slate-600"
-                }`}
-              >
-                Digital Mkt
-              </button>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <select
-              value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value as "ACTIVE" | "INACTIVE" | "ARCHIVED" | "ALL");
-                setCurrentPage(1);
-              }}
-              className="h-8 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:outline-none"
-            >
-              <option value="ACTIVE">Active Clients</option>
-              <option value="INACTIVE">Inactive Clients</option>
-              <option value="ARCHIVED">Archived Clients</option>
-              <option value="ALL">All Clients</option>
-            </select>
-          </div>
-        </div>
+        <AdminFilterToolbar
+          search={query}
+          onSearchChange={(value) => { setQuery(value); setCurrentPage(1); }}
+          searchPlaceholder="Search customer, code, contact, phone or email…"
+          division={divisionFilter}
+          onDivisionChange={(value) => { setDivisionFilter(value); setCurrentPage(1); }}
+          status={statusFilter}
+          statuses={[{ value: "ACTIVE", label: "Active" }, { value: "INACTIVE", label: "Inactive" }, { value: "ARCHIVED", label: "Archived" }]}
+          onStatusChange={(value) => { setStatusFilter(value as "ACTIVE" | "INACTIVE" | "ARCHIVED" | "ALL"); setCurrentPage(1); }}
+          onClear={() => { setQuery(""); setDivisionFilter("COMBINED"); setStatusFilter("ALL"); setCurrentPage(1); }}
+          onExport={() => void exportFilteredCustomers()}
+          exportLabel={exportBusy ? "Preparing CSV…" : "Export CSV"}
+        />
 
         {/* Customer Directory Table */}
         <div className="overflow-x-auto bg-white rounded-xl border border-slate-200 shadow-2xs">
@@ -741,6 +721,17 @@ export default function CustomersPage() {
           </div>
         </div>
       )}
+      <ConfirmActionDialog
+        open={Boolean(archiveTarget)}
+        action="Archive"
+        recordName={archiveTarget?.companyName || "customer"}
+        reference={archiveTarget ? `${archiveTarget.code} · ${archiveTarget.companyName}` : undefined}
+        consequence="The customer will be hidden from active workflows. Their invoices, receipts, referral ledger, projects and audit history remain preserved."
+        busy={archiveBusy}
+        error={archiveError}
+        onCancel={() => { if (!archiveBusy) setArchiveTarget(null); }}
+        onConfirm={confirmArchive}
+      />
     </AdminModulePage>
   );
 }

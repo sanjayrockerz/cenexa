@@ -311,6 +311,10 @@ export async function reverseExpense(
   reason: string
 ): Promise<ExtendedExpenseEntity | null> {
   const { supabase } = await requireAdminSession();
+  const normalizedReason = reason.trim();
+  if (normalizedReason.length < 8 || normalizedReason.length > 500) {
+    throw new Error("Provide a reversal reason between 8 and 500 characters.");
+  }
   const list = await getExpenses();
   const exp = list.find((e) => e.id === expenseId);
   if (!exp) return null;
@@ -322,7 +326,7 @@ export async function reverseExpense(
     .from("company_expenses")
     .update({
       payment_status: "REVERSED",
-      notes: `${exp.notes ? `${exp.notes} | ` : ""}REVERSED: ${reason.trim()}`,
+      notes: `${exp.notes ? `${exp.notes} | ` : ""}REVERSED: ${normalizedReason}`,
     } as never)
     .eq("id", expenseId);
 
@@ -332,7 +336,7 @@ export async function reverseExpense(
     action: "REVERSE_EXPENSE",
     entityType: "EXPENSE",
     entityId: expenseId,
-    metadata: { reason, amountPaise: exp.amountPaise },
+    metadata: { reason: normalizedReason, amountPaise: exp.amountPaise, previousStatus: exp.paymentStatus, resultingStatus: "REVERSED" },
   });
 
   const updated = await getExpenses();
@@ -482,9 +486,13 @@ export async function getExpenseBudgets(options?: {
   });
 }
 
-export async function deleteExpenseBudget(id: string): Promise<void> {
+export async function deleteExpenseBudget(id: string, reason: string): Promise<void> {
   const { supabase } = await requireAdminSession();
+  const normalizedReason = reason.trim();
+  if (normalizedReason.length < 8 || normalizedReason.length > 500) throw new Error("Provide a removal reason between 8 and 500 characters.");
+  const { data: previous, error: readError } = await supabase.from("expense_budgets").select("category, business_division, period_month, budget_paise").eq("id", id).maybeSingle();
+  if (readError || !previous) throw new Error(readError?.message || "Expense budget not found.");
   const { error } = await supabase.from("expense_budgets").delete().eq("id", id);
   if (error) throw new Error(error.message);
-  await recordAudit({ action: "DELETE_EXPENSE_BUDGET", entityType: "EXPENSE", entityId: id });
+  await recordAudit({ action: "DELETE_EXPENSE_BUDGET", entityType: "EXPENSE", entityId: id, metadata: { reason: normalizedReason, previousState: previous, resultingState: "REMOVED" } });
 }

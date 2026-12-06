@@ -77,7 +77,7 @@ export interface InvoiceFilters {
 
 function mapInvoiceRow(
   row: Record<string, unknown>,
-  customerMap: Map<string, { company_name: string; gstin?: string }>,
+  customerMap: Map<string, { company_name: string; gstin?: string; code?: string }>,
   itemsMap: Map<string, InvoiceItemEntity[]>
 ): InvoiceEntity {
   const id = String(row.id);
@@ -126,6 +126,9 @@ function mapInvoiceRow(
 }
 
 export async function getInvoices(filters?: InvoiceFilters): Promise<InvoiceEntity[]> {
+  if (filters?.dateFrom && filters.dateTo && filters.dateFrom > filters.dateTo) {
+    throw new Error("From date must be on or before To date.");
+  }
   const { supabase } = await requireAdminSession();
 
   let query = supabase
@@ -179,15 +182,15 @@ export async function getInvoices(filters?: InvoiceFilters): Promise<InvoiceEnti
   const customerIds = [...new Set(invoiceRows.map((row) => String(row.customer_id)))];
   const [{ data: cusRows }, { data: itemRows }] = await Promise.all([
     customerIds.length
-      ? supabase.from("customers").select("id, company_name, gstin").in("id", customerIds)
-      : Promise.resolve({ data: [] as { id: string; company_name: string; gstin?: string }[] }),
+      ? supabase.from("customers").select("id, company_name, gstin, code").in("id", customerIds)
+      : Promise.resolve({ data: [] as { id: string; company_name: string; gstin?: string; code?: string }[] }),
     invoiceIds.length
       ? supabase.from("invoice_items").select("*").in("invoice_id", invoiceIds)
       : Promise.resolve({ data: [] as Record<string, unknown>[] }),
   ]);
 
-  const cusMap = new Map<string, { company_name: string; gstin?: string }>();
-  for (const c of (cusRows || []) as { id: string; company_name: string; gstin?: string }[]) {
+  const cusMap = new Map<string, { company_name: string; gstin?: string; code?: string }>();
+  for (const c of (cusRows || []) as { id: string; company_name: string; gstin?: string; code?: string }[]) {
     cusMap.set(c.id, c);
   }
 
@@ -232,11 +235,13 @@ export async function getInvoices(filters?: InvoiceFilters): Promise<InvoiceEnti
   }
 
   if (filters?.search && filters.search.trim() !== "") {
-    const q = filters.search.toLowerCase().trim();
+    const q = filters.search.toLocaleLowerCase().trim();
     list = list.filter(
       (i) =>
-        i.invoiceNumber.toLowerCase().includes(q) ||
-        (i.customerName && i.customerName.toLowerCase().includes(q))
+        i.invoiceNumber.toLocaleLowerCase().includes(q) ||
+        (i.customerName && i.customerName.toLocaleLowerCase().includes(q)) ||
+        (cusMap.get(i.customerId)?.code || "").toLocaleLowerCase().includes(q) ||
+        i.items.some((item) => item.description.toLocaleLowerCase().includes(q))
     );
   }
 
@@ -698,15 +703,17 @@ export async function updateInvoiceDueDate(input: {
   return (await getInvoiceById(input.invoiceId))!;
 }
 
-export async function cancelInvoice(id: string): Promise<InvoiceEntity> {
+export async function cancelInvoice(id: string, reason: string): Promise<InvoiceEntity> {
+  const normalizedReason = reason.trim();
+  if (normalizedReason.length < 8) throw new Error("A cancellation reason of at least 8 characters is required.");
   const { supabase } = await requireAdminSession();
   const { error } = await supabase.rpc("cancel_invoice_atomic", {
     p_invoice_id: id,
+    p_reason: normalizedReason,
   } as never);
   if (error) {
     throw new Error(error.message);
   }
-  await recordAudit({ action: "CANCEL_INVOICE", entityType: "INVOICE", entityId: id });
   return (await getInvoiceById(id))!;
 }
 

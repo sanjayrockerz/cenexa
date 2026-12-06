@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { X, Check, AlertCircle, Loader2 } from "lucide-react";
 import { NumericInput } from "@/components/ui/numeric-input";
+import { PAYMENT_METHOD_OPTIONS } from "@/lib/admin-controls/payment-methods";
 import type { CustomerEntity, InvoiceEntity } from "@/types/admin";
 import { getCustomers, createCustomer } from "@/lib/data/customers";
 import { getInvoices, createInvoice } from "@/lib/data/invoices";
@@ -343,11 +344,7 @@ export function QuickActionModals({
                       onChange={(e) => setPaymentMode(e.target.value as typeof paymentMode)}
                       className="w-full h-9 rounded-lg border border-slate-200 px-3 bg-white"
                     >
-                      <option value="UPI_QR">UPI / QR</option>
-                      <option value="BANK_TRANSFER">Bank Transfer</option>
-                      <option value="CASH">Cash</option>
-                      <option value="CARD">Card</option>
-                      <option value="CHEQUE">Cheque</option>
+                      {PAYMENT_METHOD_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                     </select>
                   </div>
                 </div>
@@ -395,10 +392,7 @@ export function QuickActionModals({
                       onChange={(e) => setPaymentMode(e.target.value as typeof paymentMode)}
                       className="w-full h-9 rounded-lg border border-slate-200 px-3 bg-white"
                     >
-                      <option value="BANK_TRANSFER">Bank Transfer</option>
-                      <option value="UPI_QR">UPI / QR</option>
-                      <option value="CARD">Card</option>
-                      <option value="CASH">Cash</option>
+                      {PAYMENT_METHOD_OPTIONS.filter((option) => option.value !== "CHEQUE").map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                     </select>
                   </div>
                 </div>

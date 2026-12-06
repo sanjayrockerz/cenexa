@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { Clock, Plus, CheckCircle2, AlertCircle, ChevronDown, ChevronRight, Check, Pencil, AlertTriangle } from "lucide-react";
 import { AdvanceOrderEntity, CustomerEntity, formatPaise, rupeesToPaise } from "@/types/admin";
 import {
@@ -15,12 +15,22 @@ import {
 } from "@/lib/data/advances";
 import { getCustomers } from "@/lib/data/customers";
 import { NumericInput } from "@/components/ui/numeric-input";
+import { PAYMENT_METHOD_OPTIONS } from "@/lib/admin-controls/payment-methods";
+import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
+import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
+import { buildCsv } from "@/lib/admin-controls/csv";
+import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
 
 export default function AdvancesPage() {
   const [advances, setAdvances] = useState<AdvanceOrderEntity[]>([]);
   const [customers, setCustomers] = useState<CustomerEntity[]>([]);
   const [division, setDivision] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "OPEN" | "PARTLY_PAID" | "SETTLED" | "CANCELLED">("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [datePreset, setDatePreset] = useState<AdminDatePreset>("ALL");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [customerFilter, setCustomerFilter] = useState("");
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   // Modal State
@@ -69,6 +79,8 @@ export default function AdvancesPage() {
     }
   };
 
+  useAdminRefresh(loadData);
+
   useEffect(() => {
     loadData();
     if (typeof window !== "undefined") {
@@ -91,10 +103,30 @@ export default function AdvancesPage() {
     return () => { cancelled = true; };
   }, [isModalOpen, selectedCustomerId]);
 
+  const dateRangeResult = useMemo(() => {
+    try { return { range: normalizeAdminDateRange(datePreset, new Date(), { from: dateFrom, to: dateTo }), error: "" }; }
+    catch (error) { return { range: {}, error: error instanceof Error ? error.message : "Invalid date range." }; }
+  }, [datePreset, dateFrom, dateTo]);
   const filteredAdvances = advances.filter((a) => {
+    if (dateRangeResult.error) return false;
     if (statusFilter !== "ALL" && a.status !== statusFilter) return false;
+    if (customerFilter && a.customerId !== customerFilter) return false;
+    if (dateRangeResult.range.from && (!a.nextDueDate || a.nextDueDate < dateRangeResult.range.from)) return false;
+    if (dateRangeResult.range.to && (!a.nextDueDate || a.nextDueDate > dateRangeResult.range.to)) return false;
+    const term = searchQuery.trim().toLocaleLowerCase();
+    if (term && ![a.advanceNumber, a.customerName, a.invoiceNumber, a.businessDivision, a.status, a.notes].some((value) => value?.toLocaleLowerCase().includes(term))) return false;
     return true;
   });
+
+  const exportAdvances = () => {
+    if (dateRangeResult.error) return;
+    const csv = buildCsv([
+      ["Advance Number", "Customer", "Division", "Invoice", "Next Due Date", "Total Order (INR)", "Received (INR)", "Outstanding (INR)", "Status"],
+      ...filteredAdvances.map((advance) => [advance.advanceNumber, advance.customerName, advance.businessDivision, advance.invoiceNumber || "", advance.nextDueDate || "", (advance.totalOrderValuePaise / 100).toFixed(2), (advance.receivedPaise / 100).toFixed(2), (advance.balancePaise / 100).toFixed(2), advance.status]),
+    ]);
+    const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+    const anchor = document.createElement("a"); anchor.href = url; anchor.download = "cenexa-advances-filtered.csv"; anchor.click(); URL.revokeObjectURL(url);
+  };
 
   const openAdvances = filteredAdvances.filter((advance) => advance.status === "OPEN" || advance.status === "PARTLY_PAID");
   const totalOrderValuePaise = openAdvances.reduce((acc, curr) => acc + curr.totalOrderValuePaise, 0);
@@ -232,55 +264,29 @@ export default function AdvancesPage() {
         </div>
       </div>
 
-      {/* Filter Bar */}
-      <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
-        <div className="inline-flex p-1 bg-slate-100 rounded-lg text-xs font-semibold">
-          <button
-            type="button"
-            onClick={() => setDivision("COMBINED")}
-            className={`px-3 py-1.5 rounded-md ${
-              division === "COMBINED" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
-            }`}
-          >
-            Combined
-          </button>
-          <button
-            type="button"
-            onClick={() => setDivision("WEB_DEV")}
-            className={`px-3 py-1.5 rounded-md ${
-              division === "WEB_DEV" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
-            }`}
-          >
-            Web Dev
-          </button>
-          <button
-            type="button"
-            onClick={() => setDivision("DIGITAL_MKT")}
-            className={`px-3 py-1.5 rounded-md ${
-              division === "DIGITAL_MKT" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
-            }`}
-          >
-            Digital Mkt
-          </button>
-        </div>
-
-        <div className="flex gap-2">
-          {(["ALL", "OPEN", "PARTLY_PAID", "SETTLED", "CANCELLED"] as const).map((st) => (
-            <button
-              key={st}
-              type="button"
-              onClick={() => setStatusFilter(st)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${
-                statusFilter === st
-                  ? "bg-slate-900 text-white border-slate-900"
-                  : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-              }`}
-            >
-              {st.replace("_", " ")}
-            </button>
-          ))}
-        </div>
-      </div>
+      <AdminFilterToolbar
+        search={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder="Search advance, customer, invoice or note…"
+        datePreset={datePreset}
+        onDatePresetChange={(preset) => { setDatePreset(preset); if (preset !== "CUSTOM") { const range = normalizeAdminDateRange(preset); setDateFrom(range.from || ""); setDateTo(range.to || ""); } }}
+        dateFrom={dateFrom}
+        dateTo={dateTo}
+        onDateFromChange={(value) => { setDateFrom(value); setDatePreset("CUSTOM"); }}
+        onDateToChange={(value) => { setDateTo(value); setDatePreset("CUSTOM"); }}
+        customers={customers.map((customer) => ({ id: customer.id, code: customer.code, name: customer.companyName }))}
+        customerId={customerFilter}
+        onCustomerChange={setCustomerFilter}
+        division={division}
+        onDivisionChange={setDivision}
+        status={statusFilter}
+        statuses={[{ value: "OPEN", label: "Open" }, { value: "PARTLY_PAID", label: "Partly paid" }, { value: "SETTLED", label: "Settled" }, { value: "CANCELLED", label: "Cancelled" }]}
+        onStatusChange={(value) => setStatusFilter(value as typeof statusFilter)}
+        onClear={() => { setSearchQuery(""); setDatePreset("ALL"); setDateFrom(""); setDateTo(""); setCustomerFilter(""); setDivision("COMBINED"); setStatusFilter("ALL"); }}
+        onExport={exportAdvances}
+      />
+      <p className="-mt-4 text-[11px] text-slate-500">Date filters use each advance order’s next due date.</p>
+      {dateRangeResult.error && <p role="alert" className="text-xs font-medium text-rose-700">{dateRangeResult.error}</p>}
 
       {/* Advance Orders List */}
       <div className="space-y-4">
@@ -702,7 +708,7 @@ export default function AdvancesPage() {
                   <div>
                     <label className="block text-xs font-medium text-slate-600 mb-1">Payment method *</label>
                     <select value={depositPaymentMode} onChange={(event) => setDepositPaymentMode(event.target.value as typeof depositPaymentMode)} className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white">
-                      <option value="UPI_QR">UPI / QR</option><option value="BANK_TRANSFER">Bank transfer</option><option value="CASH">Cash</option><option value="CARD">Card</option><option value="CHEQUE">Cheque</option>
+                      {PAYMENT_METHOD_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                     </select>
                   </div>
                   <div className="col-span-2">

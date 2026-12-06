@@ -216,15 +216,20 @@ export async function updateService(
   return { success: true };
 }
 
-export async function archiveService(id: string): Promise<{ success: boolean; error?: string }> {
+export async function archiveService(id: string, reason: string): Promise<{ success: boolean; error?: string }> {
+  const normalizedReason = reason.trim();
+  if (normalizedReason.length < 8 || normalizedReason.length > 500) return { success: false, error: "Enter an archive reason between 8 and 500 characters." };
   const { supabase } = await requireAdminSession();
+  const { data: previous } = await supabase.from("services").select("code, name, status").eq("id", id).maybeSingle();
+  if (!previous) return { success: false, error: "Service was not found." };
+  if (previous.status === "ARCHIVED") return { success: true };
   const { error } = await supabase
     .from("services")
     .update({ status: "ARCHIVED", updated_at: new Date().toISOString() } as never)
     .eq("id", id);
   if (error) return { success: false, error: error.message };
 
-  await recordAudit({ action: "ARCHIVE_SERVICE", entityType: "SERVICE", entityId: id });
+  await recordAudit({ action: "ARCHIVE_SERVICE", entityType: "SERVICE", entityId: id, metadata: { reason: normalizedReason, reference: previous.code, name: previous.name, previousStatus: previous.status, resultingStatus: "ARCHIVED" } });
   return { success: true };
 }
 

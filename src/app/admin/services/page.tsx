@@ -2,7 +2,11 @@
 
 import { useState, useEffect, useMemo, useTransition, useRef } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
+import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
 import { NumericInput } from "@/components/ui/numeric-input";
+import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
+import { ConfirmActionDialog } from "@/components/admin/confirm-action-dialog";
+import { downloadCsv } from "@/lib/admin-controls/csv";
 import { ServiceEntity, formatPaise, paiseToRupees } from "@/types/admin";
 import {
   getServices,
@@ -14,7 +18,6 @@ import {
 } from "@/lib/data/services";
 import {
   Layers,
-  Search,
   Edit2,
   Archive,
   RefreshCw,
@@ -41,6 +44,9 @@ export default function ServicesPage() {
   const [defaultTimeline, setDefaultTimeline] = useState<"ONE_TIME" | "WEEKLY" | "MONTHLY" | "YEARLY">("ONE_TIME");
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
+  const [archiveTarget, setArchiveTarget] = useState<ServiceEntity | null>(null);
+  const [archiveReasonError, setArchiveReasonError] = useState("");
+  const [archiveBusy, setArchiveBusy] = useState(false);
 
   const fetchServices = async () => {
     const list = await getServices({
@@ -50,6 +56,8 @@ export default function ServicesPage() {
     });
     setServices(list);
   };
+
+  useAdminRefresh(fetchServices);
 
   useEffect(() => {
     fetchServices();
@@ -121,11 +129,27 @@ export default function ServicesPage() {
 
   const handleToggleArchive = async (s: ServiceEntity) => {
     if (s.status === "ACTIVE") {
-      await archiveService(s.id);
+      setArchiveTarget(s);
+      setArchiveReasonError("");
+      return;
     } else {
       await restoreService(s.id);
     }
-    fetchServices();
+    await fetchServices();
+  };
+
+  const confirmArchive = async (reason?: string) => {
+    if (!archiveTarget || !reason || archiveBusy) return;
+    setArchiveBusy(true);
+    setArchiveReasonError("");
+    try {
+      const result = await archiveService(archiveTarget.id, reason);
+      if (!result.success) { setArchiveReasonError(result.error || "Could not archive service."); return; }
+      setArchiveTarget(null);
+      await fetchServices();
+    } catch (error) {
+      setArchiveReasonError(error instanceof Error ? error.message : "Could not archive service.");
+    } finally { setArchiveBusy(false); }
   };
 
   const stats = useMemo(() => {
@@ -150,63 +174,18 @@ export default function ServicesPage() {
       stats={stats}
     >
       <div className="space-y-4">
-        {/* Controls Toolbar: Search, Division Filter, Status */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-white rounded-xl border border-slate-200">
-          <div className="flex flex-wrap items-center gap-2 flex-1">
-            <div className="relative w-full sm:w-64">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Search services or code..."
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                className="w-full h-8 pl-8 pr-3 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-[#124BFF]"
-              />
-            </div>
-
-            <div className="inline-flex p-0.5 bg-slate-100 rounded-lg border border-slate-200 text-xs font-semibold">
-              <button
-                type="button"
-                onClick={() => setDivisionFilter("COMBINED")}
-                className={`px-2.5 py-1 rounded-md transition-all ${
-                  divisionFilter === "COMBINED" ? "bg-white text-[#124BFF] shadow-2xs font-bold" : "text-slate-600"
-                }`}
-              >
-                All Divisions
-              </button>
-              <button
-                type="button"
-                onClick={() => setDivisionFilter("WEB_DEV")}
-                className={`px-2.5 py-1 rounded-md transition-all ${
-                  divisionFilter === "WEB_DEV" ? "bg-white text-[#124BFF] shadow-2xs font-bold" : "text-slate-600"
-                }`}
-              >
-                Web Dev
-              </button>
-              <button
-                type="button"
-                onClick={() => setDivisionFilter("DIGITAL_MKT")}
-                className={`px-2.5 py-1 rounded-md transition-all ${
-                  divisionFilter === "DIGITAL_MKT" ? "bg-white text-[#124BFF] shadow-2xs font-bold" : "text-slate-600"
-                }`}
-              >
-                Digital Mkt
-              </button>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as "ACTIVE" | "ARCHIVED" | "ALL")}
-              className="h-8 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:outline-none"
-            >
-              <option value="ACTIVE">Active Only</option>
-              <option value="ARCHIVED">Archived Only</option>
-              <option value="ALL">All Statuses</option>
-            </select>
-          </div>
-        </div>
+        <AdminFilterToolbar
+          search={query}
+          onSearchChange={setQuery}
+          searchPlaceholder="Search service, code or description…"
+          division={divisionFilter}
+          onDivisionChange={setDivisionFilter}
+          status={statusFilter}
+          statuses={[{ value: "ACTIVE", label: "Active" }, { value: "ARCHIVED", label: "Archived" }, { value: "ALL", label: "All statuses" }]}
+          onStatusChange={(value) => setStatusFilter(value as "ACTIVE" | "ARCHIVED" | "ALL")}
+          onClear={() => { setQuery(""); setDivisionFilter("COMBINED"); setStatusFilter("ACTIVE"); }}
+          onExport={() => downloadCsv("cenexa-services.csv", [["Service code", "Service", "Division", "Default rate (₹)", "Billing frequency", "Status"], ...services.map((service) => [service.code, service.name, service.businessDivision, service.defaultPricePaise / 100, service.defaultTimeline, service.status])])}
+        />
 
         {/* Services Table */}
         <div className="overflow-x-auto bg-white rounded-xl border border-slate-200 shadow-2xs">
@@ -297,6 +276,18 @@ export default function ServicesPage() {
           </table>
         </div>
       </div>
+
+      <ConfirmActionDialog
+        open={Boolean(archiveTarget)}
+        action="Archive"
+        recordName={archiveTarget?.name || "service"}
+        reference={archiveTarget ? `${archiveTarget.code} · ${archiveTarget.name}` : undefined}
+        consequence="This removes the service from new project selections. Existing project snapshots and invoices remain unchanged."
+        busy={archiveBusy}
+        error={archiveReasonError}
+        onCancel={() => { if (!archiveBusy) setArchiveTarget(null); }}
+        onConfirm={confirmArchive}
+      />
 
       {/* Create / Edit Service Modal */}
       {modalOpen && (

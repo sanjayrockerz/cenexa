@@ -2,15 +2,11 @@
 
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Menu,
-  Search,
   Bell,
   RefreshCw,
-  User,
-  Shield,
-  LogOut,
   AlertTriangle,
   Info,
   Clock,
@@ -24,8 +20,8 @@ interface TopbarProps {
 
 export function AdminTopbar({ onOpenMobile }: TopbarProps) {
   const pathname = usePathname();
+  const router = useRouter();
   const [showNotifications, setShowNotifications] = useState(false);
-  const [showProfile, setShowProfile] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [alerts, setAlerts] = useState<SystemAlert[]>([]);
   const [activeCount, setActiveCount] = useState(0);
@@ -101,7 +97,9 @@ export function AdminTopbar({ onOpenMobile }: TopbarProps) {
     if (isRefreshing) return;
     setIsRefreshing(true);
     try {
-      await fetchAlerts();
+      window.dispatchEvent(new Event("cenexa:admin-refresh"));
+      router.refresh();
+      await new Promise((resolve) => window.setTimeout(resolve, 250));
     } finally {
       setIsRefreshing(false);
     }
@@ -132,27 +130,16 @@ export function AdminTopbar({ onOpenMobile }: TopbarProps) {
         </nav>
       </div>
 
-      {/* Right: Search, Notifications, Refresh, Profile */}
+      {/* Keep the primary topbar actions focused on Notifications and Refresh. */}
       <div className="flex items-center gap-3">
-        {/* Global Search Input */}
-        <div className="relative hidden md:block w-64 lg:w-80">
-          <Search
-            size={15}
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-          />
-          <input
-            type="text"
-            placeholder="Search anything..."
-            className="w-full h-9 pl-9 pr-4 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-[#124BFF] focus:border-[#124BFF] transition-all"
-          />
-        </div>
-
         {/* Sync / Refresh Button */}
         <button
           type="button"
           onClick={handleRefresh}
+          disabled={isRefreshing}
           className="p-2 rounded-lg text-slate-400 hover:text-[#124BFF] hover:bg-slate-50 transition-colors"
-          title="Refresh dashboard data"
+          title="Refresh current page data"
+          aria-label={isRefreshing ? "Refreshing current page data" : "Refresh current page data"}
         >
           <RefreshCw size={17} className={isRefreshing ? "animate-spin text-[#124BFF]" : ""} />
         </button>
@@ -161,9 +148,10 @@ export function AdminTopbar({ onOpenMobile }: TopbarProps) {
         <div className="relative">
           <button
             type="button"
-            onClick={() => setShowNotifications(!showNotifications)}
+            onClick={() => { const next = !showNotifications; setShowNotifications(next); if (next) void fetchAlerts(); }}
             className="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-50 relative transition-colors"
             title="Notifications"
+            aria-label={`Notifications${activeCount ? `, ${activeCount} active` : ""}`}
           >
             <Bell size={18} />
             {activeCount > 0 && (
@@ -240,61 +228,6 @@ export function AdminTopbar({ onOpenMobile }: TopbarProps) {
           )}
         </div>
 
-        {/* Admin Profile Dropdown */}
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => setShowProfile(!showProfile)}
-            className="flex items-center gap-2 pl-2 pr-2.5 py-1.5 rounded-lg hover:bg-slate-50 transition-colors"
-          >
-            <div className="w-8 h-8 rounded-full bg-[#EAF2FF] text-[#124BFF] font-bold text-xs flex items-center justify-center ring-1 ring-[#124BFF]/20">
-              A
-            </div>
-            <span className="hidden sm:inline text-xs font-semibold text-[#0B1F40]">
-              Admin
-            </span>
-          </button>
-
-          {showProfile && (
-            <>
-              <div
-                className="fixed inset-0 z-40"
-                onClick={() => setShowProfile(false)}
-              />
-              <div className="absolute right-0 mt-2 w-52 bg-white rounded-xl shadow-lg border border-slate-100 p-2 z-50 text-xs">
-                <div className="px-3 py-2 border-b border-slate-100">
-                  <p className="font-bold text-[#0B1F40]">Cenexa Executive</p>
-                  <p className="text-[11px] text-slate-400">admin@cenexa.com</p>
-                </div>
-                <div className="py-1">
-                  <Link
-                    href="/admin/system/settings"
-                    onClick={() => setShowProfile(false)}
-                    className="flex items-center gap-2 px-3 py-2 rounded-lg text-slate-600 hover:bg-slate-50"
-                  >
-                    <User size={14} /> Profile & Settings
-                  </Link>
-                  <Link
-                    href="/admin/system/security"
-                    onClick={() => setShowProfile(false)}
-                    className="flex items-center gap-2 px-3 py-2 rounded-lg text-slate-600 hover:bg-slate-50"
-                  >
-                    <Shield size={14} /> Security & OTP
-                  </Link>
-                </div>
-                <div className="pt-1 border-t border-slate-100">
-                  <Link
-                    href="/admin/login"
-                    onClick={() => setShowProfile(false)}
-                    className="flex items-center gap-2 px-3 py-2 rounded-lg text-red-600 hover:bg-red-50"
-                  >
-                    <LogOut size={14} /> Log out
-                  </Link>
-                </div>
-              </div>
-            </>
-          )}
-        </div>
       </div>
 
       {alertError && (

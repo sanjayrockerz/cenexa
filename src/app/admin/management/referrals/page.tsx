@@ -13,6 +13,7 @@ import {
 import { getCustomers } from "@/lib/data/customers";
 import { NumericInput } from "@/components/ui/numeric-input";
 import { Plus, X, HandCoins } from "lucide-react";
+import { orderPaymentMethods } from "@/lib/admin-controls/payment-methods";
 
 export default function ReferralsPage() {
   const [partners, setPartners] = useState<ReferralPartnerEntity[]>([]);
@@ -510,9 +511,7 @@ export default function ReferralsPage() {
                     onChange={(e) => setPayoutMode(e.target.value as "UPI" | "BANK_TRANSFER" | "CASH")}
                     className="w-full h-9 rounded-lg border border-slate-200 px-2.5 bg-white"
                   >
-                    <option value="UPI">UPI / QR</option>
-                    <option value="BANK_TRANSFER">Bank NEFT/RTGS</option>
-                    <option value="CASH">Cash</option>
+                    {orderPaymentMethods([{ value: "BANK_TRANSFER", label: "Bank Transfer / NEFT" }, { value: "UPI", label: "UPI" }, { value: "CASH", label: "Cash" }]).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                   </select>
                 </div>
               </div>

@@ -1,12 +1,18 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { CreditCard, Plus, ArrowDownLeft } from "lucide-react";
 import { PaymentEntity, CustomerEntity, InvoiceEntity, formatPaise, rupeesToPaise } from "@/types/admin";
 import { getPayments, recordPayment, RecordPaymentInput } from "@/lib/data/payments";
 import { getCustomers } from "@/lib/data/customers";
 import { getInvoices } from "@/lib/data/invoices";
 import { NumericInput } from "@/components/ui/numeric-input";
+import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
+import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
+import { PAYMENT_METHOD_OPTIONS, paymentMethodLabel } from "@/lib/admin-controls/payment-methods";
+import { buildCsv } from "@/lib/admin-controls/csv";
+import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
+import { CustomerSelector } from "@/components/admin/customer-selector";
 import Link from "next/link";
 
 export default function PaymentsPage() {
@@ -16,6 +22,10 @@ export default function PaymentsPage() {
   const [division, setDivision] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
   const [methodFilter, setMethodFilter] = useState("ALL");
   const [search, setSearch] = useState("");
+  const [datePreset, setDatePreset] = useState<AdminDatePreset>("ALL");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [customerFilter, setCustomerFilter] = useState("");
 
   // Record Payment Modal
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -46,6 +56,8 @@ export default function PaymentsPage() {
     }
   };
 
+  useAdminRefresh(loadData);
+
   useEffect(() => {
     loadData();
     if (typeof window !== "undefined") {
@@ -68,21 +80,50 @@ export default function PaymentsPage() {
     (invoice) => invoice.customerId === customerId && invoice.balancePaise > 0
   );
 
-  const filtered = payments.filter((p) => {
-    if (methodFilter !== "ALL" && p.paymentMode !== methodFilter) return false;
-    if (search && !`${p.paymentNumber} ${p.customerName || ""} ${p.referenceNote || ""} ${p.invoiceNumber || ""} ${p.advanceNumber || ""}`.toLowerCase().includes(search.toLowerCase())) return false;
-    if (
-      search &&
-      !p.paymentNumber.toLowerCase().includes(search.toLowerCase()) &&
-      !p.customerName?.toLowerCase().includes(search.toLowerCase()) &&
-      !p.referenceNote?.toLowerCase().includes(search.toLowerCase())
-    ) {
-      return false;
+  const dateRangeResult = useMemo(() => {
+    try {
+      return { range: normalizeAdminDateRange(datePreset, new Date(), { from: dateFrom, to: dateTo }), error: "" };
+    } catch (error) {
+      return { range: {}, error: error instanceof Error ? error.message : "Invalid date range." };
     }
+  }, [datePreset, dateFrom, dateTo]);
+  const dateRange = dateRangeResult.range;
+  const customerCodes = new Map(customers.map((customer) => [customer.id, customer.code]));
+  const term = search.trim().toLocaleLowerCase();
+  const filtered = payments.filter((payment) => {
+    if (dateRangeResult.error) return false;
+    if (methodFilter !== "ALL" && payment.paymentMode !== methodFilter) return false;
+    if (customerFilter && payment.customerId !== customerFilter) return false;
+    if (dateRange.from && payment.paymentDate < dateRange.from) return false;
+    if (dateRange.to && payment.paymentDate > dateRange.to) return false;
+    if (term && ![
+      payment.paymentNumber, payment.customerName, customerCodes.get(payment.customerId),
+      payment.referenceNote, payment.invoiceNumber, payment.advanceNumber,
+      payment.paymentMode, payment.businessDivision,
+    ].some((value) => value?.toLocaleLowerCase().includes(term))) return false;
     return true;
   });
 
   const totalCollectedPaise = filtered.reduce((acc, curr) => acc + curr.amountPaise, 0);
+
+  const exportFiltered = () => {
+    if (dateRangeResult.error) return;
+    const csv = buildCsv([
+      ["Receipt Number", "Customer Code", "Customer", "Division", "Receipt Date", "Payment Method", "Allocation", "Invoice", "Advance", "Transaction Reference", "Amount (INR)"],
+      ...filtered.map((payment) => [
+        payment.paymentNumber, customerCodes.get(payment.customerId), payment.customerName,
+        payment.businessDivision, payment.paymentDate, paymentMethodLabel(payment.paymentMode),
+        payment.allocationType, payment.invoiceNumber, payment.advanceNumber,
+        payment.referenceNote, (payment.amountPaise / 100).toFixed(2),
+      ]),
+    ]);
+    const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "cenexa-payments-filtered.csv";
+    anchor.click();
+    URL.revokeObjectURL(url);
+  };
 
   const handleRecord = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -148,59 +189,30 @@ export default function PaymentsPage() {
           <div className="text-[10px] text-slate-400 mt-1">{filtered.length} transactions in view</div>
         </div>
 
-        {/* Division switch */}
-        <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm flex flex-col justify-between">
-          <div className="text-[11px] font-semibold text-slate-400 mb-2">Business Division</div>
-          <div className="inline-flex p-1 bg-slate-100 rounded-lg text-xs font-semibold w-full">
-            <button
-              type="button"
-              onClick={() => setDivision("COMBINED")}
-              className={`flex-1 py-1 rounded-md text-center ${division === "COMBINED" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
-                }`}
-            >
-              Combined
-            </button>
-            <button
-              type="button"
-              onClick={() => setDivision("WEB_DEV")}
-              className={`flex-1 py-1 rounded-md text-center ${division === "WEB_DEV" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
-                }`}
-            >
-              Web Dev
-            </button>
-            <button
-              type="button"
-              onClick={() => setDivision("DIGITAL_MKT")}
-              className={`flex-1 py-1 rounded-md text-center ${division === "DIGITAL_MKT" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
-                }`}
-            >
-              Digital Mkt
-            </button>
-          </div>
-        </div>
-
-        <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm flex flex-col justify-between">
-          <label htmlFor="payment-ledger-search" className="text-[11px] font-semibold text-slate-400 mb-2">Find receipt or linked record</label>
-          <input id="payment-ledger-search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Receipt, customer, invoice, advance or reference" className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs outline-none focus:border-blue-300" />
-        </div>
-
-        {/* Payment mode filter */}
-        <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm flex flex-col justify-between">
-          <div className="text-[11px] font-semibold text-slate-400 mb-2">Payment Mode</div>
-          <select
-            value={methodFilter}
-            onChange={(e) => setMethodFilter(e.target.value)}
-            className="w-full text-xs px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50"
-          >
-            <option value="ALL">All Payment Modes</option>
-            <option value="UPI_QR">UPI / QR</option>
-            <option value="BANK_TRANSFER">Bank Transfer</option>
-            <option value="CASH">Cash</option>
-            <option value="CARD">Card</option>
-            <option value="CHEQUE">Cheque</option>
-          </select>
-        </div>
       </div>
+
+      <AdminFilterToolbar
+        search={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search receipt, customer, code, invoice or reference…"
+        datePreset={datePreset}
+        onDatePresetChange={setDatePreset}
+        dateFrom={dateFrom}
+        dateTo={dateTo}
+        onDateFromChange={setDateFrom}
+        onDateToChange={setDateTo}
+        customers={customers.map((customer) => ({ id: customer.id, code: customer.code, name: customer.companyName }))}
+        customerId={customerFilter}
+        onCustomerChange={setCustomerFilter}
+        division={division}
+        onDivisionChange={setDivision}
+        paymentMethod={methodFilter}
+        paymentMethods={[...PAYMENT_METHOD_OPTIONS]}
+        onPaymentMethodChange={setMethodFilter}
+        onClear={() => { setSearch(""); setDatePreset("ALL"); setDateFrom(""); setDateTo(""); setCustomerFilter(""); setDivision("COMBINED"); setMethodFilter("ALL"); }}
+        onExport={exportFiltered}
+      />
+      {dateRangeResult.error && <p role="alert" className="-mt-3 text-xs font-medium text-rose-700">{dateRangeResult.error}</p>}
 
       {/* Ledger Table */}
       <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
@@ -217,7 +229,7 @@ export default function PaymentsPage() {
                 <th className="py-2.5 px-3">Linked record</th>
                 <th className="py-2.5 px-3">Reference / Txn Note</th>
                 <th className="py-2.5 px-3 text-right">Amount Received</th>
-                <th className="py-2.5 px-3 text-right">Receipt</th>
+                <th className="py-2.5 px-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -251,7 +263,7 @@ export default function PaymentsPage() {
                   <td className="py-3 px-3 text-slate-500">{pay.paymentDate}</td>
                   <td className="py-3 px-3">
                     <span className="px-2 py-0.5 rounded-md bg-blue-50 text-[10px] font-bold text-blue-700">
-                      {pay.paymentMode.replace("_", " ")}
+                      {paymentMethodLabel(pay.paymentMode)}
                     </span>
                   </td>
                   <td className="py-3 px-3 text-slate-600">
@@ -287,20 +299,11 @@ export default function PaymentsPage() {
             <form onSubmit={handleRecord} className="space-y-4">
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Customer</label>
-                <select
+                <CustomerSelector
                   value={customerId}
-                  onChange={(e) => {
-                    setCustomerId(e.target.value);
-                    setInvoiceId("");
-                  }}
-                  className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white"
-                >
-                  {customers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.companyName}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(value) => { setCustomerId(value); setInvoiceId(""); }}
+                  initialCustomers={customers.map((customer) => ({ id: customer.id, code: customer.code, name: customer.companyName }))}
+                />
               </div>
 
               <div>
@@ -361,11 +364,7 @@ export default function PaymentsPage() {
                     onChange={(e) => setPayMode(e.target.value as PaymentEntity["paymentMode"])}
                     className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white"
                   >
-                    <option value="UPI_QR">UPI / QR</option>
-                    <option value="BANK_TRANSFER">Bank Transfer</option>
-                    <option value="CASH">Cash</option>
-                    <option value="CARD">Card</option>
-                    <option value="CHEQUE">Cheque</option>
+                    {PAYMENT_METHOD_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                   </select>
                 </div>
                 <div>

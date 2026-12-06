@@ -2,6 +2,9 @@
 
 import { useState, useEffect, useMemo, useTransition } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
+import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
+import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
+import { downloadCsv } from "@/lib/admin-controls/csv";
 import { WorkerEntity, formatPaise } from "@/types/admin";
 import {
   getWorkers,
@@ -19,9 +22,9 @@ import { WorkerAccountsPanel } from "@/components/admin/workers/worker-accounts-
 import { saveCustomFieldValues } from "@/lib/data/custom-fields";
 import { DynamicCustomFields } from "@/components/admin/custom-fields/dynamic-custom-fields";
 import { NumericInput } from "@/components/ui/numeric-input";
+import { orderPaymentMethods } from "@/lib/admin-controls/payment-methods";
 import {
   UserCheck,
-  Search,
   Plus,
   ShieldCheck,
   Lock,
@@ -62,7 +65,7 @@ export default function WorkersPage() {
   const [projectCompensationRupees, setProjectCompensationRupees] = useState(0);
   const [compensationArrangement, setCompensationArrangement] = useState<"PRESERVE" | "SALARIED" | "PROJECT" | "HYBRID" | "INCENTIVE">("SALARIED");
   const [incentivePercent, setIncentivePercent] = useState(5);
-  const [payoutMethod, setPayoutMethod] = useState<"BANK_TRANSFER" | "UPI" | "CHEQUE">("BANK_TRANSFER");
+  const [payoutMethod, setPayoutMethod] = useState<"BANK_TRANSFER" | "UPI" | "CASH" | "CHEQUE">("BANK_TRANSFER");
   const [formError, setFormError] = useState<string | null>(null);
   const [emailTouched, setEmailTouched] = useState(false);
   const [phoneTouched, setPhoneTouched] = useState(false);
@@ -80,6 +83,8 @@ export default function WorkersPage() {
     });
     setWorkers(list);
   };
+
+  useAdminRefresh(fetchWorkers);
 
   useEffect(() => {
     fetchWorkers();
@@ -330,63 +335,18 @@ export default function WorkersPage() {
           </button>
         </div>
 
-        {/* Toolbar: Search, Division Filter, Status */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-white rounded-xl border border-slate-200">
-          <div className="flex flex-wrap items-center gap-2 flex-1">
-            <div className="relative w-full sm:w-64">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Search team member, code or role..."
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                className="w-full h-8 pl-8 pr-3 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-[#124BFF]"
-              />
-            </div>
-
-            <div className="inline-flex p-0.5 bg-slate-100 rounded-lg border border-slate-200 text-xs font-semibold">
-              <button
-                type="button"
-                onClick={() => setDivisionFilter("COMBINED")}
-                className={`px-2.5 py-1 rounded-md transition-all ${
-                  divisionFilter === "COMBINED" ? "bg-white text-[#124BFF] shadow-2xs font-bold" : "text-slate-600"
-                }`}
-              >
-                All Team
-              </button>
-              <button
-                type="button"
-                onClick={() => setDivisionFilter("WEB_DEV")}
-                className={`px-2.5 py-1 rounded-md transition-all ${
-                  divisionFilter === "WEB_DEV" ? "bg-white text-[#124BFF] shadow-2xs font-bold" : "text-slate-600"
-                }`}
-              >
-                Web Dev
-              </button>
-              <button
-                type="button"
-                onClick={() => setDivisionFilter("DIGITAL_MKT")}
-                className={`px-2.5 py-1 rounded-md transition-all ${
-                  divisionFilter === "DIGITAL_MKT" ? "bg-white text-[#124BFF] shadow-2xs font-bold" : "text-slate-600"
-                }`}
-              >
-                Digital Mkt
-              </button>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as "ACTIVE" | "INACTIVE" | "ARCHIVED" | "ALL")}
-              className="h-8 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:outline-none"
-            >
-              <option value="ACTIVE">Active Team</option>
-              <option value="INACTIVE">Inactive</option>
-              <option value="ALL">All Statuses</option>
-            </select>
-          </div>
-        </div>
+        <AdminFilterToolbar
+          search={query}
+          onSearchChange={setQuery}
+          searchPlaceholder="Search worker, code, phone or role…"
+          division={divisionFilter}
+          onDivisionChange={setDivisionFilter}
+          status={statusFilter}
+          statuses={[{ value: "ACTIVE", label: "Active" }, { value: "INACTIVE", label: "Inactive" }, { value: "ARCHIVED", label: "Archived" }, { value: "ALL", label: "All statuses" }]}
+          onStatusChange={(value) => setStatusFilter(value as "ACTIVE" | "INACTIVE" | "ARCHIVED" | "ALL")}
+          onClear={() => { setQuery(""); setDivisionFilter("COMBINED"); setStatusFilter("ACTIVE"); }}
+          onExport={() => downloadCsv("cenexa-workers.csv", [["Worker code", "Name", "Phone", "Email", "Role", "Divisions", "Status", "Joining date"], ...workers.map((worker) => [worker.code, worker.fullName, worker.phone, worker.email, worker.designation, worker.businessDivisions.join("; "), worker.status, worker.joiningDate])])}
+        />
 
         {/* Workers Table */}
         <div className="overflow-x-auto bg-white rounded-xl border border-slate-200 shadow-2xs">
@@ -672,12 +632,10 @@ export default function WorkersPage() {
                     <label className="block text-slate-600 mb-0.5 text-[11px]">Payout Method</label>
                     <select
                       value={payoutMethod}
-                      onChange={(e) => setPayoutMethod(e.target.value as "BANK_TRANSFER" | "UPI" | "CHEQUE")}
+                      onChange={(e) => setPayoutMethod(e.target.value as "BANK_TRANSFER" | "UPI" | "CASH" | "CHEQUE")}
                       className="w-full h-8 px-2 rounded border border-slate-200 bg-white text-xs"
                     >
-                      <option value="BANK_TRANSFER">Bank Transfer</option>
-                      <option value="UPI">UPI</option>
-                      <option value="CHEQUE">Cheque</option>
+                      {orderPaymentMethods([{ value: "BANK_TRANSFER", label: "Bank Transfer / NEFT" }, { value: "UPI", label: "UPI" }, { value: "CASH", label: "Cash" }, { value: "CHEQUE", label: "Cheque" }]).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                     </select>
                   </div>
                 </div>

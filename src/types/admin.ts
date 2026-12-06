@@ -399,7 +399,7 @@ export interface WorkerCompensation {
   monthlySalaryPaise: number;
   projectRatePaise: number;
   incentivePercentage: number;
-  payoutMethod?: "BANK_TRANSFER" | "UPI" | "CHEQUE";
+  payoutMethod?: "BANK_TRANSFER" | "UPI" | "CASH" | "CHEQUE";
   payoutDetails?: Record<string, string>;
 }
 

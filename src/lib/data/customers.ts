@@ -89,23 +89,49 @@ export async function getCustomers(options?: {
 }): Promise<{ customers: CustomerEntity[]; total: number; totalPages: number }> {
   const { supabase } = await requireAdminSession();
 
+  const page = Math.max(1, Math.floor(options?.page || 1));
+  const limit = Math.min(200, Math.max(1, Math.floor(options?.limit || 50)));
+  const start = (page - 1) * limit;
+  const sortColumns: Record<string, string> = {
+    companyName: "company_name", createdAt: "created_at", code: "code", contactPerson: "contact_person", status: "status", phone: "phone",
+  };
+  let divisionCustomerIds: string[] | undefined;
+  if (options?.division && options.division !== "ALL" && options.division !== "COMBINED") {
+    const { data: matches, error: divisionError } = await supabase
+      .from("customer_business_divisions")
+      .select("customer_id")
+      .eq("division_code", options.division);
+    if (divisionError) throw new Error(`Failed to filter customers by division: ${divisionError.message}`);
+    divisionCustomerIds = [...new Set((matches || []).map((row) => String(row.customer_id)))];
+    if (divisionCustomerIds.length === 0) return { customers: [], total: 0, totalPages: 1 };
+  }
+
   let query = supabase
     .from("customers")
-    .select("*")
-    .order("created_at", { ascending: false });
+    .select("*", { count: "exact" })
+    .order(sortColumns[options?.sortField || ""] || "created_at", { ascending: options?.sortOrder === "asc" });
 
   if (options?.status && options.status !== "ALL") {
     query = query.eq("status", options.status);
   }
+  if (divisionCustomerIds) query = query.in("id", divisionCustomerIds);
+  const rawSearch = (options?.search || options?.query || "").trim().replace(/[,*()\\"%]/g, " ").replace(/\s+/g, " ");
+  if (rawSearch) {
+    const pattern = `%${rawSearch}%`;
+    query = query.or(`company_name.ilike.${pattern},contact_person.ilike.${pattern},code.ilike.${pattern},phone.ilike.${pattern},email.ilike.${pattern}`);
+  }
+  query = query.range(start, start + limit - 1);
 
-  const { data: rows, error } = await query;
+  const { data: rows, error, count } = await query;
   if (error) {
     throw new Error(`Failed to fetch customers: ${error.message}`);
   }
 
-  const { data: divRows } = await supabase
-    .from("customer_business_divisions")
-    .select("customer_id, division_code");
+  const rowIds = (rows || []).map((row) => String(row.id));
+  const { data: divRows, error: divisionError } = rowIds.length
+    ? await supabase.from("customer_business_divisions").select("customer_id, division_code").in("customer_id", rowIds)
+    : { data: [], error: null };
+  if (divisionError) throw new Error(`Failed to load customer divisions: ${divisionError.message}`);
 
   const divMap = new Map<string, ("WEB_DEV" | "DIGITAL_MKT")[]>();
   for (const d of (divRows || []) as { customer_id: string; division_code: "WEB_DEV" | "DIGITAL_MKT" }[]) {
@@ -114,35 +140,11 @@ export async function getCustomers(options?: {
     divMap.set(d.customer_id, arr);
   }
 
-  let list = ((rows || []) as Record<string, unknown>[]).map((r) =>
+  const list = ((rows || []) as Record<string, unknown>[]).map((r) =>
     mapCustomerRow(r, divMap.get(String(r.id)) || [])
   );
-
-  if (options?.division && options.division !== "ALL" && options.division !== "COMBINED") {
-    list = list.filter((c) => c.businessDivisions.includes(options.division as "WEB_DEV" | "DIGITAL_MKT"));
-  }
-
-  const searchTerm = options?.search || options?.query;
-  if (searchTerm) {
-    const q = searchTerm.toLowerCase();
-    list = list.filter(
-      (c) =>
-        c.companyName.toLowerCase().includes(q) ||
-        c.contactPerson.toLowerCase().includes(q) ||
-        c.code.toLowerCase().includes(q) ||
-        (c.email || "").toLowerCase().includes(q) ||
-        c.phone.includes(q)
-    );
-  }
-
-  const total = list.length;
-  const page = options?.page || 1;
-  const limit = options?.limit || 50;
-  const totalPages = Math.max(1, Math.ceil(total / limit));
-  const start = (page - 1) * limit;
-  const paginated = list.slice(start, start + limit);
-
-  return { customers: paginated, total, totalPages };
+  const total = count ?? list.length;
+  return { customers: list, total, totalPages: Math.max(1, Math.ceil(total / limit)) };
 }
 
 export async function getCustomerById(id: string): Promise<CustomerEntity | null> {
@@ -167,6 +169,18 @@ export async function getCustomerById(id: string): Promise<CustomerEntity | null
     (d) => d.division_code
   );
   return mapCustomerRow(data as Record<string, unknown>, divs);
+}
+
+export async function getCustomersForExport(options: {
+  query?: string;
+  division?: "WEB_DEV" | "DIGITAL_MKT" | "COMBINED";
+  status?: "ACTIVE" | "INACTIVE" | "ARCHIVED" | "ALL";
+}): Promise<CustomerEntity[]> {
+  const first = await getCustomers({ ...options, page: 1, limit: 200 });
+  const pages = await Promise.all(Array.from({ length: Math.max(0, first.totalPages - 1) }, (_, index) =>
+    getCustomers({ ...options, page: index + 2, limit: 200 })
+  ));
+  return [...first.customers, ...pages.flatMap((page) => page.customers)];
 }
 
 export async function checkCustomerDuplicate(
@@ -363,8 +377,13 @@ export async function updateCustomer(
   return { success: true, customer: updated || undefined };
 }
 
-export async function archiveCustomer(id: string): Promise<{ success: boolean; error?: string }> {
+export async function archiveCustomer(id: string, reason: string): Promise<{ success: boolean; error?: string }> {
+  const normalizedReason = reason.trim();
+  if (normalizedReason.length < 8) return { success: false, error: "Provide a reason of at least 8 characters." };
   const { supabase } = await requireAdminSession();
+  const { data: previous, error: previousError } = await supabase.from("customers").select("code, status").eq("id", id).maybeSingle();
+  if (previousError || !previous) return { success: false, error: previousError?.message || "Customer not found." };
+  if (previous.status === "ARCHIVED") return { success: true };
   const { error } = await supabase
     .from("customers")
     .update({ status: "ARCHIVED", updated_at: new Date().toISOString() } as never)
@@ -376,6 +395,7 @@ export async function archiveCustomer(id: string): Promise<{ success: boolean; e
     action: "ARCHIVE_CUSTOMER",
     entityType: "CUSTOMER",
     entityId: id,
+    metadata: { reason: normalizedReason, customerCode: previous.code, previousState: previous.status, resultingState: "ARCHIVED" },
   });
 
   return { success: true };

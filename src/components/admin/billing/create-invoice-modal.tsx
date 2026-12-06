@@ -5,6 +5,7 @@ import { X, Plus, Trash2, Check, AlertCircle } from "lucide-react";
 import { CustomerEntity, ServiceEntity, InvoiceItemEntity, SplitPaymentDetail, AdvanceOrderEntity, formatPaise, rupeesToPaise } from "@/types/admin";
 import { CreateInvoiceInput } from "@/lib/data/invoices";
 import { NumericInput } from "@/components/ui/numeric-input";
+import { PAYMENT_METHOD_OPTIONS } from "@/lib/admin-controls/payment-methods";
 
 interface CreateInvoiceModalProps {
   isOpen: boolean;
@@ -629,11 +630,7 @@ export function CreateInvoiceModal({
                       }}
                       className="text-xs px-2 py-1.5 rounded-lg border border-slate-200 bg-white"
                     >
-                      <option value="BANK_TRANSFER">Bank Transfer</option>
-                      <option value="UPI_QR">UPI / QR</option>
-                      <option value="CASH">Cash</option>
-                      <option value="CARD">Card</option>
-                      <option value="CHEQUE">Cheque</option>
+                      {PAYMENT_METHOD_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                     </select>
                     <NumericInput
                       min={0}

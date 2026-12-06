@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { RotateCcw, Plus, FileText, Download, Search, AlertCircle } from "lucide-react";
 import {
   RefundEntity,
@@ -15,6 +15,19 @@ import { getInvoices } from "@/lib/data/invoices";
 import { getPayments } from "@/lib/data/payments";
 import { getAdvanceOrders } from "@/lib/data/advances";
 import { NumericInput } from "@/components/ui/numeric-input";
+import { orderPaymentMethods } from "@/lib/admin-controls/payment-methods";
+import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
+import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
+import { buildCsv } from "@/lib/admin-controls/csv";
+import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
+
+const REFUND_METHOD_OPTIONS = orderPaymentMethods([
+  { value: "BANK_TRANSFER", label: "Bank Transfer / NEFT" },
+  { value: "UPI", label: "UPI" },
+  { value: "CASH", label: "Cash" },
+  { value: "CARD", label: "Card" },
+  { value: "CREDIT_NOTE", label: "Credit Note" },
+]);
 
 export default function RefundsPage() {
   const [refunds, setRefunds] = useState<RefundEntity[]>([]);
@@ -28,6 +41,8 @@ export default function RefundsPage() {
   const [modeFilter, setModeFilter] = useState("ALL");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
+  const [datePreset, setDatePreset] = useState<AdminDatePreset>("ALL");
+  const [customerFilter, setCustomerFilter] = useState("");
 
   // Modal
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -62,8 +77,19 @@ export default function RefundsPage() {
     loadData();
   }, [division]);
 
+  useAdminRefresh(loadData);
+
+  const dateRangeResult = useMemo(() => {
+    try { return { range: normalizeAdminDateRange(datePreset, new Date(), { from: fromDate, to: toDate }), error: "" }; }
+    catch (error) { return { range: {}, error: error instanceof Error ? error.message : "Invalid date range." }; }
+  }, [datePreset, fromDate, toDate]);
+
   const filteredRefunds = refunds.filter((r) => {
+    if (dateRangeResult.error) return false;
     if (modeFilter !== "ALL" && r.refundMode !== modeFilter) return false;
+    if (customerFilter && r.customerId !== customerFilter) return false;
+    if (dateRangeResult.range.from && r.processedAt.slice(0, 10) < dateRangeResult.range.from) return false;
+    if (dateRangeResult.range.to && r.processedAt.slice(0, 10) > dateRangeResult.range.to) return false;
     const dt = r.processedAt.slice(0, 10);
     if (fromDate && dt < fromDate) return false;
     if (toDate && dt > toDate) return false;
@@ -82,6 +108,14 @@ export default function RefundsPage() {
   });
 
   const totalRefundedPaise = filteredRefunds.reduce((acc, curr) => acc + curr.refundAmountPaise, 0);
+  const exportRefunds = () => {
+    const csv = buildCsv([
+      ["Refund Reference", "Date Processed", "Customer", "Invoice", "Refund Method", "Reason", "Amount (INR)"],
+      ...filteredRefunds.map((refund) => [refund.refundNumber, refund.processedAt, refund.customerName, refund.invoiceNumber, refund.refundMode, refund.reason, (refund.refundAmountPaise / 100).toFixed(2)]),
+    ]);
+    const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+    const anchor = document.createElement("a"); anchor.href = url; anchor.download = "cenexa-refunds-filtered.csv"; anchor.click(); URL.revokeObjectURL(url);
+  };
   const selectedInvoice = invoices.find((i) => i.id === selectedInvoiceId);
   const eligibleInvoicePayments = payments.filter((p) => p.invoiceId === selectedInvoiceId);
 
@@ -157,54 +191,30 @@ export default function RefundsPage() {
         </button>
       </div>
 
-      {/* KPI & Division Switch */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      {/* KPI */}
+      <div className="grid grid-cols-1 gap-4">
         <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
           <div className="text-[11px] font-semibold text-slate-400">Filtered Refunds Issued</div>
           <div className="text-2xl font-bold font-mono text-rose-600 mt-1">{formatPaise(totalRefundedPaise)}</div>
           <div className="text-[10px] text-slate-400 mt-1">Net collections &amp; referral accruals adjusted</div>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm flex flex-col justify-between">
-          <div className="text-[11px] font-semibold text-slate-400 mb-2">Business Division</div>
-          <div className="inline-flex p-1 bg-slate-100 rounded-lg text-xs font-semibold w-full">
-            {(["COMBINED", "WEB_DEV", "DIGITAL_MKT"] as const).map((div) => (
-              <button
-                key={div}
-                type="button"
-                onClick={() => setDivision(div)}
-                className={`flex-1 py-1.5 rounded-md text-center ${division === div ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}`}
-              >
-                {div === "COMBINED" ? "Combined" : div === "WEB_DEV" ? "Web Dev" : "Digital Mkt"}
-              </button>
-            ))}
-          </div>
-        </div>
       </div>
 
-      {/* Filter Bar */}
-      <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
-        <div className="relative">
-          <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            placeholder="Search voucher, customer, invoice..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-8 pr-3 py-2 rounded-lg border border-slate-200"
-          />
-        </div>
-        <select value={modeFilter} onChange={(e) => setModeFilter(e.target.value)} className="px-3 py-2 rounded-lg border border-slate-200 bg-white">
-          <option value="ALL">All Modes</option>
-          <option value="CREDIT_NOTE">Credit Note</option>
-          <option value="BANK_TRANSFER">Bank Transfer</option>
-          <option value="UPI">UPI</option>
-          <option value="CASH">Cash</option>
-          <option value="CARD">Card</option>
-        </select>
-        <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="px-3 py-2 rounded-lg border border-slate-200" />
-        <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="px-3 py-2 rounded-lg border border-slate-200" />
-      </div>
+      <AdminFilterToolbar
+        search={searchQuery} onSearchChange={setSearchQuery} searchPlaceholder="Search refund, customer, invoice or reason…"
+        datePreset={datePreset}
+        onDatePresetChange={(preset) => { setDatePreset(preset); if (preset !== "CUSTOM") { const range = normalizeAdminDateRange(preset); setFromDate(range.from || ""); setToDate(range.to || ""); } }}
+        dateFrom={fromDate} dateTo={toDate}
+        onDateFromChange={(value) => { setFromDate(value); setDatePreset("CUSTOM"); }}
+        onDateToChange={(value) => { setToDate(value); setDatePreset("CUSTOM"); }}
+        customerId={customerFilter} onCustomerChange={setCustomerFilter}
+        division={division} onDivisionChange={setDivision}
+        paymentMethod={modeFilter} paymentMethods={REFUND_METHOD_OPTIONS} onPaymentMethodChange={setModeFilter}
+        onClear={() => { setSearchQuery(""); setDatePreset("ALL"); setFromDate(""); setToDate(""); setCustomerFilter(""); setDivision("COMBINED"); setModeFilter("ALL"); }}
+        onExport={exportRefunds}
+      />
+      {dateRangeResult.error && <p role="alert" className="text-xs font-medium text-rose-700">{dateRangeResult.error}</p>}
 
       {/* Refunds Table */}
       <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
@@ -409,11 +419,7 @@ export default function RefundsPage() {
                       onChange={(e) => setRefundMode(e.target.value as typeof refundMode)}
                       className="w-full p-2.5 rounded-lg border border-slate-200 bg-white"
                     >
-                      <option value="CREDIT_NOTE">Credit Note</option>
-                      <option value="BANK_TRANSFER">Bank Transfer</option>
-                      <option value="UPI">UPI</option>
-                      <option value="CASH">Cash</option>
-                      <option value="CARD">Card</option>
+                      {REFUND_METHOD_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                     </select>
                   </div>
                 </div>

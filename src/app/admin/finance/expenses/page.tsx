@@ -18,6 +18,13 @@ import { ExpenseBudgetsPanel } from "@/components/admin/expenses/expense-budgets
 import { saveCustomFieldValues } from "@/lib/data/custom-fields";
 import { DynamicCustomFields } from "@/components/admin/custom-fields/dynamic-custom-fields";
 import { NumericInput } from "@/components/ui/numeric-input";
+import { PAYMENT_METHOD_OPTIONS } from "@/lib/admin-controls/payment-methods";
+import { paymentMethodLabel } from "@/lib/admin-controls/payment-methods";
+import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
+import { ConfirmActionDialog } from "@/components/admin/confirm-action-dialog";
+import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
+import { buildCsv } from "@/lib/admin-controls/csv";
+import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
 
 export default function ExpensesPage() {
   const [expenses, setExpenses] = useState<ExtendedExpenseEntity[]>([]);
@@ -25,6 +32,15 @@ export default function ExpensesPage() {
   const [projects, setProjects] = useState<ProjectEntity[]>([]);
   const [division, setDivision] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [datePreset, setDatePreset] = useState<AdminDatePreset>("ALL");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [customerFilter, setCustomerFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [reverseTarget, setReverseTarget] = useState<ExtendedExpenseEntity | null>(null);
+  const [reverseError, setReverseError] = useState("");
+  const [reverseBusy, setReverseBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const createRequestKey = useRef<string | null>(null);
@@ -66,14 +82,35 @@ export default function ExpensesPage() {
     }
   };
 
+  useAdminRefresh(loadData);
+
   useEffect(() => {
     loadData();
   }, [division]);
 
+  const dateRange = (() => { try { return { range: normalizeAdminDateRange(datePreset, new Date(), { from: dateFrom, to: dateTo }), error: "" }; } catch (err) { return { range: {}, error: err instanceof Error ? err.message : "Invalid date range." }; } })();
+  const customerNameById = new Map(customers.map((customer) => [customer.id, customer.companyName]));
   const filtered = expenses.filter((e) => {
+    if (dateRange.error) return false;
     if (categoryFilter !== "ALL" && e.category !== categoryFilter) return false;
+    if (customerFilter && e.customerId !== customerFilter) return false;
+    if (statusFilter !== "ALL" && e.paymentStatus !== statusFilter) return false;
+    if (dateRange.range.from && e.expenseDate < dateRange.range.from) return false;
+    if (dateRange.range.to && e.expenseDate > dateRange.range.to) return false;
+    const q = searchQuery.trim().toLocaleLowerCase();
+    if (q && ![e.expenseNumber, e.vendorName, e.category, e.businessDivision, e.projectName, customerNameById.get(e.customerId || ""), e.referenceNumber].some((v) => v?.toLocaleLowerCase().includes(q))) return false;
     return true;
   });
+
+  const exportFiltered = () => {
+    if (dateRange.error) return;
+    const csv = buildCsv([
+      ["Expense Reference", "Date Incurred", "Vendor", "Category", "Division", "Customer", "Project", "Payment Status", "Payment Method", "Amount (INR)", "Paid (INR)", "Outstanding (INR)"],
+      ...filtered.map((expense) => [expense.expenseNumber, expense.expenseDate, expense.vendorName, expense.category, expense.businessDivision, customerNameById.get(expense.customerId || "") || "", expense.projectName || "", expense.paymentStatus, paymentMethodLabel(expense.paymentMode), (expense.amountPaise / 100).toFixed(2), (expense.paidPaise / 100).toFixed(2), ((expense.amountPaise - expense.paidPaise) / 100).toFixed(2)]),
+    ]);
+    const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+    const anchor = document.createElement("a"); anchor.href = url; anchor.download = "cenexa-expenses-filtered.csv"; anchor.click(); URL.revokeObjectURL(url);
+  };
 
   // Reconciled division total: shared expenses use their configured allocation %!
   const allocatedExpensePaise = filtered
@@ -153,13 +190,16 @@ export default function ExpensesPage() {
     window.open(json.signedUrl, "_blank", "noopener,noreferrer");
   };
 
-  const handleReverse = async (id: string) => {
+  const handleReverse = async (reason?: string) => {
+    if (!reverseTarget || !reason || reverseBusy) return;
+    setReverseBusy(true);
     try {
-      await reverseExpense(id, "Administrative reversal");
+      await reverseExpense(reverseTarget.id, reason);
+      setReverseTarget(null);
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to reverse expense.");
-    }
+      setReverseError(err instanceof Error ? err.message : "Failed to reverse expense.");
+    } finally { setReverseBusy(false); }
   };
 
   return (
@@ -192,39 +232,34 @@ export default function ExpensesPage() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
-          <div className="text-[11px] font-semibold text-slate-400">Reconciled Allocated Expenses ({division})</div>
-          <div className="text-2xl font-black text-[#0B1F40] mt-1">{formatPaise(allocatedExpensePaise)}</div>
-        </div>
-        <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm flex items-center gap-2">
-          {(["COMBINED", "WEB_DEV", "DIGITAL_MKT"] as const).map((d) => (
-            <button
-              key={d}
-              type="button"
-              onClick={() => setDivision(d)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
-                division === d ? "bg-[#124BFF] text-white" : "bg-slate-100 text-slate-600"
-              }`}
-            >
-              {d}
-            </button>
-          ))}
-        </div>
-        <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
-          <select
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs bg-white"
-          >
-            <option value="ALL">All Categories</option>
-            {["RENT", "SOFTWARE", "OWN_ADS", "TRAVEL", "UTILITIES", "SALARIES", "TOOLS", "OTHER"].map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-        </div>
+      <AdminFilterToolbar
+        search={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder="Search expense, vendor, customer, project or reference…"
+        datePreset={datePreset}
+        onDatePresetChange={(preset) => { setDatePreset(preset); if (preset !== "CUSTOM") { const range = normalizeAdminDateRange(preset); setDateFrom(range.from || ""); setDateTo(range.to || ""); } }}
+        dateFrom={dateFrom}
+        dateTo={dateTo}
+        onDateFromChange={(value) => { setDateFrom(value); setDatePreset("CUSTOM"); }}
+        onDateToChange={(value) => { setDateTo(value); setDatePreset("CUSTOM"); }}
+        customers={customers.map((customer) => ({ id: customer.id, code: customer.code, name: customer.companyName }))}
+        customerId={customerFilter}
+        onCustomerChange={setCustomerFilter}
+        division={division}
+        onDivisionChange={setDivision}
+        status={statusFilter}
+        statuses={[{ value: "PAID", label: "Paid" }, { value: "INCURRED_UNPAID", label: "Unpaid" }, { value: "PART_PAID", label: "Part Paid" }, { value: "REVERSED", label: "Reversed" }]}
+        onStatusChange={setStatusFilter}
+        onClear={() => { setSearchQuery(""); setDatePreset("ALL"); setDateFrom(""); setDateTo(""); setCustomerFilter(""); setDivision("COMBINED"); setStatusFilter("ALL"); setCategoryFilter("ALL"); }}
+        onExport={exportFiltered}
+      >
+        <label><span className="sr-only">Expense category</span><select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs"><option value="ALL">All Categories</option>{["RENT", "SOFTWARE", "OWN_ADS", "TRAVEL", "UTILITIES", "SALARIES", "TOOLS", "OTHER"].map((category) => <option key={category} value={category}>{category}</option>)}</select></label>
+      </AdminFilterToolbar>
+      {dateRange.error && <p role="alert" className="text-xs font-medium text-rose-700">{dateRange.error}</p>}
+
+      <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
+        <div className="text-[11px] font-semibold text-slate-400">Reconciled Allocated Expenses ({division})</div>
+        <div className="text-2xl font-black text-[#0B1F40] mt-1">{formatPaise(allocatedExpensePaise)}</div>
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-x-auto">
@@ -320,7 +355,7 @@ export default function ExpensesPage() {
                     {exp.paymentStatus !== "REVERSED" && (
                       <button
                         type="button"
-                        onClick={() => handleReverse(exp.id)}
+                        onClick={() => { setReverseError(""); setReverseTarget(exp); }}
                         className="inline-flex items-center gap-1 text-rose-600 font-bold hover:underline cursor-pointer"
                       >
                         <RotateCcw size={12} /> Reverse
@@ -427,11 +462,7 @@ export default function ExpensesPage() {
                   onChange={(e) => setPaymentMode(e.target.value as typeof paymentMode)}
                   className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white"
                 >
-                  <option value="BANK_TRANSFER">Bank Transfer</option>
-                  <option value="UPI_QR">UPI / QR</option>
-                  <option value="CARD">Card</option>
-                  <option value="CASH">Cash</option>
-                  <option value="CHEQUE">Cheque</option>
+                  {PAYMENT_METHOD_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                 </select>
                 <select
                   value={paymentStatus}
@@ -544,6 +575,17 @@ export default function ExpensesPage() {
 
       <RecurringSchedulesPanel onGenerated={loadData} />
       <ExpenseBudgetsPanel />
+      <ConfirmActionDialog
+        open={Boolean(reverseTarget)}
+        action="Reverse"
+        recordName="expense"
+        reference={reverseTarget ? `${reverseTarget.expenseNumber} · ${reverseTarget.vendorName} · ${formatPaise(reverseTarget.amountPaise)}` : undefined}
+        consequence="This records an audited reversal. The original expense and receipt remain in the ledger."
+        busy={reverseBusy}
+        error={reverseError}
+        onCancel={() => { if (!reverseBusy) setReverseTarget(null); }}
+        onConfirm={handleReverse}
+      />
     </div>
   );
 }

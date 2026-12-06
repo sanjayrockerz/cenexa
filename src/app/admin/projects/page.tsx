@@ -3,6 +3,9 @@
 import { useState, useEffect, useMemo, useTransition, useRef } from "react";
 import Link from "next/link";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
+import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
+import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
+import { downloadCsv } from "@/lib/admin-controls/csv";
 import { NumericInput } from "@/components/ui/numeric-input";
 import { ProjectEntity, formatPaise, CustomerEntity, ServiceEntity, WorkerEntity } from "@/types/admin";
 import {
@@ -16,8 +19,6 @@ import { getServices } from "@/lib/data/services";
 import { getWorkers } from "@/lib/data/workers";
 import {
   FolderGit2,
-  Search,
-  Filter,
   Plus,
   LayoutGrid,
   List,
@@ -100,6 +101,8 @@ export default function ProjectsPage() {
     });
     setProjects(list);
   };
+
+  useAdminRefresh(fetchProjects);
 
   useEffect(() => {
     fetchProjects();
@@ -252,52 +255,19 @@ export default function ProjectsPage() {
       stats={stats}
     >
       <div className="space-y-4">
-        {/* Toolbar: Search, Division Filter, View Mode Toggle */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-white rounded-xl border border-slate-200">
-          <div className="flex flex-wrap items-center gap-2 flex-1">
-            <div className="relative w-full sm:w-64">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Search projects, client or code..."
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                className="w-full h-8 pl-8 pr-3 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-[#124BFF]"
-              />
-            </div>
-
-            <div className="inline-flex p-0.5 bg-slate-100 rounded-lg border border-slate-200 text-xs font-semibold">
-              <button
-                type="button"
-                onClick={() => setDivisionFilter("COMBINED")}
-                className={`px-2.5 py-1 rounded-md transition-all ${
-                  divisionFilter === "COMBINED" ? "bg-white text-[#124BFF] shadow-2xs font-bold" : "text-slate-600"
-                }`}
-              >
-                Combined
-              </button>
-              <button
-                type="button"
-                onClick={() => setDivisionFilter("WEB_DEV")}
-                className={`px-2.5 py-1 rounded-md transition-all ${
-                  divisionFilter === "WEB_DEV" ? "bg-white text-[#124BFF] shadow-2xs font-bold" : "text-slate-600"
-                }`}
-              >
-                Web Dev
-              </button>
-              <button
-                type="button"
-                onClick={() => setDivisionFilter("DIGITAL_MKT")}
-                className={`px-2.5 py-1 rounded-md transition-all ${
-                  divisionFilter === "DIGITAL_MKT" ? "bg-white text-[#124BFF] shadow-2xs font-bold" : "text-slate-600"
-                }`}
-              >
-                Digital Mkt
-              </button>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
+        <AdminFilterToolbar
+          search={query}
+          onSearchChange={setQuery}
+          searchPlaceholder="Search project, customer, service or worker…"
+          division={divisionFilter}
+          onDivisionChange={setDivisionFilter}
+          status={statusFilter}
+          statuses={[{ value: "PLANNED", label: "Planned" }, { value: "IN_PROGRESS", label: "In progress" }, { value: "ON_HOLD", label: "On hold" }, { value: "COMPLETED", label: "Completed" }, { value: "CANCELLED", label: "Cancelled" }, { value: "ALL", label: "All statuses" }]}
+          onStatusChange={(value) => setStatusFilter(value as typeof statusFilter)}
+          onClear={() => { setQuery(""); setDivisionFilter("COMBINED"); setStatusFilter("ALL"); }}
+          onExport={() => downloadCsv("cenexa-projects.csv", [["Project code", "Project", "Customer", "Division", "Services", "Assigned team", "Status", "Start date", "Target date", "Agreed value (₹)"], ...projects.map((project) => [project.code, project.name, project.customerName, project.businessDivision, project.services.map((service) => service.serviceName).join("; "), project.assignedWorkers.map((worker) => worker.workerName).join("; "), project.status, project.startDate, project.expectedCompletionDate, project.agreedValuePaise / 100])])}
+        >
+          <div className="flex items-center justify-end">
             <div className="inline-flex p-0.5 bg-slate-100 rounded-lg border border-slate-200 text-xs">
               <button
                 type="button"
@@ -321,7 +291,7 @@ export default function ProjectsPage() {
               </button>
             </div>
           </div>
-        </div>
+        </AdminFilterToolbar>
 
         {/* View Mode 1: Table View */}
         {viewMode === "TABLE" && (

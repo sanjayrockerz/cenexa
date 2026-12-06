@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
+import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
 import { MfaStepUpDialog } from "@/components/admin/mfa-stepup-dialog";
 import { NumericInput } from "@/components/ui/numeric-input";
 import { formatPaise, rupeesToPaise, ProjectEntity } from "@/types/admin";
@@ -18,6 +19,7 @@ import {
 } from "@/lib/data/payroll";
 import { getProjects } from "@/lib/data/projects";
 import { AlertCircle, CheckCircle2, Lock, Plus, ShieldCheck, X } from "lucide-react";
+import { orderPaymentMethods } from "@/lib/admin-controls/payment-methods";
 
 export default function PayrollPage() {
   const [summaries, setSummaries] = useState<WorkerPayrollSummary[]>([]);
@@ -91,6 +93,8 @@ export default function PayrollPage() {
       setError(err instanceof Error ? err.message : "Failed to load payroll data.");
     }
   };
+
+  useAdminRefresh(loadData);
 
   useEffect(() => {
     loadData();
@@ -419,10 +423,7 @@ export default function PayrollPage() {
                     onChange={(e) => setPaymentMethod(e.target.value as typeof paymentMethod)}
                     className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white"
                   >
-                    <option value="BANK_TRANSFER">Bank Transfer</option>
-                    <option value="UPI">UPI</option>
-                    <option value="CASH">Cash</option>
-                    <option value="CHEQUE">Cheque</option>
+                    {orderPaymentMethods([{ value: "BANK_TRANSFER", label: "Bank Transfer / NEFT" }, { value: "UPI", label: "UPI" }, { value: "CASH", label: "Cash" }, { value: "CHEQUE", label: "Cheque" }]).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                     <option value="INTERNAL_RECOVERY">Internal Recovery</option>
                   </select>
                 </div>

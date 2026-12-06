@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { NumericInput } from "@/components/ui/numeric-input";
+import { PAYMENT_METHOD_OPTIONS } from "@/lib/admin-controls/payment-methods";
+import { ConfirmActionDialog } from "@/components/admin/confirm-action-dialog";
 import Link from "next/link";
 import {
   PiggyBank,
@@ -175,6 +177,7 @@ export default function CreditEmiPage() {
   const [emiError, setEmiError] = useState<string | null>(null);
   const [isAmendingEmi, setIsAmendingEmi] = useState(false);
   const [busyEmiId, setBusyEmiId] = useState<string | null>(null);
+  const [earlySettleTarget, setEarlySettleTarget] = useState<EmiPlanEntity | null>(null);
 
   // Load static reference lists once + handle ?tab=EMI&customerId=
   useEffect(() => {
@@ -276,16 +279,13 @@ export default function CreditEmiPage() {
       }
       if (dateFrom && inv.dueDate < dateFrom) return false;
       if (dateTo && inv.dueDate > dateTo) return false;
-      if (
-        q &&
-        !inv.invoiceNumber.toLowerCase().includes(q) &&
-        !(inv.customerName || "").toLowerCase().includes(q)
-      ) {
+      const customerCode = customers.find((customer) => customer.id === inv.customerId)?.code || "";
+      if (q && ![inv.invoiceNumber, inv.customerName || "", customerCode].some((value) => value.toLocaleLowerCase().includes(q))) {
         return false;
       }
       return true;
     });
-  }, [allCreditInvoices, creditView, customerFilter, statusFilter, bucketFilter, dateFrom, dateTo, searchQuery, todayStr]);
+  }, [allCreditInvoices, customers, creditView, customerFilter, statusFilter, bucketFilter, dateFrom, dateTo, searchQuery, todayStr]);
 
   const outstandingInvoices = useMemo(
     () => allCreditInvoices.filter((i) => i.balancePaise > 0),
@@ -1158,19 +1158,7 @@ export default function CreditEmiPage() {
                           <button
                             type="button"
                             disabled={busyEmiId === emi.id}
-                            onClick={async () => {
-                              if (!window.confirm(`Settle all remaining unpaid instalments for ${emi.emiNumber} via Bank Transfer?`)) return;
-                              setBusyEmiId(emi.id);
-                              try {
-                                await settleEmiEarly({ emiId: emi.id, paymentMode: "BANK_TRANSFER" });
-                                setBannerSuccess(`Settled remaining instalments for ${emi.emiNumber}.`);
-                                await loadDivisionData();
-                              } catch (err) {
-                                setBannerError(err instanceof Error ? err.message : "Early settlement failed.");
-                              } finally {
-                                setBusyEmiId(null);
-                              }
-                            }}
+                            onClick={() => setEarlySettleTarget(emi)}
                             className="px-2.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 inline-flex items-center gap-1 disabled:opacity-50"
                           >
                             <CheckCircle2 size={11} /> Early Settle
@@ -1288,11 +1276,7 @@ export default function CreditEmiPage() {
                   onChange={(e) => setPayMode(e.target.value as PaymentMode)}
                   className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
                 >
-                  <option value="UPI_QR">UPI / QR Code</option>
-                  <option value="BANK_TRANSFER">Bank Transfer</option>
-                  <option value="CASH">Cash</option>
-                  <option value="CARD">Card</option>
-                  <option value="CHEQUE">Cheque</option>
+                  {PAYMENT_METHOD_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                 </select>
               </div>
 
@@ -1690,11 +1674,7 @@ export default function CreditEmiPage() {
                     onChange={(e) => setCollectMode(e.target.value as PaymentMode)}
                     className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white"
                   >
-                    <option value="BANK_TRANSFER">Bank Transfer</option>
-                    <option value="UPI_QR">UPI / QR</option>
-                    <option value="CASH">Cash</option>
-                    <option value="CARD">Card</option>
-                    <option value="CHEQUE">Cheque</option>
+                    {PAYMENT_METHOD_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                   </select>
                 </div>
                 <div>
@@ -1898,6 +1878,33 @@ export default function CreditEmiPage() {
           </div>
         </div>
       )}
+      <ConfirmActionDialog
+        open={Boolean(earlySettleTarget)}
+        action="Settle"
+        recordName={earlySettleTarget?.emiNumber || "EMI plan"}
+        reference={earlySettleTarget?.invoiceNumber || "EMI plan"}
+        consequence="This records settlement of all remaining unpaid instalments by Bank Transfer and updates the EMI ledger."
+        requiresReason={false}
+        busy={Boolean(earlySettleTarget && busyEmiId === earlySettleTarget.id)}
+        error={bannerError || undefined}
+        onCancel={() => { if (!busyEmiId) setEarlySettleTarget(null); }}
+        onConfirm={async () => {
+          if (!earlySettleTarget || busyEmiId) return;
+          const target = earlySettleTarget;
+          setBusyEmiId(target.id);
+          setBannerError(null);
+          try {
+            await settleEmiEarly({ emiId: target.id, paymentMode: "BANK_TRANSFER" });
+            setBannerSuccess(`Settled remaining instalments for ${target.emiNumber}.`);
+            setEarlySettleTarget(null);
+            await loadDivisionData();
+          } catch (err) {
+            setBannerError(err instanceof Error ? err.message : "Early settlement failed.");
+          } finally {
+            setBusyEmiId(null);
+          }
+        }}
+      />
     </div>
   );
 }

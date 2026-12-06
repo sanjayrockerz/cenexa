@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { NumericInput } from "@/components/ui/numeric-input";
 import {
@@ -8,7 +8,6 @@ import {
   Printer,
   Download,
   Plus,
-  Search,
   ChevronDown,
   ChevronRight,
   Receipt,
@@ -31,6 +30,12 @@ import { getServices } from "@/lib/data/services";
 import { getAdvanceOrders } from "@/lib/data/advances";
 import { CreateInvoiceModal } from "@/components/admin/billing/create-invoice-modal";
 import { InvoicePrintModal } from "@/components/admin/billing/invoice-print-modal";
+import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
+import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
+import { PAYMENT_METHOD_OPTIONS, paymentMethodLabel } from "@/lib/admin-controls/payment-methods";
+import { buildCsv } from "@/lib/admin-controls/csv";
+import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
+import { ConfirmActionDialog } from "@/components/admin/confirm-action-dialog";
 
 export default function InvoicesPage() {
   const [invoices, setInvoices] = useState<InvoiceEntity[]>([]);
@@ -38,6 +43,8 @@ export default function InvoicesPage() {
   const [services, setServices] = useState<ServiceEntity[]>([]);
   const [advances, setAdvances] = useState<AdvanceOrderEntity[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const listRequest = useRef(0);
 
   // Filters
   const [division, setDivision] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
@@ -51,14 +58,19 @@ export default function InvoicesPage() {
   const [minAmountRupees, setMinAmountRupees] = useState("");
   const [maxAmountRupees, setMaxAmountRupees] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [datePreset, setDatePreset] = useState<AdminDatePreset>("ALL");
 
   // Modals
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [previewInvoice, setPreviewInvoice] = useState<InvoiceEntity | null>(null);
   const [expandedInvoiceId, setExpandedInvoiceId] = useState<string | null>(null);
+  const [confirmTarget, setConfirmTarget] = useState<{ type: "ISSUE" | "CANCEL"; invoice: InvoiceEntity } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const [confirmError, setConfirmError] = useState("");
 
   const loadData = async () => {
-    setLoading(true);
+    const requestId = ++listRequest.current;
+    setLoading(true); setLoadError("");
     try {
       const invData = await getInvoices({
           division,
@@ -73,13 +85,18 @@ export default function InvoicesPage() {
           maxAmountPaise: maxAmountRupees ? Math.round(Number(maxAmountRupees) * 100) : undefined,
           search: searchQuery || undefined,
         });
+      if (requestId !== listRequest.current) return;
       setInvoices(invData);
       const requestedInvoiceId = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("invoiceId") : null;
       if (requestedInvoiceId && invData.some((invoice) => invoice.id === requestedInvoiceId)) setExpandedInvoiceId(requestedInvoiceId);
+    } catch (error) {
+      if (requestId === listRequest.current) setLoadError(error instanceof Error ? error.message : "Invoice records could not be loaded.");
     } finally {
-      setLoading(false);
+      if (requestId === listRequest.current) setLoading(false);
     }
   };
+
+  useAdminRefresh(loadData);
 
   useEffect(() => {
     Promise.all([getCustomers(), getServices(), getAdvanceOrders()]).then(([customerData, serviceData, advanceData]) => {
@@ -90,15 +107,11 @@ export default function InvoicesPage() {
   }, []);
 
   useEffect(() => {
-    loadData();
+    const timer = window.setTimeout(() => { void loadData(); }, searchQuery ? 250 : 0);
+    return () => window.clearTimeout(timer);
   }, [division, gstFilter, statusFilter, typeFilter, paymentModeFilter, customerFilter, dateFrom, dateTo, minAmountRupees, maxAmountRupees, searchQuery]);
 
   const handleExportCsv = () => {
-    const sanitize = (v: unknown) => {
-      const s = String(v ?? "");
-      const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-      return `"${safe.replace(/"/g, '""')}"`;
-    };
     const header = ["Invoice No", "Issue Date", "Due Date", "Customer", "Division", "Type", "GST", "Total (INR)", "Paid (INR)", "Balance (INR)", "Status", "Payment Mode"];
     const rows = invoices.map((i) => [
       i.invoiceNumber,
@@ -112,21 +125,37 @@ export default function InvoicesPage() {
       (i.paidPaise / 100).toFixed(2),
       (i.balancePaise / 100).toFixed(2),
       i.status,
-      i.paymentMode || "",
+      i.paymentMode ? paymentMethodLabel(i.paymentMode) : "",
     ]);
-    const csv = [header, ...rows].map((r) => r.map(sanitize).join(",")).join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `cenexa-invoices-${division.toLowerCase()}.csv`;
-    a.click();
+    const csv = buildCsv([header, ...rows]);
+    const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+    const a = document.createElement("a"); a.href = url; a.download = `cenexa-invoices-${division.toLowerCase()}.csv`; a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const changeDatePreset = (preset: AdminDatePreset) => {
+    setDatePreset(preset);
+    if (preset === "CUSTOM") return;
+    const range = normalizeAdminDateRange(preset);
+    setDateFrom(range.from || ""); setDateTo(range.to || "");
   };
 
   const handleCreateSuccess = async (input: CreateInvoiceInput) => {
     await createInvoice(input);
     await loadData();
+  };
+
+  const confirmInvoiceAction = async (reason?: string) => {
+    if (!confirmTarget || confirmBusy) return;
+    setConfirmBusy(true); setConfirmError("");
+    try {
+      if (confirmTarget.type === "CANCEL") await cancelInvoice(confirmTarget.invoice.id, reason || "");
+      else await issueDraftInvoice(confirmTarget.invoice.id);
+      setConfirmTarget(null);
+      await loadData();
+    } catch (error) {
+      setConfirmError(error instanceof Error ? error.message : "The invoice action failed.");
+    } finally { setConfirmBusy(false); }
   };
 
   // Metrics
@@ -182,150 +211,37 @@ export default function InvoicesPage() {
         </div>
       </div>
 
-      {/* Filter and Search Bar */}
-      <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
-        {/* Business Division Switch */}
-        <div className="inline-flex p-1 bg-slate-100 rounded-lg text-xs font-semibold">
-          <button
-            type="button"
-            onClick={() => setDivision("COMBINED")}
-            className={`px-3 py-1.5 rounded-md transition-all ${division === "COMBINED" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-900"
-              }`}
-          >
-            Combined
-          </button>
-          <button
-            type="button"
-            onClick={() => setDivision("WEB_DEV")}
-            className={`px-3 py-1.5 rounded-md transition-all ${division === "WEB_DEV" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-900"
-              }`}
-          >
-            Web Dev
-          </button>
-          <button
-            type="button"
-            onClick={() => setDivision("DIGITAL_MKT")}
-            className={`px-3 py-1.5 rounded-md transition-all ${division === "DIGITAL_MKT" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-900"
-              }`}
-          >
-            Digital Mkt
-          </button>
-        </div>
-
-        {/* Other Filters */}
-        <div className="flex flex-wrap items-center gap-2">
-          {/* GST Filter */}
-          <select
-            value={gstFilter}
-            onChange={(e) => setGstFilter(e.target.value as "ALL" | "GST" | "NON_GST")}
-            className="text-xs px-2.5 py-1.5 bg-slate-50 rounded-lg border border-slate-200"
-          >
-            <option value="ALL">All Tax Regimes</option>
-            <option value="GST">GST Registered</option>
-            <option value="NON_GST">Non-GST Only</option>
-          </select>
-
-          {/* Type Filter */}
-          <select
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
-            className="text-xs px-2.5 py-1.5 bg-slate-50 rounded-lg border border-slate-200"
-          >
-            <option value="ALL">All Invoice Types</option>
-            <option value="TAX_INVOICE">Tax Invoice</option>
-            <option value="ADVANCE_INVOICE">Advance Invoice</option>
-            <option value="CREDIT">Credit</option>
-            <option value="EMI">EMI</option>
-          </select>
-
-          {/* Status Filter */}
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="text-xs px-2.5 py-1.5 bg-slate-50 rounded-lg border border-slate-200"
-          >
-            <option value="ALL">All Statuses</option>
-            <option value="DRAFT">Draft</option>
-            <option value="PAID">Paid</option>
-            <option value="PART_PAID">Part Paid</option>
-            <option value="PENDING">Pending</option>
-            <option value="OVERDUE">Overdue</option>
-            <option value="CANCELLED">Cancelled</option>
-            <option value="REFUNDED">Refunded</option>
-          </select>
-
-          <select
-            value={paymentModeFilter}
-            onChange={(e) => setPaymentModeFilter(e.target.value)}
-            aria-label="Filter by payment mode"
-            className="text-xs px-2.5 py-1.5 bg-slate-50 rounded-lg border border-slate-200"
-          >
-            <option value="ALL">All Modes</option>
-            <option value="CASH">Cash</option>
-            <option value="CARD">Card</option>
-            <option value="UPI_QR">UPI / QR</option>
-            <option value="BANK_TRANSFER">Bank Transfer</option>
-            <option value="CHEQUE">Cheque</option>
-            <option value="CREDIT">Credit</option>
-          </select>
-
-          <select
-            value={customerFilter}
-            onChange={(e) => setCustomerFilter(e.target.value)}
-            aria-label="Filter by customer"
-            className="text-xs px-2.5 py-1.5 bg-slate-50 rounded-lg border border-slate-200 max-w-[160px]"
-          >
-            <option value="ALL">All Customers</option>
-            {customers.map((c) => (
-              <option key={c.id} value={c.id}>{c.companyName}</option>
-            ))}
-          </select>
-
-          <input
-            type="date"
-            aria-label="Date from"
-            value={dateFrom}
-            onChange={(e) => setDateFrom(e.target.value)}
-            className="text-xs px-2 py-1.5 bg-slate-50 rounded-lg border border-slate-200"
-          />
-          <input
-            type="date"
-            aria-label="Date to"
-            value={dateTo}
-            onChange={(e) => setDateTo(e.target.value)}
-            className="text-xs px-2 py-1.5 bg-slate-50 rounded-lg border border-slate-200"
-          />
-          <NumericInput placeholder="Minimum amount" value={Number(minAmountRupees) || 0} onValueChange={(value) => setMinAmountRupees(String(value))} className="w-20 text-xs px-2 py-1.5 bg-slate-50 rounded-lg border border-slate-200" />
-          <NumericInput placeholder="Maximum amount" value={Number(maxAmountRupees) || 0} onValueChange={(value) => setMaxAmountRupees(String(value))} className="w-20 text-xs px-2 py-1.5 bg-slate-50 rounded-lg border border-slate-200" />
-
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            className="text-xs px-2.5 py-1.5 bg-[#0B1F40] text-white rounded-lg font-semibold inline-flex items-center gap-1"
-          >
-            <Download size={12} /> Export CSV
-          </button>
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="text-xs px-2.5 py-1.5 bg-slate-100 text-slate-700 rounded-lg font-semibold inline-flex items-center gap-1"
-          >
-            <Printer size={12} /> Print
-          </button>
-
-          {/* Search Box */}
-          <div className="relative min-w-[200px]">
-            <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Search invoice no, client..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full text-xs pl-8 pr-3 py-1.5 bg-slate-50 rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-[#124BFF]"
-            />
-          </div>
-        </div>
-      </div>
+      <AdminFilterToolbar
+        search={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder="Search invoice, customer, code or service…"
+        datePreset={datePreset}
+        onDatePresetChange={changeDatePreset}
+        dateFrom={dateFrom}
+        dateTo={dateTo}
+        onDateFromChange={(value) => { setDateFrom(value); setDatePreset("CUSTOM"); }}
+        onDateToChange={(value) => { setDateTo(value); setDatePreset("CUSTOM"); }}
+        customers={customers.map((customer) => ({ id: customer.id, code: customer.code, name: customer.companyName }))}
+        customerId={customerFilter === "ALL" ? "" : customerFilter}
+        onCustomerChange={(value) => setCustomerFilter(value || "ALL")}
+        division={division}
+        onDivisionChange={setDivision}
+        status={statusFilter}
+        statuses={[{ value: "DRAFT", label: "Draft" }, { value: "PENDING", label: "Issued / Pending" }, { value: "PART_PAID", label: "Partly Paid" }, { value: "PAID", label: "Paid" }, { value: "CANCELLED", label: "Cancelled" }, { value: "REFUNDED", label: "Refunded" }]}
+        onStatusChange={setStatusFilter}
+        paymentMethod={paymentModeFilter}
+        paymentMethods={[...PAYMENT_METHOD_OPTIONS, { value: "CREDIT", label: "Credit" }]}
+        onPaymentMethodChange={setPaymentModeFilter}
+        onClear={() => { setSearchQuery(""); setDatePreset("ALL"); setDateFrom(""); setDateTo(""); setCustomerFilter("ALL"); setDivision("COMBINED"); setStatusFilter("ALL"); setPaymentModeFilter("ALL"); setGstFilter("ALL"); setTypeFilter("ALL"); setMinAmountRupees(""); setMaxAmountRupees(""); }}
+        onExport={handleExportCsv}
+      >
+        <label className="flex items-center gap-2"><span className="sr-only">Tax regime</span><select value={gstFilter} onChange={(event) => setGstFilter(event.target.value as "ALL" | "GST" | "NON_GST")} className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs"><option value="ALL">All Tax Regimes</option><option value="GST">GST Registered</option><option value="NON_GST">Non-GST Only</option></select></label>
+        <label><span className="sr-only">Invoice type</span><select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)} className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs"><option value="ALL">All Invoice Types</option><option value="TAX_INVOICE">Tax Invoice</option><option value="ADVANCE_INVOICE">Advance Invoice</option><option value="CREDIT">Credit</option><option value="EMI">EMI</option></select></label>
+        <NumericInput placeholder="Minimum ₹" value={Number(minAmountRupees) || 0} onValueChange={(value) => setMinAmountRupees(String(value))} className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs" />
+        <NumericInput placeholder="Maximum ₹" value={Number(maxAmountRupees) || 0} onValueChange={(value) => setMaxAmountRupees(String(value))} className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs" />
+        <button type="button" onClick={() => window.print()} className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700">Print</button>
+      </AdminFilterToolbar>
+      {loadError && <div role="alert" className="flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800"><span>{loadError}</span><button type="button" onClick={() => void loadData()} className="font-bold underline">Retry</button></div>}
 
       {/* Invoices Table */}
       <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
@@ -462,15 +378,7 @@ export default function InvoicesPage() {
                                 </Link>
                                 <button
                                   type="button"
-                                  onClick={async () => {
-                                    if (!window.confirm(`Issue draft invoice ${inv.invoiceNumber}?`)) return;
-                                    try {
-                                      await issueDraftInvoice(inv.id);
-                                      await loadData();
-                                    } catch (err) {
-                                      window.alert(err instanceof Error ? err.message : "Failed to issue draft.");
-                                    }
-                                  }}
+                                  onClick={() => { setConfirmError(""); setConfirmTarget({ type: "ISSUE", invoice: inv }); }}
                                   className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition-colors"
                                   title="Issue Draft Invoice"
                                 >
@@ -496,15 +404,7 @@ export default function InvoicesPage() {
                             {inv.paidPaise === 0 && inv.status !== "CANCELLED" && (
                               <button
                                 type="button"
-                                onClick={async () => {
-                                  if (!window.confirm(`Cancel unpaid invoice ${inv.invoiceNumber}? Linked billing occurrences will be released.`)) return;
-                                  try {
-                                    await cancelInvoice(inv.id);
-                                    await loadData();
-                                  } catch (err) {
-                                    window.alert(err instanceof Error ? err.message : "Failed to cancel invoice.");
-                                  }
-                                }}
+                              onClick={() => { setConfirmError(""); setConfirmTarget({ type: "CANCEL", invoice: inv }); }}
                                 className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
                                 title="Cancel Unpaid Invoice"
                               >
@@ -591,6 +491,20 @@ export default function InvoicesPage() {
       />
 
       <InvoicePrintModal invoice={previewInvoice} onClose={() => setPreviewInvoice(null)} />
+      <ConfirmActionDialog
+        open={Boolean(confirmTarget)}
+        action={confirmTarget?.type === "CANCEL" ? "Cancel" : "Issue"}
+        recordName="invoice"
+        reference={confirmTarget?.invoice.invoiceNumber}
+        consequence={confirmTarget?.type === "CANCEL"
+          ? "This will cancel the unpaid invoice and release linked billing occurrences. Issued financial history remains preserved."
+          : "This will issue the draft invoice and make it part of the customer billing record."}
+        requiresReason={confirmTarget?.type === "CANCEL"}
+        busy={confirmBusy}
+        error={confirmError}
+        onCancel={() => { if (!confirmBusy) setConfirmTarget(null); }}
+        onConfirm={confirmInvoiceAction}
+      />
     </div>
   );
 }

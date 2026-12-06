@@ -39,7 +39,7 @@ function mapSettingsRow(row: Record<string, unknown>): AgencySettingsEntity {
     ifscCode: row.ifsc_code ? String(row.ifsc_code) : "",
     upiId: row.upi_id ? String(row.upi_id) : "",
     invoicePrefix: String(row.invoice_prefix || "INV"),
-    customerPrefix: String(row.customer_prefix || "CUS-"),
+    customerPrefix: String(row.customer_prefix || "CUS"),
     workerPrefix: String(row.worker_prefix || "WRK-"),
     gstEnabled: row.gst_enabled === undefined ? true : Boolean(row.gst_enabled),
     defaultGstRate: Number(row.default_gst_rate ?? 18),

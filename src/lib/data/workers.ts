@@ -14,7 +14,7 @@ const workerCompensationSchema = z.object({
   projectRatePaise: z.number().int().min(0).optional(),
   projectRateRupees: z.number().min(0).optional(),
   incentivePercentage: z.number().min(0).max(100),
-  payoutMethod: z.enum(["BANK_TRANSFER", "UPI", "CHEQUE"]).optional(),
+  payoutMethod: z.enum(["BANK_TRANSFER", "UPI", "CASH", "CHEQUE"]).optional(),
 });
 
 const workerSchema = z.object({

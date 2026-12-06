@@ -15,6 +15,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { CustomerEntity, ServiceEntity, ProjectEntity } from "@/types/admin";
+import { PAYMENT_METHOD_OPTIONS } from "@/lib/admin-controls/payment-methods";
 import { getCustomers } from "@/lib/data/customers";
 import { getServices } from "@/lib/data/services";
 import { getProjects } from "@/lib/data/projects";
@@ -824,11 +825,7 @@ export default function NewInvoiceWorkspacePage() {
                       }
                       className="col-span-3 h-7 px-1.5 rounded border border-slate-200 bg-white text-[11px]"
                     >
-                      <option value="CASH">Cash</option>
-                      <option value="CARD">Card</option>
-                      <option value="UPI_QR">UPI / QR</option>
-                      <option value="BANK_TRANSFER">Bank Transfer</option>
-                      <option value="CHEQUE">Cheque</option>
+                      {PAYMENT_METHOD_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                     </select>
                     <NumericInput min="1" placeholder="Amount" value={sp.amountRupees} onValueChange={(value) => setSplitRows((prev) => prev.map((r) => r.id === sp.id ? { ...r, amountRupees: value } : r))} className="col-span-3 h-7 px-2 rounded border border-slate-200 bg-white text-[11px] font-mono text-right" />
                     <input
@@ -908,7 +905,7 @@ export default function NewInvoiceWorkspacePage() {
                   {selectedCustomer?.companyName || "ABC Retail Pvt. Ltd."}
                 </strong>
                 <span className="text-slate-500 block">
-                  Customer code: {selectedCustomer?.code || "CUS-0001"}
+                  Customer code: {selectedCustomer?.code || "—"}
                 </span>
                 <span className="text-slate-500 block truncate">
                   {selectedCustomer?.billingAddress || "Customer billing address"}

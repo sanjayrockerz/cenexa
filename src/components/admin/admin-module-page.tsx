@@ -1,5 +1,5 @@
 import React from "react";
-import { Plus, Search, Filter, Download, Sparkles } from "lucide-react";
+import { Plus, Sparkles } from "lucide-react";
 
 interface StatItem {
   label: string;
@@ -45,12 +45,6 @@ export function AdminModulePage({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            className="h-9 px-3 bg-white border border-slate-200 hover:border-slate-300 text-slate-700 rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition-colors"
-          >
-            <Download size={14} className="text-slate-400" /> Export CSV
-          </button>
-          <button
-            type="button"
             onClick={onPrimaryAction}
             className="h-9 px-4 bg-[#124BFF] hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all"
           >
@@ -85,30 +79,6 @@ export function AdminModulePage({
 
       {/* Main Content Area */}
       <div className="bg-white rounded-xl border border-slate-200/80 shadow-xs overflow-hidden">
-        {/* Search & Filter Bar */}
-        <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/40">
-          <div className="relative w-full sm:w-72">
-            <Search
-              size={14}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-            />
-            <input
-              type="text"
-              placeholder={`Search in ${title}...`}
-              className="w-full h-8 pl-9 pr-3 rounded-lg border border-slate-200 text-xs text-slate-800 placeholder:text-slate-400 bg-white focus:outline-none focus:ring-1 focus:ring-[#124BFF]"
-            />
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-600 flex items-center gap-1.5 hover:bg-slate-50"
-            >
-              <Filter size={13} className="text-slate-400" /> Filter View
-            </button>
-          </div>
-        </div>
-
         {/* Children Data Presentation */}
         <div className="p-4 sm:p-5">{children}</div>
 

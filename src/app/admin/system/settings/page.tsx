@@ -55,7 +55,7 @@ export default function SettingsPage() {
       setIfscCode(data.ifscCode || "");
       setUpiId(data.upiId || "");
       setInvoicePrefix(data.invoicePrefix || "INV-2026-");
-      setCustomerPrefix(data.customerPrefix || "CUS-");
+      setCustomerPrefix(data.customerPrefix || "CUS");
       setWorkerPrefix(data.workerPrefix || "WRK-");
       setGstEnabled(data.gstEnabled ?? true);
       setDefaultGstRate(data.defaultGstRate || 18);
@@ -375,6 +375,7 @@ export default function SettingsPage() {
                   onChange={(e) => setCustomerPrefix(e.target.value)}
                   className="w-full h-9 rounded-lg border border-slate-200 px-3 bg-white font-mono"
                 />
+                <p className="mt-1 text-[10px] text-slate-500">New customer codes use this prefix and an atomic sequence, such as CUS001. Existing codes stay unchanged.</p>
               </div>
               <div>
                 <label className="block text-slate-600 font-semibold mb-1">Worker Code Prefix</label>
