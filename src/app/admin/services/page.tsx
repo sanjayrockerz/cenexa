@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useEffect, useMemo, useTransition } from "react";
+import { useState, useEffect, useMemo, useTransition, useRef } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { ServiceEntity, formatPaise, paiseToRupees } from "@/types/admin";
 import {
   getServices,
@@ -30,6 +31,7 @@ export default function ServicesPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingService, setEditingService] = useState<ServiceEntity | null>(null);
   const [isPending, startTransition] = useTransition();
+  const createRequestKey = useRef<string | null>(null);
 
   // Form State
   const [name, setName] = useState("");
@@ -54,6 +56,7 @@ export default function ServicesPage() {
   }, [query, divisionFilter, statusFilter]);
 
   const openCreateModal = () => {
+    createRequestKey.current = null;
     setEditingService(null);
     setName("");
     setDescription("");
@@ -89,6 +92,7 @@ export default function ServicesPage() {
       defaultPriceRupees: Number(defaultPriceRupees),
       defaultTimeline,
       status: editingService ? editingService.status : "ACTIVE",
+      idempotencyKey: editingService ? undefined : createRequestKey.current || (createRequestKey.current = crypto.randomUUID()),
     };
 
     startTransition(async () => {
@@ -107,6 +111,7 @@ export default function ServicesPage() {
           setFormError(res.error || "Failed to create service.");
         } else {
           setFormSuccess("Service created successfully!");
+          createRequestKey.current = null;
           await fetchServices();
           setTimeout(() => setModalOpen(false), 600);
         }
@@ -372,12 +377,11 @@ export default function ServicesPage() {
                 <label className="block font-semibold text-slate-700 mb-1">Default Price (INR / ₹)</label>
                 <div className="relative">
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 font-bold text-slate-400">₹</span>
-                  <input
-                    type="number"
+                  <NumericInput
                     required
                     min={1}
                     value={defaultPriceRupees}
-                    onChange={(e) => setDefaultPriceRupees(Number(e.target.value))}
+                    onValueChange={setDefaultPriceRupees}
                     className="w-full h-9 pl-7 pr-3 rounded-lg border border-slate-200 bg-white text-xs tabular-nums font-bold text-[#0B1F40] focus:outline-none focus:ring-1 focus:ring-[#124BFF]"
                   />
                 </div>

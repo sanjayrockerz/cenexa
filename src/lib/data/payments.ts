@@ -27,6 +27,7 @@ export async function getPayments(
   let query = supabase
     .from("payments")
     .select("*")
+    .is("reversed_at", null)
     .order("created_at", { ascending: false });
 
   if (division && division !== "COMBINED") {
@@ -43,18 +44,34 @@ export async function getPayments(
     throw new Error(`Failed to fetch payments: ${error.message}`);
   }
 
+  const paymentRows = (rows || []) as Record<string, unknown>[];
+  const paymentIds = paymentRows.map((row) => String(row.id));
+  const { data: advanceLinks, error: advanceLinkError } = paymentIds.length
+    ? await supabase.from("advance_instalments").select("payment_id, advance_id").in("payment_id", paymentIds)
+    : { data: [], error: null };
+  if (advanceLinkError) throw new Error(`Failed to load advance receipt links: ${advanceLinkError.message}`);
+  const advanceIds = [...new Set((advanceLinks || []).map((row) => String(row.advance_id)))];
+  const { data: advances, error: advancesError } = advanceIds.length
+    ? await supabase.from("advance_orders").select("id, advance_number").in("id", advanceIds)
+    : { data: [], error: null };
+  if (advancesError) throw new Error(`Failed to load advance receipt references: ${advancesError.message}`);
+
   const cusMap = new Map<string, string>(
     ((cusRows || []) as { id: string; company_name: string }[]).map((c) => [c.id, c.company_name])
   );
   const invMap = new Map<string, string>(
     ((invRows || []) as { id: string; invoice_number: string }[]).map((i) => [i.id, i.invoice_number])
   );
+  const advanceMap = new Map<string, string>(((advances || []) as { id: string; advance_number: string }[]).map((row) => [row.id, row.advance_number]));
+  const advanceByPayment = new Map<string, string>(((advanceLinks || []) as { payment_id: string; advance_id: string }[]).map((row) => [row.payment_id, row.advance_id]));
 
-  return ((rows || []) as Record<string, unknown>[]).map((r) => ({
+  return paymentRows.map((r) => ({
     id: String(r.id),
     paymentNumber: String(r.payment_number),
     invoiceId: r.invoice_id ? String(r.invoice_id) : undefined,
     invoiceNumber: r.invoice_id ? invMap.get(String(r.invoice_id)) : undefined,
+    advanceId: advanceByPayment.get(String(r.id)),
+    advanceNumber: advanceByPayment.get(String(r.id)) ? advanceMap.get(advanceByPayment.get(String(r.id))!) : undefined,
     customerId: String(r.customer_id),
     customerName: cusMap.get(String(r.customer_id)) || "Unknown Customer",
     businessDivision: String(r.business_division) as PaymentEntity["businessDivision"],

@@ -21,17 +21,21 @@ export async function GET(
     return NextResponse.json({ error: "Database unavailable" }, { status: 503 });
   }
 
-  const [{ data: agRow }, { data: settings }] = await Promise.all([
+  const [{ data: agRow, error: agreementError }, { data: settings, error: settingsError }] = await Promise.all([
     supabase.from("commercial_agreements").select("*").eq("id", id).maybeSingle(),
     supabase.from("agency_settings").select("*").limit(1).maybeSingle(),
   ]);
+
+  if (agreementError || settingsError) {
+    return NextResponse.json({ error: "Agreement document data could not be loaded. Please retry." }, { status: 503 });
+  }
 
   if (!agRow) {
     return NextResponse.json({ error: "Agreement not found" }, { status: 404 });
   }
 
   const a = agRow as Record<string, unknown>;
-  const [{ data: versions }, { data: cus }, prjRes] = await Promise.all([
+  const [{ data: versions, error: versionsError }, { data: cus, error: customerError }, prjRes] = await Promise.all([
     supabase
       .from("commercial_agreement_versions")
       .select("*")
@@ -39,33 +43,41 @@ export async function GET(
       .order("version_number", { ascending: false }),
     supabase.from("customers").select("*").eq("id", String(a.customer_id)).maybeSingle(),
     a.project_id
-      ? supabase.from("projects").select("code, name").eq("id", String(a.project_id)).maybeSingle()
+      ? supabase.from("projects").select("code, name, description").eq("id", String(a.project_id)).maybeSingle()
       : Promise.resolve({ data: null }),
   ]);
+  if (versionsError || customerError) {
+    return NextResponse.json({ error: "Agreement details could not be loaded. Please retry." }, { status: 503 });
+  }
 
   const vList = (versions || []) as Record<string, unknown>[];
   const latestVersion = vList[0] || {};
   const versionId = latestVersion.id ? String(latestVersion.id) : null;
 
-  const { data: compRows } = versionId
+  const { data: compRows, error: componentsError } = versionId
     ? await supabase
         .from("agreement_charge_components")
         .select("*")
         .eq("agreement_version_id", versionId)
-        .order("sort_order")
+        .order("created_at", { ascending: true })
     : { data: [] };
+  if (componentsError) {
+    return NextResponse.json({ error: "Saved commercial components could not be loaded. Please retry." }, { status: 503 });
+  }
+  if (String(a.status) === "ACTIVE" && !compRows?.length) {
+    return NextResponse.json({ error: "This active agreement has no saved commercial components. Correct the agreement before downloading its schedule." }, { status: 409 });
+  }
 
   const c = (cus || {}) as Record<string, unknown>;
-  const p = (prjRes.data || null) as { code?: string; name?: string } | null;
+  const p = (prjRes.data || null) as { code?: string; name?: string; description?: string | null } | null;
   const s = (settings || {}) as Record<string, unknown>;
   const logoBytes = await fetchCompanyLogoBytes(
     supabase as unknown as Parameters<typeof fetchCompanyLogoBytes>[0],
     s.logo_path ? String(s.logo_path) : null
   );
 
-  const compAddress =
-    (s.address_line1 ? String(s.address_line1) : "") ||
-    [s.address_line1, s.address_city, s.address_state, s.address_pincode].filter(Boolean).map(String).join(", ");
+  const compAddress = [s.address_line1, s.address_line2, s.address_city, s.address_state, s.address_pincode]
+    .filter(Boolean).map(String).join(", ");
 
   const pdfBytes = await generateAgreementPdf(
     {
@@ -80,6 +92,7 @@ export async function GET(
       renewalType: String(latestVersion.renewal_type || "NONE"),
       projectCode: p?.code,
       projectName: p?.name,
+      projectDescription: p?.description || undefined,
       companyName: String(s.company_name || s.agency_name || "Cenexa Systems"),
       legalName: s.legal_name ? String(s.legal_name) : undefined,
       companyAddress: compAddress || undefined,
@@ -92,13 +105,19 @@ export async function GET(
       customerAddress: c.billing_address ? String(c.billing_address) : undefined,
       customerGstin: c.gstin ? String(c.gstin) : undefined,
       components: ((compRows || []) as Record<string, unknown>[]).map((comp) => ({
-        title: String(comp.title || "Service Component"),
-        model: String(comp.charge_model || "ONE_TIME"),
+        title: String(comp.description || "Service Component"),
+        description: String(comp.description || ""),
+        model: String(comp.billing_trigger || "SCHEDULED"),
+        billingTrigger: String(comp.billing_trigger || "SCHEDULED"),
         frequency: String(comp.frequency || "ONE_TIME"),
         amountPaise: Number(comp.amount_paise || 0),
-        billingCycleStart: comp.billing_cycle_start ? String(comp.billing_cycle_start) : undefined,
-        billingCycleEnd: comp.billing_cycle_end ? String(comp.billing_cycle_end) : undefined,
-        division: String(comp.business_division || a.business_division || "WEB_DEV"),
+        unitRatePaise: Number(comp.amount_paise || 0),
+        quantity: Number(comp.quantity || 1),
+        firstBillingDate: comp.anchor_date ? String(comp.anchor_date) : undefined,
+        dueTermsDays: Number(comp.due_terms_days ?? 15),
+        billingCycleStart: comp.start_date ? String(comp.start_date) : undefined,
+        billingCycleEnd: comp.end_date ? String(comp.end_date) : undefined,
+        division: String(a.business_division || "WEB_DEV"),
       })),
       notes: latestVersion.notes ? String(latestVersion.notes) : undefined,
     },

@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useEffect, useMemo, useTransition } from "react";
+import { useState, useEffect, useMemo, useTransition, useRef } from "react";
 import Link from "next/link";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { ProjectEntity, formatPaise, CustomerEntity, ServiceEntity, WorkerEntity } from "@/types/admin";
 import {
   getProjects,
@@ -46,6 +47,7 @@ export default function ProjectsPage() {
   // Modal State
   const [modalOpen, setModalOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
+  const creationKey = useRef<string | null>(null);
 
   // Create Form State
   const [projectName, setProjectName] = useState("");
@@ -61,6 +63,31 @@ export default function ProjectsPage() {
   const [expectedCompletionDate, setExpectedCompletionDate] = useState(
     new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString().split("T")[0]
   );
+  const [durationDays, setDurationDays] = useState("60");
+  const changeProjectStart = (value: string) => {
+    setStartDate(value);
+    const days = Number(durationDays);
+    if (value && Number.isInteger(days) && days > 0) {
+      const start = new Date(`${value}T00:00:00Z`);
+      start.setUTCDate(start.getUTCDate() + days);
+      setExpectedCompletionDate(start.toISOString().slice(0, 10));
+    }
+  };
+  const changeProjectDuration = (value: string) => {
+    setDurationDays(value);
+    const days = Number(value);
+    if (startDate && Number.isInteger(days) && days > 0) {
+      const start = new Date(`${startDate}T00:00:00Z`);
+      start.setUTCDate(start.getUTCDate() + days);
+      setExpectedCompletionDate(start.toISOString().slice(0, 10));
+    }
+  };
+  const changeProjectTarget = (value: string) => {
+    setExpectedCompletionDate(value);
+    if (!startDate || !value) return;
+    const delta = (Date.parse(`${value}T00:00:00Z`) - Date.parse(`${startDate}T00:00:00Z`)) / 86400000;
+    setDurationDays(Number.isInteger(delta) && delta >= 0 ? String(delta) : "");
+  };
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
 
@@ -125,6 +152,7 @@ export default function ProjectsPage() {
     setDescription("");
     setFormError(null);
     setFormSuccess(null);
+    creationKey.current = null;
     setModalOpen(true);
   };
 
@@ -142,6 +170,7 @@ export default function ProjectsPage() {
     }
 
     const input: ProjectInput = {
+      idempotencyKey: creationKey.current || (creationKey.current = crypto.randomUUID()),
       name: projectName,
       customerId: selectedCustomerId,
       businessDivision,
@@ -173,7 +202,8 @@ export default function ProjectsPage() {
       if (!res.success) {
         setFormError(res.error || "Failed to create project.");
       } else {
-        setFormSuccess(`Project ${res.project?.code} created with agreed value ${formatPaise(res.project?.agreedValuePaise || 0)}!`);
+        setFormSuccess("Project created successfully. It is now available in the project list.");
+        creationKey.current = null;
         await fetchProjects();
         setTimeout(() => setModalOpen(false), 700);
       }
@@ -540,12 +570,11 @@ export default function ProjectsPage() {
                   </div>
                   <div>
                     <label className="block text-slate-600 mb-0.5 text-[11px]">Agreed Rate (₹)</label>
-                    <input
-                      type="number"
+                    <NumericInput
                       required
                       min={0}
                       value={serviceRateRupees}
-                      onChange={(e) => setServiceRateRupees(Number(e.target.value))}
+                      onValueChange={setServiceRateRupees}
                       className="w-full h-8 px-2 rounded border border-slate-200 bg-white text-xs font-bold tabular-nums text-[#0B1F40]"
                     />
                   </div>
@@ -573,12 +602,20 @@ export default function ProjectsPage() {
                 </div>
 
                 <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Project Start Date *</label>
+                  <input type="date" required value={startDate} onChange={(e) => changeProjectStart(e.target.value)} className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Duration (calendar days)</label>
+                  <input type="text" inputMode="numeric" pattern="[0-9]*" value={durationDays} onChange={(e) => changeProjectDuration(e.target.value.replace(/\D/g, ""))} className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs" />
+                </div>
+                <div className="col-span-2">
                   <label className="block font-semibold text-slate-700 mb-1">Target Completion Date</label>
                   <input
                     type="date"
                     required
                     value={expectedCompletionDate}
-                    onChange={(e) => setExpectedCompletionDate(e.target.value)}
+                    onChange={(e) => changeProjectTarget(e.target.value)}
                     className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none"
                   />
                 </div>

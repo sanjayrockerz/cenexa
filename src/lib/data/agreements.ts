@@ -30,6 +30,7 @@ const componentSchema = z.object({
 });
 
 const agreementSchema = z.object({
+  idempotencyKey: z.string().uuid().optional(),
   customerId: z.string().uuid(),
   name: z.string().min(2),
   arrangementType: z.enum(["ONE_TIME", "RETAINER", "SAAS", "HOSTING", "DOMAIN", "MAINTENANCE", "HYBRID", "CUSTOM"]),
@@ -105,31 +106,45 @@ export async function getAgreements(options?: { status?: string; customerId?: st
   let query = db.from("commercial_agreements").select("*").order("created_at", { ascending: false });
   if (options?.status && options.status !== "ALL") query = query.eq("status", options.status);
   if (options?.customerId) query = query.eq("customer_id", options.customerId);
-  const [{ data: agreements, error }, { data: customers }, { data: versions }, { data: components }, { data: schedules }, { data: occurrences }] = await Promise.all([
+  const [{ data: agreements, error }, { data: customers }] = await Promise.all([
     query,
     db.from("customers").select("id, company_name"),
-    db.from("commercial_agreement_versions").select("*"),
-    db.from("agreement_charge_components").select("*"),
-    db.from("billing_schedules").select("*"),
-    db.from("billing_occurrences").select("*, commercial_agreements!inner(agreement_code)").order("due_date", { ascending: true }),
   ]);
   if (error) throw new Error(`Failed to fetch agreements: ${error.message}`);
+  const agreementIds = (agreements || []).map((a: any) => String(a.id));
+  if (agreementIds.length === 0) return [];
+  const { data: versions, error: versionsError } = await db.from("commercial_agreement_versions").select("*").in("agreement_id", agreementIds);
+  if (versionsError) throw new Error(`Failed to fetch agreement versions: ${versionsError.message}`);
+  const versionIds = (versions || []).map((v: any) => String(v.id));
+  const [{ data: components, error: componentsError }, { data: occurrences, error: occurrencesError }] = await Promise.all([
+    versionIds.length ? db.from("agreement_charge_components").select("*").in("agreement_version_id", versionIds) : Promise.resolve({ data: [], error: null }),
+    db.from("billing_occurrences").select("*").in("agreement_id", agreementIds).order("due_date", { ascending: true }),
+  ]);
+  if (componentsError) throw new Error(`Failed to fetch agreement components: ${componentsError.message}`);
+  if (occurrencesError) throw new Error(`Failed to fetch billing occurrences: ${occurrencesError.message}`);
+  const componentIds = (components || []).map((c: any) => String(c.id));
+  const { data: schedules, error: schedulesError } = componentIds.length
+    ? await db.from("billing_schedules").select("*").in("component_id", componentIds)
+    : { data: [], error: null };
+  if (schedulesError) throw new Error(`Failed to fetch billing schedules: ${schedulesError.message}`);
   const customerMap = new Map((customers || []).map((c: any) => [String(c.id), String(c.company_name)]));
+  const versionById = new Map<string, any>((versions || []).map((v: any) => [String(v.id), v]));
+  const componentById = new Map<string, any>((components || []).map((c: any) => [String(c.id), c]));
   const versionMap = new Map<string, any[]>();
-  for (const v of versions || []) versionMap.set(String(v.agreement_id), [...(versionMap.get(String(v.agreement_id)) || []), v]);
+  for (const v of (versions || []) as any[]) versionMap.set(String(v.agreement_id), [...(versionMap.get(String(v.agreement_id)) || []), v]);
   const componentMap = new Map<string, any[]>();
-  for (const c of components || []) {
-    const version = (versions || []).find((v: any) => String(v.id) === String(c.agreement_version_id));
+  for (const c of (components || []) as any[]) {
+    const version = versionById.get(String(c.agreement_version_id));
     if (version) componentMap.set(String(version.agreement_id), [...(componentMap.get(String(version.agreement_id)) || []), c]);
   }
   const scheduleMap = new Map<string, any[]>();
-  for (const s of schedules || []) {
-    const component = (components || []).find((c: any) => String(c.id) === String(s.component_id));
-    const version = component && (versions || []).find((v: any) => String(v.id) === String(component.agreement_version_id));
+  for (const s of (schedules || []) as any[]) {
+    const component = componentById.get(String(s.component_id));
+    const version = component && versionById.get(String(component.agreement_version_id));
     if (version) scheduleMap.set(String(version.agreement_id), [...(scheduleMap.get(String(version.agreement_id)) || []), s]);
   }
   const occurrenceMap = new Map<string, any[]>();
-  for (const o of occurrences || []) occurrenceMap.set(String(o.agreement_id), [...(occurrenceMap.get(String(o.agreement_id)) || []), o]);
+  for (const o of (occurrences || []) as any[]) occurrenceMap.set(String(o.agreement_id), [...(occurrenceMap.get(String(o.agreement_id)) || []), o]);
   let result: CommercialAgreementEntity[] = (agreements || []).map((a: any) => {
     const versionsForAgreement = versionMap.get(String(a.id)) || [];
     const version = versionsForAgreement.sort((x, y) => Number(y.version_number) - Number(x.version_number))[0];
@@ -158,27 +173,40 @@ export async function createAgreement(input: AgreementInput): Promise<{ success:
   const { supabase, session } = await requireAdminSession();
   const db = supabase as Db;
   const a = parsed.data;
-  const { data: customer } = await db.from("customers").select("id").eq("id", a.customerId).maybeSingle();
-  if (!customer) return { success: false, error: "Customer does not exist." };
-  if (a.responsibleWorkerId) {
-    const { data: worker } = await db.from("workers").select("id, status").eq("id", a.responsibleWorkerId).maybeSingle();
-    if (!worker || worker.status !== "ACTIVE") return { success: false, error: "Only an active worker can own a new agreement." };
-  }
-  const { data: agreement, error } = await db.from("commercial_agreements").insert({ customer_id: a.customerId, name: a.name.trim(), arrangement_type: a.arrangementType, business_division: a.businessDivision, service_id: a.serviceId || null, project_id: a.projectId || null, responsible_worker_id: a.responsibleWorkerId || null, start_date: a.startDate, end_date: a.endDate || null, payment_terms_days: a.paymentTermsDays, renewal_type: a.renewalType, renewal_notice_days: a.renewalNoticeDays, timezone: a.timezone, notes: a.notes?.trim() || null, created_by_admin_id: session.profile.id }).select("*").single();
-  if (error || !agreement) return { success: false, error: error?.message || "Could not create agreement." };
-  const { data: version, error: versionError } = await db.from("commercial_agreement_versions").insert({ agreement_id: agreement.id, version_number: 1, effective_from: a.startDate, created_by_admin_id: session.profile.id }).select("*").single();
-  if (versionError || !version) return { success: false, error: versionError?.message || "Could not create agreement version." };
-  const componentRows = a.components.map((c) => ({ agreement_version_id: version.id, description: c.description.trim(), service_id: c.serviceId || null, amount_paise: c.amountPaise, quantity: c.quantity, frequency: c.frequency, billing_trigger: c.billingTrigger, anchor_date: c.anchorDate, start_date: c.startDate, end_date: c.endDate || null, due_terms_days: c.dueTermsDays, milestone_id: c.milestoneId || null }));
-  const { data: components, error: componentError } = await db.from("agreement_charge_components").insert(componentRows).select("*");
-  if (componentError || !components) return { success: false, error: componentError?.message || "Could not create charge components." };
-  const schedules = (components as any[]).filter((c) => c.billing_trigger === "SCHEDULED").map((c) => ({ agreement_id: agreement.id, component_id: c.id, frequency: c.frequency, anchor_date: c.anchor_date, next_billing_date: c.anchor_date < a.startDate ? a.startDate : c.anchor_date, timezone: a.timezone }));
-  if (schedules.length) {
-    const { error: scheduleError } = await db.from("billing_schedules").insert(schedules);
-    if (scheduleError) return { success: false, error: scheduleError.message };
-  }
-  await db.from("agreement_history").insert({ agreement_id: agreement.id, event_type: "CREATED", to_status: "DRAFT", effective_date: a.startDate, actor_admin_id: session.profile.id });
-  await recordAudit({ action: "CREATE_AGREEMENT", entityType: "AGREEMENT", entityId: String(agreement.id), metadata: { agreementCode: agreement.agreement_code } });
-  return { success: true, agreement: (await getAgreements({ search: agreement.agreement_code }))[0] };
+  const { data: createdResult, error } = await db.rpc("create_commercial_agreement_idempotent", {
+    p_agreement: {
+      customer_id: a.customerId,
+      name: a.name.trim(),
+      arrangement_type: a.arrangementType,
+      business_division: a.businessDivision,
+      service_id: a.serviceId || null,
+      project_id: a.projectId || null,
+      responsible_worker_id: a.responsibleWorkerId || null,
+      start_date: a.startDate,
+      end_date: a.endDate || null,
+      payment_terms_days: a.paymentTermsDays,
+      renewal_type: a.renewalType,
+      renewal_notice_days: a.renewalNoticeDays,
+      timezone: a.timezone,
+      notes: a.notes?.trim() || null,
+    },
+    p_components: a.components.map((c) => ({
+      description: c.description.trim(), service_id: c.serviceId || null,
+      amount_paise: c.amountPaise, quantity: c.quantity, frequency: c.frequency,
+      billing_trigger: c.billingTrigger, anchor_date: c.anchorDate, start_date: c.startDate,
+      end_date: c.endDate || null, due_terms_days: c.dueTermsDays, milestone_id: c.milestoneId || null,
+    })),
+    p_actor_id: session.profile.id,
+    p_idempotency_key: a.idempotencyKey || crypto.randomUUID(),
+  } as never);
+  if (error || !createdResult) return { success: false, error: error?.message || "Could not create agreement." };
+  const result = createdResult as { agreement_id?: string; replayed?: boolean };
+  const agreementId = result.agreement_id;
+  if (!agreementId) return { success: false, error: "Agreement was saved but could not be confirmed." };
+  const { data: created, error: lookupError } = await db.from("commercial_agreements").select("id, agreement_code").eq("id", agreementId).single();
+  if (lookupError || !created) return { success: false, error: "Agreement was saved but could not be reloaded. Refresh the agreement list." };
+  if (!result.replayed) await recordAudit({ action: "CREATE_AGREEMENT", entityType: "AGREEMENT", entityId: String(created.id), metadata: { agreementCode: created.agreement_code } });
+  return { success: true, agreement: (await getAgreements({ search: created.agreement_code }))[0] };
 }
 
 export async function transitionAgreement(id: string, status: "ACTIVE" | "PAUSED" | "CANCELLED" | "EXPIRED"): Promise<{ success: boolean; error?: string }> {

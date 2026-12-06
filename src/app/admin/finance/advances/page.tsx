@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Clock, Plus, CheckCircle2, AlertCircle, ChevronDown, ChevronRight, Check, Pencil } from "lucide-react";
 import { AdvanceOrderEntity, CustomerEntity, formatPaise, rupeesToPaise } from "@/types/admin";
 import {
@@ -11,21 +11,30 @@ import {
   CreateAdvanceOrderInput,
 } from "@/lib/data/advances";
 import { getCustomers } from "@/lib/data/customers";
+import { NumericInput } from "@/components/ui/numeric-input";
 
 export default function AdvancesPage() {
   const [advances, setAdvances] = useState<AdvanceOrderEntity[]>([]);
   const [customers, setCustomers] = useState<CustomerEntity[]>([]);
   const [division, setDivision] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
-  const [statusFilter, setStatusFilter] = useState<"ALL" | "OPEN" | "PARTLY_PAID" | "SETTLED">("ALL");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "OPEN" | "PARTLY_PAID" | "SETTLED" | "CANCELLED">("ALL");
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
   const [businessDivision, setBusinessDivision] = useState<"WEB_DEV" | "DIGITAL_MKT">("DIGITAL_MKT");
-  const [totalOrderRupees, setTotalOrderRupees] = useState(50000);
-  const [depositRupees, setDepositRupees] = useState(20000);
+  const [totalOrderRupees, setTotalOrderRupees] = useState(0);
+  const [depositRupees, setDepositRupees] = useState(0);
   const [depositDueDate, setDepositDueDate] = useState(new Date().toISOString().split("T")[0]);
+  const [depositPaidDate, setDepositPaidDate] = useState(new Date().toISOString().split("T")[0]);
+  const [depositReceived, setDepositReceived] = useState(false);
+  const [depositPaymentMode, setDepositPaymentMode] = useState<"CASH" | "CARD" | "UPI_QR" | "BANK_TRANSFER" | "CHEQUE">("UPI_QR");
+  const [depositReference, setDepositReference] = useState("");
+  const [futureInstalments, setFutureInstalments] = useState<{ amountRupees: number; dueDate: string }[]>([]);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const createRequestKey = useRef<string | null>(null);
   const [balanceDueDate, setBalanceDueDate] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() + 15);
@@ -42,6 +51,8 @@ export default function AdvancesPage() {
   const loadData = async () => {
     const [advData, cusData] = await Promise.all([getAdvanceOrders(division), getCustomers()]);
     setAdvances(advData);
+    const requestedAdvanceId = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("advanceId") : null;
+    if (requestedAdvanceId && advData.some((advance) => advance.id === requestedAdvanceId)) setExpandedId(requestedAdvanceId);
     setCustomers(cusData.customers);
     if (cusData.customers.length > 0 && !selectedCustomerId) {
       setSelectedCustomerId(cusData.customers[0].id);
@@ -65,38 +76,67 @@ export default function AdvancesPage() {
     return true;
   });
 
-  const totalOrderValuePaise = filteredAdvances.reduce((acc, curr) => acc + curr.totalOrderValuePaise, 0);
-  const totalReceivedPaise = filteredAdvances.reduce((acc, curr) => acc + curr.receivedPaise, 0);
-  const totalBalancePaise = filteredAdvances.reduce((acc, curr) => acc + curr.balancePaise, 0);
+  const activeAdvances = filteredAdvances.filter((advance) => advance.status !== "CANCELLED");
+  const totalOrderValuePaise = activeAdvances.reduce((acc, curr) => acc + curr.totalOrderValuePaise, 0);
+  const totalReceivedPaise = activeAdvances.reduce((acc, curr) => acc + curr.receivedPaise, 0);
+  const totalBalancePaise = activeAdvances.reduce((acc, curr) => acc + curr.balancePaise, 0);
+
+  const openNewAdvance = () => {
+    setCreateError(null);
+    setDepositReceived(false);
+    setDepositReference("");
+    setFutureInstalments([{ amountRupees: Math.max(0, totalOrderRupees - depositRupees), dueDate: balanceDueDate }]);
+    createRequestKey.current = null;
+    setIsModalOpen(true);
+  };
 
   const handleCreateAdvance = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedCustomerId) return;
+    if (!selectedCustomerId || isSubmitting) return;
+    setCreateError(null);
+    const scheduledTotal = Math.max(0, depositRupees) + futureInstalments.reduce((sum, instalment) => sum + instalment.amountRupees, 0);
+    if (depositRupees < 0 || depositRupees > totalOrderRupees || Math.abs(scheduledTotal - totalOrderRupees) > 0.005) {
+      setCreateError("Booking advance and future instalments must add up to the total order value.");
+      return;
+    }
 
     const payload: CreateAdvanceOrderInput = {
+      idempotencyKey: createRequestKey.current || (createRequestKey.current = crypto.randomUUID()),
       customerId: selectedCustomerId,
       businessDivision,
       totalOrderValuePaise: rupeesToPaise(totalOrderRupees),
+      initialReceiptReference: depositReference,
+      paymentMode: depositPaymentMode,
       instalments: [
-        {
+        ...(depositRupees > 0 ? [{
+          instalmentNumber: 1,
           amountPaise: rupeesToPaise(depositRupees),
-          dueDate: depositDueDate,
-          status: "PAID",
-          paidDate: depositDueDate,
-          paymentMode: "UPI_QR",
-        },
-        {
-          amountPaise: rupeesToPaise(totalOrderRupees - depositRupees),
-          dueDate: balanceDueDate,
-          status: "PENDING",
-        },
+          dueDate: depositReceived ? depositPaidDate : depositDueDate,
+          status: depositReceived ? "PAID" as const : "PENDING" as const,
+          paidDate: depositReceived ? depositPaidDate : undefined,
+          paymentMode: depositReceived ? depositPaymentMode : undefined,
+        }] : []),
+        ...futureInstalments.filter((instalment) => instalment.amountRupees > 0).map((instalment, index) => ({
+          instalmentNumber: (depositRupees > 0 ? 2 : 1) + index,
+          amountPaise: rupeesToPaise(instalment.amountRupees),
+          dueDate: instalment.dueDate,
+          status: "PENDING" as const,
+        })),
       ],
       notes,
     };
 
-    await createAdvanceOrder(payload);
-    setIsModalOpen(false);
-    await loadData();
+    setIsSubmitting(true);
+    try {
+      await createAdvanceOrder(payload);
+      createRequestKey.current = null;
+      setIsModalOpen(false);
+      await loadData();
+    } catch (error) {
+      setCreateError(error instanceof Error ? error.message : "Could not save the advance order. Your entries are still here; retry safely.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleMarkPaid = async (advanceId: string, instalmentId: string) => {
@@ -121,7 +161,7 @@ export default function AdvancesPage() {
 
         <button
           type="button"
-          onClick={() => setIsModalOpen(true)}
+          onClick={openNewAdvance}
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-md shadow-blue-500/10 transition-all hover:scale-[1.02]"
         >
           <Plus size={15} /> New Advance Order
@@ -180,7 +220,7 @@ export default function AdvancesPage() {
         </div>
 
         <div className="flex gap-2">
-          {(["ALL", "OPEN", "PARTLY_PAID", "SETTLED"] as const).map((st) => (
+          {(["ALL", "OPEN", "PARTLY_PAID", "SETTLED", "CANCELLED"] as const).map((st) => (
             <button
               key={st}
               type="button"
@@ -284,7 +324,7 @@ export default function AdvancesPage() {
                         : "bg-blue-50 text-blue-700 border border-blue-200"
                     }`}
                   >
-                    {adv.status}
+                    {adv.status === "CANCELLED" ? "CANCELLED · AUDIT RETAINED" : adv.status}
                   </span>
 
                   <button type="button" className="p-1 rounded text-slate-400">
@@ -316,6 +356,8 @@ export default function AdvancesPage() {
                           <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600">
                             <CheckCircle2 size={14} /> Settled
                           </span>
+                        ) : inst.status === "REVERSED" || inst.status === "CANCELLED" ? (
+                          <span className="text-xs font-semibold text-slate-400">{inst.status}</span>
                         ) : (
                           <button
                             type="button"
@@ -334,7 +376,7 @@ export default function AdvancesPage() {
                       <strong>Notes:</strong> {adv.notes}
                     </div>
                   )}
-                  <div className="flex justify-end">
+                  {adv.status !== "CANCELLED" && <div className="flex justify-end">
                     <button
                       type="button"
                       onClick={() => {
@@ -353,7 +395,7 @@ export default function AdvancesPage() {
                     >
                       <Pencil size={12} /> Edit Order / Schedule
                     </button>
-                  </div>
+                  </div>}
                 </div>
               )}
             </div>
@@ -490,12 +532,19 @@ export default function AdvancesPage() {
           <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-lg p-6 space-y-4 animate-in fade-in zoom-in-95">
             <h2 className="text-base font-bold text-slate-900">New Advance Order</h2>
             <form onSubmit={handleCreateAdvance} className="space-y-4">
+              {createError && <div role="alert" className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700"><AlertCircle size={15} className="mt-0.5 shrink-0" />{createError}</div>}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Customer</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Customer *</label>
                   <select
                     value={selectedCustomerId}
-                    onChange={(e) => setSelectedCustomerId(e.target.value)}
+                    required
+                    onChange={(e) => {
+                      const customerId = e.target.value;
+                      setSelectedCustomerId(customerId);
+                      const allowed = customers.find((customer) => customer.id === customerId)?.businessDivisions || [];
+                      if (allowed.length && !allowed.includes(businessDivision)) setBusinessDivision(allowed[0]);
+                    }}
                     className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white"
                   >
                     {customers.map((c) => (
@@ -512,53 +561,77 @@ export default function AdvancesPage() {
                     onChange={(e) => setBusinessDivision(e.target.value as "WEB_DEV" | "DIGITAL_MKT")}
                     className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white"
                   >
-                    <option value="WEB_DEV">Web Dev</option>
-                    <option value="DIGITAL_MKT">Digital Mkt</option>
+                    {(customers.find((customer) => customer.id === selectedCustomerId)?.businessDivisions || ["WEB_DEV", "DIGITAL_MKT"]).map((division) => (
+                      <option key={division} value={division}>{division === "WEB_DEV" ? "Web Development" : "Digital Marketing"}</option>
+                    ))}
                   </select>
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Total Order Value (₹)</label>
-                  <input
-                    type="number"
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Total order value (₹) *</label>
+                  <NumericInput
                     value={totalOrderRupees}
-                    onChange={(e) => setTotalOrderRupees(Number(e.target.value))}
+                    min={1}
+                    required
+                    onValueChange={(value) => {
+                      setTotalOrderRupees(value);
+                      if (futureInstalments.length === 1) setFutureInstalments([{ ...futureInstalments[0], amountRupees: Math.max(0, value - depositRupees) }]);
+                    }}
                     className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Advance Token (₹)</label>
-                  <input
-                    type="number"
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Expected booking advance (₹)</label>
+                  <NumericInput
                     value={depositRupees}
-                    onChange={(e) => setDepositRupees(Number(e.target.value))}
+                    min={0}
+                    max={totalOrderRupees}
+                    onValueChange={(value) => {
+                      setDepositRupees(value);
+                      if (futureInstalments.length === 1) setFutureInstalments([{ ...futureInstalments[0], amountRupees: Math.max(0, totalOrderRupees - value) }]);
+                    }}
                     className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Token Date</label>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+                <label className="flex items-start gap-3 text-xs text-slate-700">
                   <input
-                    type="date"
-                    value={depositDueDate}
-                    onChange={(e) => setDepositDueDate(e.target.value)}
-                    className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200"
+                    type="checkbox"
+                    checked={depositReceived}
+                    onChange={(event) => setDepositReceived(event.target.checked)}
+                    className="mt-0.5"
                   />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Balance Due Date</label>
-                  <input
-                    type="date"
-                    value={balanceDueDate}
-                    onChange={(e) => setBalanceDueDate(e.target.value)}
-                    className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200"
-                  />
-                </div>
+                  <span><strong>Confirm money was actually received.</strong> A payment receipt is created only when this is checked.</span>
+                </label>
+                {depositReceived && <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Actual receipt date *</label>
+                    <input type="date" required value={depositPaidDate} onChange={(event) => setDepositPaidDate(event.target.value)} className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Payment method *</label>
+                    <select value={depositPaymentMode} onChange={(event) => setDepositPaymentMode(event.target.value as typeof depositPaymentMode)} className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white">
+                      <option value="UPI_QR">UPI / QR</option><option value="BANK_TRANSFER">Bank transfer</option><option value="CASH">Cash</option><option value="CARD">Card</option><option value="CHEQUE">Cheque</option>
+                    </select>
+                  </div>
+                  <div className="col-span-2">
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Transaction reference (optional)</label>
+                    <input value={depositReference} onChange={(event) => setDepositReference(event.target.value)} className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200" />
+                  </div>
+                </div>}
               </div>
+
+              {!depositReceived && depositRupees > 0 && <div><label className="block text-xs font-medium text-slate-600 mb-1">Booking advance due date</label><input type="date" value={depositDueDate} onChange={(e) => setDepositDueDate(e.target.value)} className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200" /></div>}
+              {futureInstalments.map((instalment, index) => <div key={index} className="grid grid-cols-2 gap-3">
+                <div><label className="block text-xs font-medium text-slate-600 mb-1">{depositRupees > 0 ? `Instalment ${index + 1} amount (₹)` : `Instalment ${index + 1} amount (₹)`}</label><NumericInput value={instalment.amountRupees} min={0} onValueChange={(value) => setFutureInstalments((items) => items.map((item, i) => i === index ? { ...item, amountRupees: value } : item))} className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200" /></div>
+                <div><label className="block text-xs font-medium text-slate-600 mb-1">Instalment {index + 1} due date</label><input type="date" value={instalment.dueDate} onChange={(event) => setFutureInstalments((items) => items.map((item, i) => i === index ? { ...item, dueDate: event.target.value } : item))} className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200" /></div>
+              </div>)}
+              <button type="button" onClick={() => setFutureInstalments((items) => [...items, { amountRupees: 0, dueDate: balanceDueDate }])} className="text-xs font-semibold text-[#124BFF]">+ Add another scheduled instalment</button>
+              <div className="rounded-xl bg-blue-50 px-4 py-3 text-xs text-blue-900 flex justify-between gap-4"><span>Scheduled order value: {formatPaise(rupeesToPaise(depositRupees + futureInstalments.reduce((sum, item) => sum + item.amountRupees, 0)))}</span><span>Actual received: {formatPaise(depositReceived ? rupeesToPaise(depositRupees) : 0)}</span></div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Order Notes</label>
@@ -581,9 +654,10 @@ export default function AdvancesPage() {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-bold text-white bg-[#124BFF] hover:bg-blue-600 rounded-lg"
+                  disabled={isSubmitting}
+                  className="px-4 py-2 text-xs font-bold text-white bg-[#124BFF] hover:bg-blue-600 disabled:opacity-60 rounded-lg"
                 >
-                  Create Advance Order
+                  {isSubmitting ? "Saving…" : "Create Advance Order"}
                 </button>
               </div>
             </form>

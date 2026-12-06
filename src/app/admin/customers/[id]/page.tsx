@@ -64,14 +64,20 @@ export default function CustomerDetailPage() {
   const [auditLogs, setAuditLogs] = useState<Array<Record<string, unknown>>>([]);
   const [activeTab, setActiveTab] = useState<TabKey>("OVERVIEW");
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     async function loadData() {
       if (!customerId) return;
-      const c = await getCustomerById(customerId);
-      setCustomer(c);
+      setLoading(true);
+      setLoadError(null);
+      try {
+        const c = await getCustomerById(customerId);
+        setCustomer(c);
+        setLoading(false);
+        if (!c) return;
 
-      if (c) {
+        // The profile is the first useful view; fetch histories after it is visible.
         const [prjs, invs, pays, advs, ags, emis, refs, exps, spends, evts, refPartners, ownHist, logs] = await Promise.all([
           getProjects({ customerId: c.id }),
           getInvoices({ customerId: c.id }),
@@ -101,8 +107,11 @@ export default function CustomerDetailPage() {
         setReferrals(refPartners.filter((rp) => rp.referredCustomerId === c.id));
         setOwnershipHistory(ownHist as Record<string, unknown>[]);
         setAuditLogs(logs as Array<Record<string, unknown>>);
+      } catch (error) {
+        setLoadError(error instanceof Error ? error.message : "Customer details could not be loaded.");
+      } finally {
+        setLoading(false);
       }
-      setLoading(false);
     }
     loadData();
   }, [customerId]);
@@ -113,6 +122,15 @@ export default function CustomerDetailPage() {
         Loading customer master record...
       </div>
     );
+  }
+
+  if (loadError && !customer) {
+    return <div className="mx-auto max-w-lg space-y-3 p-8 text-center" role="alert">
+      <AlertCircle size={28} className="mx-auto text-rose-500" />
+      <p className="text-sm font-semibold text-slate-800">Customer record could not be loaded</p>
+      <p className="text-xs text-slate-600">{loadError}</p>
+      <button type="button" onClick={() => window.location.reload()} className="rounded-lg bg-[#124BFF] px-4 py-2 text-xs font-bold text-white">Retry</button>
+    </div>;
   }
 
   if (!customer) {

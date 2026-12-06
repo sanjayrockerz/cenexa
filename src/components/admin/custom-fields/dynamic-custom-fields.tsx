@@ -70,7 +70,14 @@ export function DynamicCustomFields({
       });
       const json = (await res.json()) as { valueToken?: string; error?: string };
       if (!res.ok || !json.valueToken) {
-        throw new Error(json.error || `Failed to upload file for ${def.label}`);
+        const errorCode = json.error || "";
+        if (errorCode === "MFA_ENROLLMENT_REQUIRED") {
+          throw new Error("Authenticator setup is required before attaching an identity document. Your worker form entries are preserved; open Security Settings, complete setup, then choose the file again.");
+        }
+        if (errorCode === "MFA_STEP_UP_REQUIRED") {
+          throw new Error("Verify your authenticator in Security Settings, then choose the file again. Your form entries are preserved.");
+        }
+        throw new Error(errorCode || `Failed to upload file for ${def.label}`);
       }
       onChange({ ...values, [def.id]: json.valueToken });
     } catch (err) {
@@ -109,6 +116,7 @@ export function DynamicCustomFields({
       {fileError && (
         <div className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1.5">
           {fileError}
+          {(fileError.includes("Authenticator") || fileError.includes("authenticator")) && <a href="/admin/system/security" className="ml-1 inline-flex font-bold underline">Open Security Settings</a>}
         </div>
       )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

@@ -120,17 +120,11 @@ export async function reversePaymentEntry(input: {
   reason: string;
 }): Promise<void> {
   const { supabase } = await requireAdminSession();
-  if (!input.reason || input.reason.trim().length < 3) throw new Error("Reversal reason is required.");
+  if (!input.reason || input.reason.trim().length < 12) throw new Error("Please enter a clear reversal reason (at least 12 characters).");
   const { error } = await supabase.rpc("reverse_payment_atomic", {
     p_payment_id: input.paymentId,
     p_reason: input.reason.trim(),
   } as never);
   if (error) throw new Error(error.message);
 
-  await recordAudit({
-    action: "REVERSE_PAYMENT",
-    entityType: "PAYMENT",
-    entityId: input.paymentId,
-    metadata: { reason: input.reason.trim() },
-  });
 }

@@ -18,6 +18,7 @@ import { MfaStepUpDialog } from "@/components/admin/mfa-stepup-dialog";
 import { WorkerAccountsPanel } from "@/components/admin/workers/worker-accounts-panel";
 import { saveCustomFieldValues } from "@/lib/data/custom-fields";
 import { DynamicCustomFields } from "@/components/admin/custom-fields/dynamic-custom-fields";
+import { NumericInput } from "@/components/ui/numeric-input";
 import {
   UserCheck,
   Search,
@@ -58,9 +59,13 @@ export default function WorkersPage() {
   const [businessDivisions, setBusinessDivisions] = useState<("WEB_DEV" | "DIGITAL_MKT")[]>(["WEB_DEV"]);
   const [engagementType, setEngagementType] = useState<"FULL_TIME" | "CONTRACT" | "PART_TIME" | "INTERN">("FULL_TIME");
   const [salaryRupees, setSalaryRupees] = useState(50000);
+  const [projectCompensationRupees, setProjectCompensationRupees] = useState(0);
+  const [compensationArrangement, setCompensationArrangement] = useState<"SALARIED" | "PROJECT" | "HYBRID" | "INCENTIVE">("SALARIED");
   const [incentivePercent, setIncentivePercent] = useState(5);
   const [payoutMethod, setPayoutMethod] = useState<"BANK_TRANSFER" | "UPI" | "CHEQUE">("BANK_TRANSFER");
   const [formError, setFormError] = useState<string | null>(null);
+  const [emailTouched, setEmailTouched] = useState(false);
+  const [phoneTouched, setPhoneTouched] = useState(false);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
   const [customFields, setCustomFields] = useState<Record<string, string>>({});
 
@@ -91,6 +96,8 @@ export default function WorkersPage() {
     setBusinessDivisions(divisionFilter === "DIGITAL_MKT" ? ["DIGITAL_MKT"] : ["WEB_DEV"]);
     setEngagementType("FULL_TIME");
     setSalaryRupees(55000);
+    setProjectCompensationRupees(0);
+    setCompensationArrangement("SALARIED");
     setIncentivePercent(5);
     setFormError(null);
     setFormSuccess(null);
@@ -133,8 +140,8 @@ export default function WorkersPage() {
       engagementType,
       status: editingWorker ? editingWorker.status : "ACTIVE",
       compensation: {
-        monthlySalaryRupees: Number(salaryRupees),
-        projectRateRupees: 0,
+        monthlySalaryRupees: compensationArrangement === "SALARIED" || compensationArrangement === "HYBRID" ? Number(salaryRupees) : 0,
+        projectRateRupees: compensationArrangement === "PROJECT" || compensationArrangement === "HYBRID" ? Number(projectCompensationRupees) : 0,
         incentivePercentage: Number(incentivePercent),
         payoutMethod,
       },
@@ -168,6 +175,14 @@ export default function WorkersPage() {
       }
     });
   };
+
+  const emailFormatError = emailTouched && email.length > 0 && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    ? "Enter a valid email address."
+    : "";
+  const phoneDigits = phone.replace(/\D/g, "");
+  const phoneFormatError = phoneTouched && phone.length > 0 && (phoneDigits.length < 7 || phoneDigits.length > 15)
+    ? "Enter a phone number with 7–15 digits."
+    : "";
 
   const [deactWorker, setDeactWorker] = useState<WorkerEntity | null>(null);
   const [deactDeps, setDeactDeps] = useState<{
@@ -544,8 +559,12 @@ export default function WorkersPage() {
                     placeholder="kiran@cenexa.com"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
+                    onBlur={() => setEmailTouched(true)}
+                    aria-invalid={Boolean(emailFormatError)}
+                    aria-describedby={emailFormatError ? "worker-email-error" : undefined}
                     className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-[#124BFF]"
                   />
+                  {emailFormatError && <p id="worker-email-error" className="mt-1 text-[10px] text-rose-700">{emailFormatError}</p>}
                 </div>
               </div>
 
@@ -558,8 +577,12 @@ export default function WorkersPage() {
                     placeholder="+91 98440 11223"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
+                    onBlur={() => setPhoneTouched(true)}
+                    aria-invalid={Boolean(phoneFormatError)}
+                    aria-describedby={phoneFormatError ? "worker-phone-error" : undefined}
                     className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-[#124BFF]"
                   />
+                  {phoneFormatError && <p id="worker-phone-error" className="mt-1 text-[10px] text-rose-700">{phoneFormatError}</p>}
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Joining Date *</label>
@@ -607,26 +630,35 @@ export default function WorkersPage() {
                   <span>Confidential Compensation Configuration</span>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2">
-                  <div>
+                <label className="block text-slate-600 text-[11px]">Compensation arrangement
+                  <select value={compensationArrangement} onChange={(e) => setCompensationArrangement(e.target.value as typeof compensationArrangement)} className="mt-1 w-full h-9 rounded border border-slate-200 bg-white px-2 text-xs">
+                    <option value="SALARIED">Monthly salaried employee</option>
+                    <option value="PROJECT">Project-based contractor</option>
+                    <option value="HYBRID">Monthly salary + project compensation</option>
+                    <option value="INCENTIVE">Incentive-based compensation</option>
+                  </select>
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(compensationArrangement === "SALARIED" || compensationArrangement === "HYBRID") && <div>
                     <label className="block text-slate-600 mb-0.5 text-[11px]">Monthly Salary (₹)</label>
-                    <input
-                      type="number"
-                      required
+                    <NumericInput
                       min={0}
                       value={salaryRupees}
-                      onChange={(e) => setSalaryRupees(Number(e.target.value))}
+                      onValueChange={setSalaryRupees}
                       className="w-full h-8 px-2 rounded border border-slate-200 bg-white text-xs font-bold tabular-nums"
                     />
-                  </div>
+                  </div>}
+                  {(compensationArrangement === "PROJECT" || compensationArrangement === "HYBRID") && <div>
+                    <label className="block text-slate-600 mb-0.5 text-[11px]">Default Project Compensation (₹)</label>
+                    <NumericInput min={0} value={projectCompensationRupees} onValueChange={setProjectCompensationRupees} className="w-full h-8 px-2 rounded border border-slate-200 bg-white text-xs font-bold tabular-nums" />
+                  </div>}
                   <div>
                     <label className="block text-slate-600 mb-0.5 text-[11px]">Incentive %</label>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={0}
                       max={100}
                       value={incentivePercent}
-                      onChange={(e) => setIncentivePercent(Number(e.target.value))}
+                      onValueChange={setIncentivePercent}
                       className="w-full h-8 px-2 rounded border border-slate-200 bg-white text-xs font-bold tabular-nums"
                     />
                   </div>

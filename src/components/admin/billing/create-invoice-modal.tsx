@@ -1,15 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { X, Plus, Trash2, Check, AlertCircle } from "lucide-react";
-import { CustomerEntity, ServiceEntity, InvoiceItemEntity, SplitPaymentDetail, formatPaise, rupeesToPaise } from "@/types/admin";
+import { CustomerEntity, ServiceEntity, InvoiceItemEntity, SplitPaymentDetail, AdvanceOrderEntity, formatPaise, rupeesToPaise } from "@/types/admin";
 import { CreateInvoiceInput } from "@/lib/data/invoices";
+import { NumericInput } from "@/components/ui/numeric-input";
 
 interface CreateInvoiceModalProps {
   isOpen: boolean;
   onClose: () => void;
   customers: CustomerEntity[];
   services: ServiceEntity[];
+  advances: AdvanceOrderEntity[];
   onSuccess: (input: CreateInvoiceInput) => Promise<void>;
 }
 
@@ -18,9 +20,13 @@ export function CreateInvoiceModal({
   onClose,
   customers,
   services,
+  advances,
   onSuccess,
 }: CreateInvoiceModalProps) {
   const [selectedCustomerId, setSelectedCustomerId] = useState(customers[0]?.id || "");
+  const [selectedAdvanceId, setSelectedAdvanceId] = useState("");
+  const [advanceAppliedRupees, setAdvanceAppliedRupees] = useState(0);
+  const creationKey = useRef<string | null>(null);
   const [businessDivision, setBusinessDivision] = useState<"WEB_DEV" | "DIGITAL_MKT">("WEB_DEV");
   const [invoiceType, setInvoiceType] = useState<"TAX_INVOICE" | "ADVANCE_INVOICE" | "CREDIT" | "EMI">("TAX_INVOICE");
 
@@ -61,16 +67,19 @@ export function CreateInvoiceModal({
   >("BANK_TRANSFER");
 
   const [splitItems, setSplitItems] = useState<
-    { mode: "CASH" | "CARD" | "UPI_QR" | "BANK_TRANSFER" | "CHEQUE"; amountRupees: number; reference: string }[]
-  >([{ mode: "BANK_TRANSFER", amountRupees: 0, reference: "" }]);
+    { mode: "CASH" | "CARD" | "UPI_QR" | "BANK_TRANSFER" | "CHEQUE"; amountRupees: number; reference: string; paymentDate: string }[]
+  >([{ mode: "BANK_TRANSFER", amountRupees: 0, reference: "", paymentDate: new Date().toISOString().slice(0, 10) }]);
 
   const [notes, setNotes] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+  const [confirmSplitPayments, setConfirmSplitPayments] = useState(false);
 
   if (!isOpen) return null;
 
   const selectedCustomer = customers.find((c) => c.id === selectedCustomerId);
+  const customerAdvances = advances.filter((advance) => advance.customerId === selectedCustomerId && advance.status !== "CANCELLED" && advance.balancePaise > 0 && advance.businessDivision === businessDivision);
+  const selectedAdvance = customerAdvances.find((advance) => advance.id === selectedAdvanceId);
 
   // Calculations in Paise
   const subtotalPaise = items.reduce(
@@ -150,10 +159,15 @@ export function CreateInvoiceModal({
       setErrorMsg("Please fill in valid service descriptions and rates");
       return;
     }
+    if (advanceAppliedRupees > 0 && (!selectedAdvance || rupeesToPaise(advanceAppliedRupees) > Math.min(selectedAdvance.balancePaise, grandTotalPaise))) {
+      setErrorMsg("Advance allocation must fit both the selected advance balance and invoice total.");
+      return;
+    }
 
     setIsSubmitting(true);
     try {
       const payload: CreateInvoiceInput = {
+        idempotencyKey: creationKey.current || (creationKey.current = crypto.randomUUID()),
         customerId: selectedCustomerId,
         businessDivision,
         invoiceType,
@@ -172,18 +186,23 @@ export function CreateInvoiceModal({
         gstType: gstEnabled ? gstType : undefined,
         gstRatePercent: gstEnabled ? gstRatePercent : 18,
         paymentMode,
+        confirmSplitPayments: paymentMode === "SPLIT" && confirmSplitPayments,
         splitDetails:
           paymentMode === "SPLIT"
             ? splitItems.map((s) => ({
                 mode: s.mode,
                 amountPaise: rupeesToPaise(s.amountRupees),
                 reference: s.reference,
+                paymentDate: s.paymentDate,
               }))
             : undefined,
         notes,
+        advanceId: advanceAppliedRupees > 0 ? selectedAdvanceId : undefined,
+        advanceAppliedPaise: rupeesToPaise(advanceAppliedRupees),
       };
 
       await onSuccess(payload);
+      creationKey.current = null;
       onClose();
     } catch (err: unknown) {
       const e = err as { message?: string };
@@ -307,7 +326,7 @@ export function CreateInvoiceModal({
                 <label className="block text-xs font-medium text-slate-600 mb-1">Select Customer</label>
                 <select
                   value={selectedCustomerId}
-                  onChange={(e) => setSelectedCustomerId(e.target.value)}
+                  onChange={(e) => { setSelectedCustomerId(e.target.value); setSelectedAdvanceId(""); setAdvanceAppliedRupees(0); }}
                   className="w-full text-xs font-medium px-3 py-2 bg-white rounded-lg border border-slate-200 focus:ring-2 focus:ring-[#124BFF]"
                 >
                   {customers.map((c) => (
@@ -330,6 +349,23 @@ export function CreateInvoiceModal({
               )}
             </div>
           </div>
+
+          <section className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+            <div><h3 className="text-xs font-bold text-slate-900">Apply an existing advance</h3><p className="mt-1 text-[11px] text-slate-500">This reduces the invoice balance and links the allocation. It does not create another cash receipt.</p></div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-xs font-medium text-slate-600">Advance order
+                <select value={selectedAdvanceId} onChange={(event) => { setSelectedAdvanceId(event.target.value); setAdvanceAppliedRupees(0); }} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2">
+                  <option value="">Do not apply an advance</option>
+                  {customerAdvances.map((advance) => <option key={advance.id} value={advance.id}>{advance.advanceNumber} · {formatPaise(advance.balancePaise)} available</option>)}
+                </select>
+              </label>
+              {selectedAdvance && <label className="text-xs font-medium text-slate-600">Amount to allocate (₹)
+                <NumericInput min={0} max={Math.min(selectedAdvance.balancePaise, grandTotalPaise) / 100} value={advanceAppliedRupees} onValueChange={setAdvanceAppliedRupees} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2" />
+                <span className="mt-1 block text-[10px] text-slate-500">Maximum available: {formatPaise(Math.min(selectedAdvance.balancePaise, grandTotalPaise))}</span>
+              </label>}
+            </div>
+            {advanceAppliedRupees > 0 && <p className="text-xs font-semibold text-blue-800">Invoice balance after advance: {formatPaise(Math.max(0, grandTotalPaise - rupeesToPaise(advanceAppliedRupees)))}</p>}
+          </section>
 
           {/* Line Items */}
           <div className="space-y-3">
@@ -407,12 +443,12 @@ export function CreateInvoiceModal({
                   {/* Rate */}
                   <div className="col-span-4 md:col-span-1">
                     <label className="block text-[10px] text-slate-400 font-semibold mb-0.5">Rate (₹)</label>
-                    <input
-                      type="number"
+                    <NumericInput
                       value={item.rateRupees}
-                      onChange={(e) => {
+                      min={0}
+                      onValueChange={(rateRupees) => {
                         const next = [...items];
-                        next[idx].rateRupees = Number(e.target.value);
+                        next[idx].rateRupees = rateRupees;
                         setItems(next);
                       }}
                       className="w-full text-xs px-2 py-1.5 rounded-lg border border-slate-200 text-right"
@@ -422,13 +458,13 @@ export function CreateInvoiceModal({
                   {/* Quantity */}
                   <div className="col-span-2 md:col-span-1">
                     <label className="block text-[10px] text-slate-400 font-semibold mb-0.5">Qty</label>
-                    <input
-                      type="number"
+                    <NumericInput
+                      integerOnly
                       min={1}
                       value={item.quantity}
-                      onChange={(e) => {
+                      onValueChange={(quantity) => {
                         const next = [...items];
-                        next[idx].quantity = Number(e.target.value);
+                        next[idx].quantity = quantity;
                         setItems(next);
                       }}
                       className="w-full text-xs px-2 py-1.5 rounded-lg border border-slate-200 text-center"
@@ -491,11 +527,11 @@ export function CreateInvoiceModal({
                   <span className="text-xs text-slate-600">
                     {discountType === "FLAT_RUPEE" ? "Discount in ₹:" : "Discount in %:"}
                   </span>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={0}
+                    max={discountType === "PERCENTAGE" ? 100 : undefined}
                     value={discountValue}
-                    onChange={(e) => setDiscountValue(Number(e.target.value))}
+                    onValueChange={setDiscountValue}
                     className="w-28 text-xs px-2.5 py-1.5 bg-white rounded-lg border border-slate-200"
                   />
                   <span className="text-xs text-emerald-600 font-bold">
@@ -578,6 +614,10 @@ export function CreateInvoiceModal({
             {paymentMode === "SPLIT" && (
               <div className="p-3 bg-blue-50/40 rounded-xl border border-blue-100 space-y-2">
                 <div className="text-xs font-semibold text-slate-700">Split Payment Details:</div>
+                <label className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
+                  <input type="checkbox" checked={confirmSplitPayments} onChange={(event) => setConfirmSplitPayments(event.target.checked)} className="mt-0.5" />
+                  <span>I confirm these amounts were actually received. Leave unchecked to save the invoice without recording receipts.</span>
+                </label>
                 {splitItems.map((s, idx) => (
                   <div key={idx} className="flex gap-2 items-center">
                     <select
@@ -595,15 +635,16 @@ export function CreateInvoiceModal({
                       <option value="CARD">Card</option>
                       <option value="CHEQUE">Cheque</option>
                     </select>
-                    <input
-                      type="number"
-                      placeholder="Amount ₹"
-                      value={s.amountRupees || ""}
-                      onChange={(e) => {
+                    <NumericInput
+                      min={0}
+                      value={s.amountRupees}
+                      onValueChange={(value) => {
                         const next = [...splitItems];
-                        next[idx].amountRupees = Number(e.target.value);
+                        next[idx].amountRupees = value;
                         setSplitItems(next);
                       }}
+                      aria-label={`Confirmed receipt amount ${idx + 1} in rupees`}
+                      placeholder="Amount INR"
                       className="w-32 text-xs px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-right"
                     />
                     <input

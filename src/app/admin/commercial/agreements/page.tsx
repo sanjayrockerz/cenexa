@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -17,6 +17,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { getCustomers } from "@/lib/data/customers";
 import { getServices } from "@/lib/data/services";
 import { getProjects } from "@/lib/data/projects";
@@ -55,6 +56,7 @@ interface DraftComponent {
   billingTrigger: Trigger;
   milestoneId?: string;
   startDate: string;
+  firstBillingDate: string;
   endDate?: string;
   dueTermsDays: number;
 }
@@ -72,6 +74,7 @@ export default function AgreementsPage() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const createRequestKey = useRef<string | null>(null);
 
   // Owner Reassignment Modal
   const [ownerModalAgreement, setOwnerModalAgreement] = useState<CommercialAgreementEntity | null>(null);
@@ -100,6 +103,7 @@ export default function AgreementsPage() {
       frequency: "ONE_TIME",
       billingTrigger: "SCHEDULED",
       startDate: today,
+      firstBillingDate: today,
       dueTermsDays: 15,
     },
   ]);
@@ -169,6 +173,7 @@ export default function AgreementsPage() {
         frequency: "MONTHLY",
         billingTrigger: "SCHEDULED",
         startDate: form.startDate || today,
+        firstBillingDate: form.startDate || today,
         dueTermsDays: Number(form.paymentTermsDays) || 15,
       },
     ]);
@@ -193,6 +198,8 @@ export default function AgreementsPage() {
   };
 
   async function submit() {
+    if (busy) return;
+    if (!createRequestKey.current) createRequestKey.current = crypto.randomUUID();
     setBusy(true);
     setError(null);
     setMessage(null);
@@ -204,33 +211,40 @@ export default function AgreementsPage() {
       frequency: c.frequency,
       billingTrigger: c.billingTrigger,
       milestoneId: c.billingTrigger === "MILESTONE" ? c.milestoneId || undefined : undefined,
-      anchorDate: c.startDate || form.startDate,
+      anchorDate: c.firstBillingDate || c.startDate || form.startDate,
       startDate: c.startDate || form.startDate,
       endDate: c.endDate || undefined,
       dueTermsDays: Number(c.dueTermsDays) || Number(form.paymentTermsDays) || 15,
     }));
 
-    const result = await createAgreement({
-      customerId: form.customerId,
-      projectId: form.projectId || undefined,
-      responsibleWorkerId: form.responsibleWorkerId || undefined,
-      name: form.name,
-      arrangementType: form.arrangementType,
-      businessDivision: form.businessDivision,
-      startDate: form.startDate,
-      endDate: form.endDate || undefined,
-      paymentTermsDays: Number(form.paymentTermsDays),
-      renewalType: form.renewalType,
-      components: payloadComponents,
-    });
-    setBusy(false);
-    if (!result.success) {
-      setError(result.error || "Could not create agreement.");
-      return;
+    try {
+      const result = await createAgreement({
+        idempotencyKey: createRequestKey.current,
+        customerId: form.customerId,
+        projectId: form.projectId || undefined,
+        responsibleWorkerId: form.responsibleWorkerId || undefined,
+        name: form.name,
+        arrangementType: form.arrangementType,
+        businessDivision: form.businessDivision,
+        startDate: form.startDate,
+        endDate: form.endDate || undefined,
+        paymentTermsDays: Number(form.paymentTermsDays),
+        renewalType: form.renewalType,
+        components: payloadComponents,
+      });
+      if (!result.success) {
+        setError(result.error || "Could not create agreement. Your entries are preserved; retry safely.");
+        return;
+      }
+      setMessage(`Agreement ${result.agreement?.agreementCode || "created"} saved as draft.`);
+      createRequestKey.current = null;
+      setOpen(false);
+      await load();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? `${saveError.message}. Your entries are preserved; retry safely.` : "Could not save agreement. Your entries are preserved; retry safely.");
+    } finally {
+      setBusy(false);
     }
-    setMessage(`Agreement ${result.agreement?.agreementCode || "created"} saved as draft.`);
-    setOpen(false);
-    await load();
   }
 
   async function runBilling() {
@@ -291,6 +305,7 @@ export default function AgreementsPage() {
       badge="WORKSPACE / COMMERCIAL"
       primaryActionLabel="New agreement"
       onPrimaryAction={() => {
+        createRequestKey.current = null;
         setOpen(true);
         setError(null);
         setMessage(null);
@@ -583,7 +598,7 @@ export default function AgreementsPage() {
             aria-modal="true"
             aria-labelledby="new-agreement-title"
           >
-            <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl space-y-5">
+            <div className="max-h-[92vh] w-full max-w-6xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl space-y-5">
               <div className="flex items-start justify-between">
                 <div>
                   <div className="mb-1 inline-flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-blue-600">
@@ -605,6 +620,14 @@ export default function AgreementsPage() {
                   ×
                 </button>
               </div>
+
+              <section className="grid gap-3 rounded-2xl border border-slate-200 bg-gradient-to-br from-slate-50 to-white p-4 sm:grid-cols-2 xl:grid-cols-5" aria-label="Live agreement schedule summary">
+                <div className="xl:col-span-1"><div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Document status</div><div className="mt-1 inline-flex rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-800">DRAFT · NOT EXECUTED</div></div>
+                {(["ONE_TIME", "WEEKLY", "MONTHLY", "YEARLY"] as Frequency[]).map((frequency) => {
+                  const total = components.filter((component) => component.frequency === frequency).reduce((sum, component) => sum + component.amountRupees * component.quantity, 0);
+                  return <div key={`summary-${frequency}`} className="rounded-xl border border-slate-100 bg-white px-3 py-2"><div className="text-[10px] font-semibold text-slate-500">{frequency.replace("_", " ")}</div><div className="mt-1 font-bold text-slate-900">₹{total.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</div></div>;
+                })}
+              </section>
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="text-xs font-semibold text-slate-700">
@@ -758,6 +781,7 @@ export default function AgreementsPage() {
                     </div>
 
                     <div className="grid gap-2 sm:grid-cols-3">
+                      <label className="text-xs font-semibold text-slate-700">Service / Deliverable
                       <select
                         value={comp.serviceId || ""}
                         onChange={(e) => {
@@ -777,33 +801,36 @@ export default function AgreementsPage() {
                             {s.name} (₹{s.defaultPricePaise / 100})
                           </option>
                         ))}
-                      </select>
+                      </select></label>
 
+                      <label className="text-xs font-semibold text-slate-700 sm:col-span-2">Service description
                       <input
                         value={comp.description}
                         onChange={(e) => updateComponent(comp.id, { description: e.target.value })}
                         placeholder="Charge description *"
                         className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 sm:col-span-2"
-                      />
+                      /></label>
                     </div>
 
                     <div className="grid gap-2 sm:grid-cols-4">
-                      <input
-                        type="number"
+                      <label className="text-xs font-semibold text-slate-700">Unit rate (₹)
+                      <NumericInput
                         min={0}
                         value={comp.amountRupees}
-                        onChange={(e) => updateComponent(comp.id, { amountRupees: Number(e.target.value) })}
+                        onValueChange={(amountRupees) => updateComponent(comp.id, { amountRupees })}
                         placeholder="Amount (₹)"
                         className="h-9 rounded-lg border border-slate-200 bg-white px-2.5"
-                      />
-                      <input
-                        type="number"
+                      /></label>
+                      <label className="text-xs font-semibold text-slate-700">Quantity
+                      <NumericInput
+                        integerOnly
                         min={1}
                         value={comp.quantity}
-                        onChange={(e) => updateComponent(comp.id, { quantity: Number(e.target.value) })}
+                        onValueChange={(quantity) => updateComponent(comp.id, { quantity })}
                         placeholder="Qty"
                         className="h-9 rounded-lg border border-slate-200 bg-white px-2.5"
-                      />
+                      /></label>
+                      <label className="text-xs font-semibold text-slate-700">Billing frequency
                       <select
                         value={comp.frequency}
                         onChange={(e) => updateComponent(comp.id, { frequency: e.target.value as Frequency })}
@@ -813,7 +840,8 @@ export default function AgreementsPage() {
                         <option value="WEEKLY">Weekly</option>
                         <option value="MONTHLY">Monthly</option>
                         <option value="YEARLY">Yearly</option>
-                      </select>
+                      </select></label>
+                      <label className="text-xs font-semibold text-slate-700">Billing trigger
                       <select
                         value={comp.billingTrigger}
                         onChange={(e) => updateComponent(comp.id, { billingTrigger: e.target.value as Trigger })}
@@ -822,10 +850,11 @@ export default function AgreementsPage() {
                         <option value="SCHEDULED">Scheduled Date</option>
                         <option value="MILESTONE">Project Milestone</option>
                         <option value="MANUAL">Manual</option>
-                      </select>
+                      </select></label>
                     </div>
 
                     {comp.billingTrigger === "MILESTONE" && (
+                      <label className="text-xs font-semibold text-slate-700">Linked milestone
                       <select
                         value={comp.milestoneId || ""}
                         onChange={(e) => updateComponent(comp.id, { milestoneId: e.target.value })}
@@ -837,10 +866,33 @@ export default function AgreementsPage() {
                             {m.title} (Target: {m.targetDate} · {m.status})
                           </option>
                         ))}
-                      </select>
+                      </select></label>
                     )}
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <label className="text-xs font-semibold text-slate-700">Component start date
+                        <input type="date" required value={comp.startDate} onChange={(e) => updateComponent(comp.id, { startDate: e.target.value })} className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5" />
+                      </label>
+                      {comp.frequency !== "ONE_TIME" && <label className="text-xs font-semibold text-slate-700">Component end date (optional)
+                        <input type="date" min={comp.startDate} value={comp.endDate || ""} onChange={(e) => updateComponent(comp.id, { endDate: e.target.value || undefined })} className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5" />
+                      </label>}
+                      {comp.billingTrigger === "SCHEDULED" && <label className="text-xs font-semibold text-slate-700">First billing date
+                        <input type="date" required min={comp.startDate} value={comp.firstBillingDate} onChange={(e) => updateComponent(comp.id, { firstBillingDate: e.target.value })} className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5" />
+                      </label>}
+                      <label className="text-xs font-semibold text-slate-700">Payment due (days after bill)
+                        <NumericInput integerOnly min={0} max={365} value={comp.dueTermsDays} onValueChange={(dueTermsDays) => updateComponent(comp.id, { dueTermsDays })} className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5" />
+                      </label>
+                    </div>
+                    <div className="border-t border-slate-200 pt-2 font-semibold text-slate-700">
+                      Component amount: ₹{(comp.amountRupees * comp.quantity).toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+                    </div>
                   </div>
                 ))}
+                <div className="grid gap-2 border-t border-slate-200 pt-3 sm:grid-cols-2 lg:grid-cols-4">
+                  {(["ONE_TIME", "WEEKLY", "MONTHLY", "YEARLY"] as Frequency[]).map((frequency) => {
+                    const total = components.filter((component) => component.frequency === frequency).reduce((sum, component) => sum + component.amountRupees * component.quantity, 0);
+                    return <div key={frequency} className="rounded-lg bg-slate-50 px-3 py-2 text-xs"><div className="text-slate-500">{frequency.replace("_", " ")} charges</div><div className="mt-1 font-bold text-slate-900">₹{total.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</div></div>;
+                  })}
+                </div>
               </div>
 
               <div className="flex justify-end gap-2 pt-2">

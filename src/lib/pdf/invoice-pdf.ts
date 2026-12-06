@@ -4,6 +4,8 @@ import { numberToIndianRupeesWords } from "@/lib/utils/currency";
 import { drawCompanyBadgeOrLogo } from "./logo-helper";
 
 interface SnapshotInvoice extends InvoiceEntity {
+  projectReference?: string;
+  agreementReference?: string;
   advanceAppliedPaise?: number;
   companySnapshot?: {
     companyName?: string;
@@ -14,6 +16,7 @@ interface SnapshotInvoice extends InvoiceEntity {
     gstin?: string;
     bankName?: string;
     accountNumber?: string;
+    bankAccountHolder?: string;
     ifscCode?: string;
     upiId?: string;
   };
@@ -50,7 +53,7 @@ function wrapText(text: string, font: PDFFont, size: number, maxWidth: number): 
 }
 
 export async function generateInvoicePdf(
-  rawInvoice: InvoiceEntity,
+  rawInvoice: InvoiceEntity & { projectReference?: string; agreementReference?: string },
   logoBytes?: Uint8Array
 ): Promise<Uint8Array> {
   const invoice = rawInvoice as SnapshotInvoice;
@@ -93,7 +96,14 @@ export async function generateInvoicePdf(
   page.drawText(companyName.toUpperCase(), { x: MARGIN + 32, y: y - 13, size: 13, font: fontBold, color: navy });
   page.drawText(comp.legalName || "Agency Operations", { x: MARGIN + 32, y: y - 23, size: 7, font: fontBold, color: slateText });
 
-  page.drawText(invoice.status === "DRAFT" ? "DRAFT INVOICE" : "INVOICE", {
+  const documentTitle = invoice.status === "DRAFT"
+    ? "DRAFT INVOICE"
+    : invoice.invoiceType === "ADVANCE_INVOICE"
+      ? "ADVANCE INVOICE"
+      : invoice.invoiceType === "CREDIT"
+        ? "CREDIT INVOICE"
+        : invoice.gstEnabled ? "TAX INVOICE" : "INVOICE";
+  page.drawText(documentTitle, {
     x: PAGE_W - 190,
     y: y - 12,
     size: 19,
@@ -146,6 +156,8 @@ export async function generateInvoicePdf(
     ["Due date", invoice.dueDate],
     ["Status", invoice.status],
   ];
+  if (invoice.projectReference) metaRows.push(["Project", invoice.projectReference]);
+  if (invoice.agreementReference) metaRows.push(["Agreement", invoice.agreementReference]);
   let rightY = y;
   for (const [k, v] of metaRows) {
     page.drawText(k, { x: metaX, y: rightY, size: 8.5, font, color: slateText });
@@ -268,11 +280,14 @@ export async function generateInvoicePdf(
   page.drawText(fmtRs(invoice.balancePaise), { x: 435, y: y - 18, size: 13, font: fontBold, color: blue });
 
   y -= 56;
-  page.drawText("Payment Information", { x: MARGIN, y, size: 9, font: fontBold, color: navy });
-  y -= 13;
+  const hasBankDetails = Boolean(comp.bankName || comp.accountNumber || comp.ifscCode || comp.upiId);
+  if (hasBankDetails) {
+    page.drawText("Payment Information", { x: MARGIN, y, size: 9, font: fontBold, color: navy });
+    y -= 13;
+  }
   if (comp.bankName || comp.accountNumber || comp.ifscCode) {
     page.drawText(
-      `Bank: ${comp.bankName || "—"}  |  A/C: ${comp.accountNumber || "—"}  |  IFSC: ${comp.ifscCode || "—"}`,
+      `${comp.bankAccountHolder ? `Account holder: ${comp.bankAccountHolder}  |  ` : ""}Bank: ${comp.bankName || "—"}  |  A/C: ${comp.accountNumber || "—"}  |  IFSC: ${comp.ifscCode || "—"}`,
       { x: MARGIN, y, size: 8, font, color: darkText }
     );
     y -= 12;
@@ -281,11 +296,12 @@ export async function generateInvoicePdf(
     page.drawText(`UPI ID: ${comp.upiId}`, { x: MARGIN, y, size: 8, font, color: darkText });
     y -= 12;
   }
-  if (invoice.notes) {
+  const approvedTerms = invoice.termsAndConditions || invoice.paymentTerms || invoice.notes;
+  if (approvedTerms) {
     y -= 6;
     page.drawText("Notes & Terms", { x: MARGIN, y, size: 9, font: fontBold, color: navy });
     y -= 12;
-    for (const nl of wrapText(invoice.notes, font, 8, PAGE_W - MARGIN * 2)) {
+    for (const nl of wrapText(approvedTerms, font, 8, PAGE_W - MARGIN * 2)) {
       page.drawText(nl, { x: MARGIN, y, size: 8, font, color: slateText });
       y -= 11;
     }

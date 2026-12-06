@@ -3,9 +3,15 @@ import { drawCompanyBadgeOrLogo } from "./logo-helper";
 
 export interface AgreementPdfComponent {
   title: string;
+  description?: string;
   model: string;
   frequency: string;
   amountPaise: number;
+  unitRatePaise?: number;
+  quantity: number;
+  firstBillingDate?: string;
+  dueTermsDays?: number;
+  billingTrigger?: string;
   billingCycleStart?: string;
   billingCycleEnd?: string;
   division: string;
@@ -23,6 +29,7 @@ export interface AgreementPdfInput {
   renewalType: string;
   projectName?: string;
   projectCode?: string;
+  projectDescription?: string;
   companyName: string;
   legalName?: string;
   companyAddress?: string;
@@ -92,7 +99,7 @@ export async function generateAgreementPdf(
   page.drawText(data.companyName.toUpperCase(), { x: MARGIN + 34, y: y - 12, size: 13, font: fontBold, color: navy });
   page.drawText(data.legalName || data.companyName, { x: MARGIN + 34, y: y - 23, size: 7.5, font, color: slate });
 
-  page.drawText("COMMERCIAL SCHEDULE", { x: PAGE_W - 210, y: y - 12, size: 14, font: fontBold, color: navy });
+  page.drawText("SERVICE AGREEMENT", { x: PAGE_W - 210, y: y - 12, size: 14, font: fontBold, color: navy });
   page.drawText(`${data.agreementCode}  ·  v${data.versionNumber} (${data.status})`, {
     x: PAGE_W - 210,
     y: y - 24,
@@ -120,6 +127,12 @@ export async function generateAgreementPdf(
 
   page.drawLine({ start: { x: MARGIN, y }, end: { x: PAGE_W - MARGIN, y }, thickness: 1, color: border });
   y -= 22;
+
+  if (data.status === "DRAFT" && data.components.length === 0) {
+    page.drawRectangle({ x: MARGIN, y: y - 22, width: PAGE_W - MARGIN * 2, height: 28, color: rgb(1, 0.95, 0.85) });
+    page.drawText("INCOMPLETE DRAFT — no commercial components are saved", { x: MARGIN + 10, y: y - 12, size: 9, font: fontBold, color: navy });
+    y -= 42;
+  }
 
   // Customer & Agreement Details
   page.drawText("CLIENT / COUNTERPARTY", { x: MARGIN, y, size: 8, font: fontBold, color: slate });
@@ -165,53 +178,66 @@ export async function generateAgreementPdf(
 
   y = Math.min(leftY, rightY) - 14;
 
+  if (data.projectDescription) {
+    if (y < 125) { page = pdfDoc.addPage([PAGE_W, PAGE_H]); y = PAGE_H - 52; }
+    page.drawText("PROJECT SCOPE", { x: MARGIN, y, size: 9, font: fontBold, color: navy });
+    y -= 14;
+    for (const line of wrapText(data.projectDescription, font, 8.5, PAGE_W - MARGIN * 2)) {
+      if (y < 90) { page = pdfDoc.addPage([PAGE_W, PAGE_H]); y = PAGE_H - 55; }
+      page.drawText(line, { x: MARGIN, y, size: 8.5, font, color: dark });
+      y -= 12;
+    }
+    y -= 10;
+  }
+
   // Components Table
   const drawTableHeader = (currPage: PDFPage, currY: number) => {
     currPage.drawRectangle({ x: MARGIN, y: currY - 18, width: PAGE_W - MARGIN * 2, height: 22, color: navy });
-    currPage.drawText("Service / Component", { x: MARGIN + 8, y: currY - 10, size: 8, font: fontBold, color: rgb(1, 1, 1) });
-    currPage.drawText("Model", { x: MARGIN + 190, y: currY - 10, size: 8, font: fontBold, color: rgb(1, 1, 1) });
-    currPage.drawText("Frequency", { x: MARGIN + 260, y: currY - 10, size: 8, font: fontBold, color: rgb(1, 1, 1) });
-    currPage.drawText("Period", { x: MARGIN + 325, y: currY - 10, size: 8, font: fontBold, color: rgb(1, 1, 1) });
-    currPage.drawText("Amount", { x: PAGE_W - MARGIN - 65, y: currY - 10, size: 8, font: fontBold, color: rgb(1, 1, 1) });
+    currPage.drawText("SERVICE / DELIVERABLE", { x: MARGIN + 8, y: currY - 10, size: 7.5, font: fontBold, color: rgb(1, 1, 1) });
+    currPage.drawText("FREQUENCY", { x: MARGIN + 290, y: currY - 10, size: 7.5, font: fontBold, color: rgb(1, 1, 1) });
+    currPage.drawText("QTY", { x: MARGIN + 368, y: currY - 10, size: 7.5, font: fontBold, color: rgb(1, 1, 1) });
+    currPage.drawText("AMOUNT", { x: PAGE_W - MARGIN - 58, y: currY - 10, size: 7.5, font: fontBold, color: rgb(1, 1, 1) });
     return currY - 28;
   };
 
   y = drawTableHeader(page, y);
 
-  let totalSchedulePaise = 0;
+  const totalsByFrequency = new Map<string, number>();
   for (const comp of data.components) {
-    totalSchedulePaise += comp.amountPaise;
-    const titleLines = wrapText(comp.title, fontBold, 8.5, 175);
-    const rowH = Math.max(22, titleLines.length * 11 + 8);
+    totalsByFrequency.set(comp.frequency, (totalsByFrequency.get(comp.frequency) || 0) + comp.amountPaise * comp.quantity);
+    const titleLines = wrapText(comp.title, fontBold, 8.5, 220);
+    const detail = [comp.description, `Unit rate ${fmtRs(comp.unitRatePaise ?? comp.amountPaise)} | ${comp.billingTrigger || comp.model}${comp.firstBillingDate ? ` | First bill ${comp.firstBillingDate}` : ""}${comp.billingCycleStart ? ` | ${comp.billingCycleStart}${comp.billingCycleEnd ? ` to ${comp.billingCycleEnd}` : ""}` : ""}${comp.dueTermsDays !== undefined ? ` | Due ${comp.dueTermsDays} days after bill` : ""}`].filter(Boolean).join(" | ");
+    const detailLines = wrapText(detail, font, 7, 245);
+    const rowH = Math.max(34, titleLines.length * 11 + detailLines.length * 9 + 8);
     if (y - rowH < 90) {
       page = pdfDoc.addPage([PAGE_W, PAGE_H]);
       y = PAGE_H - 50;
       y = drawTableHeader(page, y);
     }
 
-    titleLines.forEach((ln, idx) => {
-      page.drawText(ln, { x: MARGIN + 8, y: y - 4 - idx * 11, size: 8.5, font: fontBold, color: dark });
-    });
-    page.drawText(comp.model.replace(/_/g, " ").slice(0, 12), { x: MARGIN + 190, y: y - 4, size: 8, font, color: slate });
-    page.drawText(comp.frequency, { x: MARGIN + 260, y: y - 4, size: 8, font, color: dark });
-    const periodLabel = comp.billingCycleStart
-      ? `${comp.billingCycleStart}${comp.billingCycleEnd ? ` to ${comp.billingCycleEnd}` : ""}`
-      : "As scheduled";
-    page.drawText(periodLabel.slice(0, 24), { x: MARGIN + 325, y: y - 4, size: 7.5, font, color: slate });
-    page.drawText(fmtRs(comp.amountPaise), { x: PAGE_W - MARGIN - 75, y: y - 4, size: 8.5, font: fontBold, color: dark });
+    titleLines.forEach((ln, idx) => page.drawText(ln, { x: MARGIN + 8, y: y - 3 - idx * 11, size: 8.5, font: fontBold, color: dark }));
+    const detailY = y - titleLines.length * 11 - 2;
+    detailLines.forEach((ln, idx) => page.drawText(ln, { x: MARGIN + 8, y: detailY - idx * 9, size: 7, font, color: slate }));
+    page.drawText(comp.frequency.replace(/_/g, " "), { x: MARGIN + 290, y: y - 4, size: 7.5, font, color: dark });
+    page.drawText(String(comp.quantity), { x: MARGIN + 373, y: y - 4, size: 8, font, color: dark });
+    const amount = fmtRs(comp.amountPaise * comp.quantity);
+    page.drawText(amount, { x: PAGE_W - MARGIN - 8 - fontBold.widthOfTextAtSize(amount, 8.5), y: y - 4, size: 8.5, font: fontBold, color: dark });
 
     y -= rowH;
     page.drawLine({ start: { x: MARGIN, y: y + 4 }, end: { x: PAGE_W - MARGIN, y: y + 4 }, thickness: 0.5, color: border });
   }
 
   y -= 10;
-  page.drawText(`Total Configured Component Value: ${fmtRs(totalSchedulePaise)}`, {
-    x: PAGE_W - MARGIN - 230,
-    y,
-    size: 9.5,
-    font: fontBold,
-    color: navy,
-  });
+  page.drawText("SCHEDULE SUMMARY", { x: MARGIN + 8, y, size: 8, font: fontBold, color: navy });
+  y -= 14;
+  for (const frequencyName of ["ONE_TIME", "WEEKLY", "MONTHLY", "YEARLY"]) {
+    const total = totalsByFrequency.get(frequencyName);
+    if (total === undefined) continue;
+    if (y < 70) { page = pdfDoc.addPage([PAGE_W, PAGE_H]); y = PAGE_H - 60; }
+    page.drawText(`${frequencyName.replace(/_/g, " ")} charges`, { x: MARGIN + 8, y, size: 8.5, font, color: dark });
+    page.drawText(fmtRs(total), { x: PAGE_W - MARGIN - 85, y, size: 8.5, font: fontBold, color: navy });
+    y -= 13;
+  }
 
   if (data.notes) {
     y -= 24;
@@ -224,10 +250,12 @@ export async function generateAgreementPdf(
   }
 
   y -= 20;
-  page.drawText(
-    "System-generated Commercial Schedule from authoritative agreement records. Execution/signatures are governed by approved client terms.",
-    { x: MARGIN, y: Math.max(40, y), size: 7.5, font, color: slate }
-  );
+  for (const [index, footerPage] of pdfDoc.getPages().entries()) {
+    footerPage.drawLine({ start: { x: MARGIN, y: 32 }, end: { x: PAGE_W - MARGIN, y: 32 }, thickness: 0.6, color: border });
+    footerPage.drawText("Commercial schedule generated from saved agreement data. Signature status is not implied.", { x: MARGIN, y: 20, size: 7, font, color: slate });
+    const pageLabel = `${index + 1} / ${pdfDoc.getPageCount()}`;
+    footerPage.drawText(pageLabel, { x: PAGE_W - MARGIN - font.widthOfTextAtSize(pageLabel, 7), y: 20, size: 7, font, color: slate });
+  }
 
   return pdfDoc.save();
 }

@@ -4,27 +4,30 @@ import { z } from "zod";
 import type { AdvanceOrderEntity, AdvanceInstalmentEntity } from "@/types/admin";
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
-import { generateNextCode } from "./code-seq";
 
 const advanceInstalmentInputSchema = z.object({
   instalmentNumber: z.number().int().positive().optional(),
   label: z.string().optional(),
   amountPaise: z.number().int().positive(),
   dueDate: z.string().min(1),
-  status: z.enum(["PENDING", "PAID", "OVERDUE"]).optional(),
+  status: z.enum(["PENDING", "PAID"]).optional(),
   paidDate: z.string().optional(),
   paymentMode: z.string().optional(),
 });
 
 const createAdvanceOrderSchema = z.object({
+  idempotencyKey: z.string().uuid().optional(),
   customerId: z.string().min(1, "Customer is required"),
   invoiceId: z.string().optional(),
+  projectId: z.string().optional(),
+  agreementId: z.string().optional(),
   businessDivision: z.enum(["WEB_DEV", "DIGITAL_MKT"]),
   totalOrderValuePaise: z.number().int().positive(),
   initialAdvancePaise: z.number().int().nonnegative().default(0),
   paymentMode: z
     .enum(["CASH", "CARD", "UPI_QR", "BANK_TRANSFER", "CHEQUE"])
     .default("BANK_TRANSFER"),
+  initialReceiptReference: z.string().max(200).optional(),
   instalments: z.array(advanceInstalmentInputSchema).min(1),
   notes: z.string().optional(),
 });
@@ -45,15 +48,20 @@ export async function getAdvanceOrders(
     query = query.eq("business_division", division);
   }
 
-  const [{ data: rows, error }, { data: cusRows }, { data: instRows }] = await Promise.all([
-    query,
+  const [{ data: rows, error }, { data: cusRows }] = await Promise.all([
+    query.select("id, advance_number, customer_id, invoice_id, business_division, total_order_value_paise, received_paise, balance_paise, status, notes, created_at, updated_at"),
     supabase.from("customers").select("id, company_name"),
-    supabase.from("advance_instalments").select("*").order("due_date", { ascending: true }),
   ]);
 
   if (error) {
     throw new Error(`Failed to fetch advance orders: ${error.message}`);
   }
+
+  const advanceIds = ((rows || []) as { id: string }[]).map((row) => row.id);
+  const { data: instRows, error: instalmentError } = advanceIds.length
+    ? await supabase.from("advance_instalments").select("id, advance_id, instalment_number, amount_paise, due_date, status, paid_date, payment_id").in("advance_id", advanceIds).order("due_date", { ascending: true })
+    : { data: [], error: null };
+  if (instalmentError) throw new Error(`Failed to load advance instalments: ${instalmentError.message}`);
 
   const cusMap = new Map<string, string>(
     ((cusRows || []) as { id: string; company_name: string }[]).map((c) => [c.id, c.company_name])
@@ -66,7 +74,7 @@ export async function getAdvanceOrders(
     arr.push({
       id: String(r.id),
       advanceId: advId,
-      instalmentNumber: arr.length + 1,
+      instalmentNumber: Number(r.instalment_number || arr.length + 1),
       amountPaise: Number(r.amount_paise || 0),
       dueDate: String(r.due_date),
       status: String(r.status) as AdvanceInstalmentEntity["status"],
@@ -77,9 +85,13 @@ export async function getAdvanceOrders(
 
   return ((rows || []) as Record<string, unknown>[]).map((r) => {
     const id = String(r.id);
+    const instalments = instMap.get(id) || [];
+    const nextUnpaid = instalments.find((inst) => inst.status === "PENDING" || inst.status === "OVERDUE");
     const rawStatus = String(r.status || "OPEN");
     const mappedStatus: AdvanceOrderEntity["status"] =
-      rawStatus === "SETTLED"
+      rawStatus === "CANCELLED"
+        ? "CANCELLED"
+        : rawStatus === "SETTLED"
         ? "SETTLED"
         : rawStatus === "PARTIALLY_PAID" || rawStatus === "PARTLY_PAID"
         ? "PARTLY_PAID"
@@ -95,8 +107,8 @@ export async function getAdvanceOrders(
       receivedPaise: Number(r.received_paise || 0),
       balancePaise: Number(r.balance_paise || 0),
       status: mappedStatus,
-      nextDueDate: r.next_due_date ? String(r.next_due_date) : undefined,
-      instalments: instMap.get(id) || [],
+      nextDueDate: nextUnpaid?.dueDate,
+      instalments,
       notes: r.notes ? String(r.notes) : undefined,
       createdAt: String(r.created_at),
       updatedAt: String(r.updated_at),
@@ -111,61 +123,34 @@ export async function getAdvanceOrderById(id: string): Promise<AdvanceOrderEntit
 
 export async function createAdvanceOrder(
   input: CreateAdvanceOrderInput
-): Promise<AdvanceOrderEntity> {
+): Promise<void> {
   const parsed = createAdvanceOrderSchema.parse(input);
-  const { supabase } = await requireAdminSession();
-
-  const advanceNumber = await generateNextCode(supabase, "advance_orders", "advance_number", "ADV-");
-  const receivedPaise = Math.min(parsed.initialAdvancePaise, parsed.totalOrderValuePaise);
-  const balancePaise = parsed.totalOrderValuePaise - receivedPaise;
-  const status = balancePaise === 0 ? "SETTLED" : receivedPaise > 0 ? "PARTLY_PAID" : "OPEN";
-
-  const { data, error } = await supabase
-    .from("advance_orders")
-    .insert({
-      advance_number: advanceNumber,
+  const { supabase, session } = await requireAdminSession();
+  const { data, error } = await supabase.rpc("create_advance_order_atomic", {
+    p_advance: {
       customer_id: parsed.customerId,
       invoice_id: parsed.invoiceId || null,
+      project_id: parsed.projectId || null,
+      agreement_id: parsed.agreementId || null,
       business_division: parsed.businessDivision,
       total_order_value_paise: parsed.totalOrderValuePaise,
-      received_paise: receivedPaise,
-      balance_paise: balancePaise,
-      status,
-      next_due_date: parsed.instalments[0]?.dueDate || null,
-      notes: parsed.notes || null,
-    } as never)
-    .select("*")
-    .single();
-
-  if (error || !data) {
-    throw new Error(`Failed to create advance order: ${error?.message || "Unknown error"}`);
-  }
-
-  const advId = String((data as { id: string }).id);
-  await supabase.from("advance_instalments").insert(
-    parsed.instalments.map((inst, idx) => ({
-      advance_id: advId,
+      notes: parsed.notes?.trim() || null,
+    },
+    p_instalments: parsed.instalments.map((inst, idx) => ({
       instalment_number: inst.instalmentNumber || idx + 1,
       amount_paise: inst.amountPaise,
       due_date: inst.dueDate,
-      status: "PENDING",
-    })) as never
-  );
-
-  for (const [idx, inst] of parsed.instalments.entries()) {
-    if (inst.status === "PAID") {
-      await settleAdvanceInstalment(advId, String((await getAdvanceOrderById(advId))!.instalments[idx].id), (inst.paymentMode || "BANK_TRANSFER") as "CASH" | "CARD" | "UPI_QR" | "BANK_TRANSFER" | "CHEQUE", inst.paidDate);
-    }
-  }
-
-  await recordAudit({
-    action: "CREATE_ADVANCE_ORDER",
-    entityType: "ADVANCE_ORDER",
-    entityId: advId,
-    metadata: { advanceNumber, totalOrderValuePaise: parsed.totalOrderValuePaise },
-  });
-
-  return (await getAdvanceOrderById(advId))!;
+      status: inst.status || "PENDING",
+      paid_date: inst.status === "PAID" ? inst.paidDate || inst.dueDate : null,
+      payment_mode: inst.status === "PAID" ? inst.paymentMode || parsed.paymentMode : null,
+      reference_note: inst.status === "PAID" ? parsed.initialReceiptReference || null : null,
+    })),
+    p_actor_id: session.profile.id,
+    p_idempotency_key: parsed.idempotencyKey || crypto.randomUUID(),
+  } as never);
+  if (error || !data) throw new Error(error?.message || "Failed to create advance order.");
+  const result = data as { advance_id?: string; replayed?: boolean };
+  if (!result.advance_id) throw new Error("Advance order was saved but could not be confirmed.");
 }
 
 export async function markAdvanceInstalmentPaid(

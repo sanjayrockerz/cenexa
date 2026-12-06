@@ -14,6 +14,7 @@ import { getRefunds, createRefund, createAdvanceRefund, reversePaymentEntry } fr
 import { getInvoices } from "@/lib/data/invoices";
 import { getPayments } from "@/lib/data/payments";
 import { getAdvanceOrders } from "@/lib/data/advances";
+import { NumericInput } from "@/components/ui/numeric-input";
 
 export default function RefundsPage() {
   const [refunds, setRefunds] = useState<RefundEntity[]>([]);
@@ -392,12 +393,11 @@ export default function RefundsPage() {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block font-semibold text-slate-600 mb-1">Refund Amount (₹)</label>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={1}
                       max={selectedInvoice && actionMode === "INVOICE_REFUND" ? selectedInvoice.paidPaise / 100 : undefined}
                       value={refundRupees}
-                      onChange={(e) => setRefundRupees(Number(e.target.value))}
+                      onValueChange={setRefundRupees}
                       className="w-full p-2.5 rounded-lg border border-slate-200"
                       required
                     />

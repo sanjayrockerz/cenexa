@@ -43,6 +43,10 @@ export interface Invoice {
   invoiceType: InvoiceType;
   issueDate: string;
   dueDate: string;
+  paymentTerms?: string;
+  termsAndConditions?: string;
+  projectId?: string;
+  agreementId?: string;
   items: InvoiceItem[];
   subtotal: number;
   discountAmount: number;
@@ -81,7 +85,7 @@ export interface AdvanceOrder {
   received: number;
   balance: number;
   nextDueDate: string;
-  status: "OPEN" | "PARTLY_PAID" | "SETTLED";
+  status: "OPEN" | "PARTLY_PAID" | "SETTLED" | "CANCELLED";
   milestones: {
     name: string;
     amount: number;
@@ -484,6 +488,13 @@ export interface InvoiceEntity {
   balancePaise: number;
   issueDate: string;
   dueDate: string;
+  paymentTerms?: string;
+  termsAndConditions?: string;
+  advanceAppliedPaise?: number;
+  projectId?: string;
+  agreementId?: string;
+  companySnapshot?: Record<string, unknown>;
+  customerSnapshot?: Record<string, unknown>;
   paymentMode?: "CASH" | "CARD" | "UPI_QR" | "BANK_TRANSFER" | "CHEQUE" | "CREDIT" | "SPLIT";
   splitDetails?: SplitPaymentDetail[];
   items: InvoiceItemEntity[];
@@ -497,6 +508,8 @@ export interface PaymentEntity {
   paymentNumber: string; // PAY-0001
   invoiceId?: string;
   invoiceNumber?: string;
+  advanceId?: string;
+  advanceNumber?: string;
   customerId: string;
   customerName?: string;
   businessDivision: "WEB_DEV" | "DIGITAL_MKT";
@@ -514,7 +527,7 @@ export interface AdvanceInstalmentEntity {
   instalmentNumber: number;
   amountPaise: number;
   dueDate: string;
-  status: "PENDING" | "PAID" | "OVERDUE";
+  status: "PENDING" | "PAID" | "OVERDUE" | "REVERSED" | "CANCELLED";
   paidDate?: string;
   paymentMode?: string;
 }
@@ -530,7 +543,7 @@ export interface AdvanceOrderEntity {
   totalOrderValuePaise: number;
   receivedPaise: number;
   balancePaise: number;
-  status: "OPEN" | "PARTLY_PAID" | "SETTLED";
+  status: "OPEN" | "PARTLY_PAID" | "SETTLED" | "CANCELLED";
   nextDueDate?: string;
   instalments: AdvanceInstalmentEntity[];
   notes?: string;

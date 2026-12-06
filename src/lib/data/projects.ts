@@ -23,6 +23,7 @@ const projectServiceInputSchema = z.object({
 });
 
 const projectSchema = z.object({
+  idempotencyKey: z.string().uuid().optional(),
   name: z.string().min(2, "Project name is required"),
   customerId: z.string().min(1, "Customer is required"),
   businessDivision: z.enum(["WEB_DEV", "DIGITAL_MKT"]),
@@ -197,28 +198,7 @@ export async function createProject(
     return { success: false, error: parsed.error.issues[0].message };
   }
 
-  const { supabase } = await requireAdminSession();
-
-  const { data: customer } = await supabase
-    .from("customers")
-    .select("id")
-    .eq("id", parsed.data.customerId)
-    .maybeSingle();
-  if (!customer) {
-    return { success: false, error: "Selected customer does not exist." };
-  }
-
-  const workerIds = [
-    ...(parsed.data.assignedWorkers || []).map((worker) => worker.workerId),
-    ...(parsed.data.projectManagerId ? [parsed.data.projectManagerId] : []),
-  ];
-  if (workerIds.length > 0) {
-    const { data: workers } = await supabase.from("workers").select("id, status").in("id", workerIds);
-    const activeIds = new Set(((workers || []) as { id: string; status: string }[]).filter((worker) => worker.status === "ACTIVE").map((worker) => worker.id));
-    if (activeIds.size !== new Set(workerIds).size) {
-      return { success: false, error: "Only active workers can be assigned to a new project." };
-    }
-  }
+  const { supabase, session } = await requireAdminSession();
 
   const normalizedServices = parsed.data.services.map((s) => {
     const ratePaise = s.agreedRatePaise ?? Math.round((s.agreedRateRupees || 0) * 100);
@@ -232,9 +212,21 @@ export async function createProject(
     0
   );
 
-  const { data, error } = await supabase
-    .from("projects")
-    .insert({
+  const assignmentByWorker = new Map<string, { workerId: string; role: string }>();
+  for (const worker of parsed.data.assignedWorkers || []) {
+    const previous = assignmentByWorker.get(worker.workerId);
+    assignmentByWorker.set(worker.workerId, {
+      workerId: worker.workerId,
+      role: parsed.data.projectManagerId === worker.workerId
+        ? `${worker.role} / Project Manager`
+        : previous?.role || worker.role,
+    });
+  }
+  if (parsed.data.projectManagerId && !assignmentByWorker.has(parsed.data.projectManagerId)) {
+    assignmentByWorker.set(parsed.data.projectManagerId, { workerId: parsed.data.projectManagerId, role: "Project Manager" });
+  }
+  const { data: projectId, error } = await supabase.rpc("create_project_atomic", {
+    p_project: {
       name: parsed.data.name.trim(),
       customer_id: parsed.data.customerId,
       business_division: parsed.data.businessDivision,
@@ -245,56 +237,29 @@ export async function createProject(
       status: parsed.data.status || "PLANNED",
       agreed_value_paise: agreedValuePaise,
       notes: parsed.data.notes?.trim() || null,
-    } as never)
-    .select("*")
-    .single();
-
-  if (error || !data) {
-    return { success: false, error: error?.message || "Failed to create project." };
-  }
-
-  const projectId = String((data as { id: string }).id);
-
-  await supabase.from("project_services").insert(
-    normalizedServices.map((s) => ({
-      project_id: projectId,
+    },
+    p_services: normalizedServices.map((s) => ({
       service_id: s.serviceId,
       agreed_rate_paise: s.ratePaise,
       quantity: s.quantity,
       billing_timeline: s.billingTimeline,
       subtotal_paise: s.ratePaise * s.quantity,
-    })) as never
-  );
-
-  if (parsed.data.assignedWorkers && parsed.data.assignedWorkers.length > 0) {
-    await supabase.from("project_assignments").insert(
-      parsed.data.assignedWorkers.map((w) => ({
-        project_id: projectId,
-        worker_id: w.workerId,
-        role: w.role,
-      })) as never
-    );
-  }
-
-  if (parsed.data.milestones && parsed.data.milestones.length > 0) {
-    await supabase.from("project_milestones").insert(
-      parsed.data.milestones.map((m) => ({
-        project_id: projectId,
-        title: m.title,
-        target_date: m.targetDate,
-        status: m.status || "PENDING",
-      })) as never
-    );
-  }
+    })),
+    p_assignments: [...assignmentByWorker.values()],
+    p_milestones: parsed.data.milestones || [],
+    p_actor_id: session.profile.id,
+    p_idempotency_key: parsed.data.idempotencyKey || crypto.randomUUID(),
+  } as never);
+  if (error || !projectId) return { success: false, error: error?.message || "Could not create project." };
 
   await recordAudit({
     action: "CREATE_PROJECT",
     entityType: "PROJECT",
-    entityId: projectId,
-    metadata: { code: String((data as { code: string }).code), name: parsed.data.name, agreedValuePaise },
+    entityId: String(projectId),
+    metadata: { name: parsed.data.name, agreedValuePaise },
   });
 
-  return { success: true, project: (await getProjectById(projectId)) || undefined };
+  return { success: true };
 }
 
 export async function updateProjectStatus(
@@ -360,9 +325,10 @@ export async function updateProject(
 
   if (input.assignedWorkers) {
     await supabase.from("project_assignments").delete().eq("project_id", id);
-    if (input.assignedWorkers.length > 0) {
+    const assignmentByWorker = new Map(input.assignedWorkers.map((worker) => [worker.workerId, worker]));
+    if (assignmentByWorker.size > 0) {
       await supabase.from("project_assignments").insert(
-        input.assignedWorkers.map((w) => ({
+        [...assignmentByWorker.values()].map((w) => ({
           project_id: id,
           worker_id: w.workerId,
           role: w.role,

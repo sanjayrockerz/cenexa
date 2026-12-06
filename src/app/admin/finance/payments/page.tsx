@@ -6,6 +6,8 @@ import { PaymentEntity, CustomerEntity, InvoiceEntity, formatPaise, rupeesToPais
 import { getPayments, recordPayment, RecordPaymentInput } from "@/lib/data/payments";
 import { getCustomers } from "@/lib/data/customers";
 import { getInvoices } from "@/lib/data/invoices";
+import { NumericInput } from "@/components/ui/numeric-input";
+import Link from "next/link";
 
 export default function PaymentsPage() {
   const [payments, setPayments] = useState<PaymentEntity[]>([]);
@@ -67,6 +69,7 @@ export default function PaymentsPage() {
 
   const filtered = payments.filter((p) => {
     if (methodFilter !== "ALL" && p.paymentMode !== methodFilter) return false;
+    if (search && !`${p.paymentNumber} ${p.customerName || ""} ${p.referenceNote || ""} ${p.invoiceNumber || ""} ${p.advanceNumber || ""}`.toLowerCase().includes(search.toLowerCase())) return false;
     if (
       search &&
       !p.paymentNumber.toLowerCase().includes(search.toLowerCase()) &&
@@ -134,7 +137,7 @@ export default function PaymentsPage() {
       </div>
 
       {/* KPI & Filters Bar */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
           <div className="text-[11px] font-semibold text-slate-400">Total Collections Recorded</div>
           <div className="text-2xl font-bold font-mono text-emerald-600 mt-1">
@@ -174,6 +177,11 @@ export default function PaymentsPage() {
           </div>
         </div>
 
+        <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm flex flex-col justify-between">
+          <label htmlFor="payment-ledger-search" className="text-[11px] font-semibold text-slate-400 mb-2">Find receipt or linked record</label>
+          <input id="payment-ledger-search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Receipt, customer, invoice, advance or reference" className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs outline-none focus:border-blue-300" />
+        </div>
+
         {/* Payment mode filter */}
         <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm flex flex-col justify-between">
           <div className="text-[11px] font-semibold text-slate-400 mb-2">Payment Mode</div>
@@ -204,14 +212,16 @@ export default function PaymentsPage() {
                 <th className="py-2.5 px-3">Date</th>
                 <th className="py-2.5 px-3">Mode</th>
                 <th className="py-2.5 px-3">Allocation</th>
+                <th className="py-2.5 px-3">Linked record</th>
                 <th className="py-2.5 px-3">Reference / Txn Note</th>
                 <th className="py-2.5 px-3 text-right">Amount Received</th>
+                <th className="py-2.5 px-3 text-right">Receipt</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center space-y-3">
+                  <td colSpan={10} className="py-12 text-center space-y-3">
                     <p className="text-slate-500 font-medium">No payments recorded yet.</p>
                     <div>
                       <button
@@ -230,7 +240,7 @@ export default function PaymentsPage() {
                   <td className="py-3 px-3 font-mono font-bold text-[#124BFF] flex items-center gap-1.5">
                     <ArrowDownLeft size={13} className="text-emerald-500" /> {pay.paymentNumber}
                   </td>
-                  <td className="py-3 px-3 font-semibold text-slate-900">{pay.customerName}</td>
+                  <td className="py-3 px-3 font-semibold text-slate-900"><Link className="hover:text-[#124BFF] hover:underline" href={`/admin/customers/${pay.customerId}`}>{pay.customerName}</Link></td>
                   <td className="py-3 px-3">
                     <span className="px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-bold text-slate-600">
                       {pay.businessDivision.replace("_", " ")}
@@ -247,12 +257,18 @@ export default function PaymentsPage() {
                       {pay.allocationType.replace("_", " ")}
                     </span>
                   </td>
+                  <td className="py-3 px-3 font-semibold">
+                    {pay.invoiceId && pay.invoiceNumber ? <Link className="text-[#124BFF] hover:underline" href={`/admin/finance/invoices?invoiceId=${encodeURIComponent(pay.invoiceId)}`}>Invoice {pay.invoiceNumber}</Link>
+                      : pay.advanceId && pay.advanceNumber ? <Link className="text-[#124BFF] hover:underline" href={`/admin/finance/advances?advanceId=${encodeURIComponent(pay.advanceId)}`}>Advance {pay.advanceNumber}</Link>
+                      : <span className="text-slate-400">Unallocated payment</span>}
+                  </td>
                   <td className="py-3 px-3 font-mono text-[11px] text-slate-500">
                     {pay.referenceNote || "Direct Collection"}
                   </td>
                   <td className="py-3 px-3 text-right font-mono font-bold text-emerald-600">
                     {formatPaise(pay.amountPaise)}
                   </td>
+                  <td className="py-3 px-3 text-right"><a href={`/api/admin/payments/${encodeURIComponent(pay.id)}/receipt`} target="_blank" rel="noreferrer" className="font-semibold text-[#124BFF] hover:underline">Download receipt</a></td>
                 </tr>
               ))
               )}
@@ -326,11 +342,10 @@ export default function PaymentsPage() {
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">Amount (₹)</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={1}
                     value={amountRupees}
-                    onChange={(e) => setAmountRupees(Number(e.target.value))}
+                    onValueChange={setAmountRupees}
                     className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 text-right"
                   />
                 </div>

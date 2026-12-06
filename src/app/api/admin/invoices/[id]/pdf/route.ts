@@ -25,6 +25,11 @@ export async function GET(
     }
 
     const adminDb = createAdminClient();
+    const [projectRef, agreementRef] = await Promise.all([
+      invoice.projectId && adminDb ? adminDb.from("projects").select("code, name").eq("id", invoice.projectId).maybeSingle() : Promise.resolve({ data: null, error: null }),
+      invoice.agreementId && adminDb ? adminDb.from("commercial_agreements").select("agreement_code").eq("id", invoice.agreementId).maybeSingle() : Promise.resolve({ data: null, error: null }),
+    ]);
+    if (projectRef.error || agreementRef.error) return NextResponse.json({ error: "Invoice references could not be loaded. Retry the document." }, { status: 503 });
     const compSnap = (invoice as unknown as { companySnapshot?: { logoPath?: string } }).companySnapshot;
     let logoPath = compSnap?.logoPath || "";
     if (!logoPath && adminDb) {
@@ -36,7 +41,11 @@ export async function GET(
         ? await fetchCompanyLogoBytes(adminDb as unknown as Parameters<typeof fetchCompanyLogoBytes>[0], logoPath)
         : undefined;
 
-    const pdfBytes = await generateInvoicePdf(invoice, logoBytes);
+    const pdfBytes = await generateInvoicePdf({
+      ...invoice,
+      projectReference: projectRef.data ? `${projectRef.data.code} · ${projectRef.data.name}` : undefined,
+      agreementReference: agreementRef.data?.agreement_code ? String(agreementRef.data.agreement_code) : undefined,
+    }, logoBytes);
 
     return new NextResponse(Buffer.from(pdfBytes), {
       status: 200,

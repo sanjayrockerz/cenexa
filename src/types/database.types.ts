@@ -905,14 +905,14 @@ isOneToOne: false
                   ]
                 },"payments": {
                   Row: {
-                    "allocation_type": string,"amount_paise": number,"business_division": string,"created_at": string,"customer_id": string,"id": string,"idempotency_key": string | null,"invoice_id": string | null,"payment_date": string,"payment_mode": string,"payment_number": string,"reference_note": string | null
+                    "allocation_type": string,"amount_paise": number,"business_division": string,"created_at": string,"customer_id": string,"id": string,"idempotency_key": string | null,"invoice_id": string | null,"payment_date": string,"payment_mode": string,"payment_number": string,"reference_note": string | null,"reversed_at": string | null,"reversed_by": string | null,"reversal_reason": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "allocation_type": string,"amount_paise": number,"business_division": string,"created_at"?: string,"customer_id": string,"id"?: string,"idempotency_key"?: string | null,"invoice_id"?: string | null,"payment_date"?: string,"payment_mode": string,"payment_number": string,"reference_note"?: string | null
+                    "allocation_type": string,"amount_paise": number,"business_division": string,"created_at"?: string,"customer_id": string,"id"?: string,"idempotency_key"?: string | null,"invoice_id"?: string | null,"payment_date"?: string,"payment_mode": string,"payment_number": string,"reference_note"?: string | null,"reversed_at"?: string | null,"reversed_by"?: string | null,"reversal_reason"?: string | null
                   }
                   Update: {
-                    "allocation_type"?: string,"amount_paise"?: number,"business_division"?: string,"created_at"?: string,"customer_id"?: string,"id"?: string,"idempotency_key"?: string | null,"invoice_id"?: string | null,"payment_date"?: string,"payment_mode"?: string,"payment_number"?: string,"reference_note"?: string | null
+                    "allocation_type"?: string,"amount_paise"?: number,"business_division"?: string,"created_at"?: string,"customer_id"?: string,"id"?: string,"idempotency_key"?: string | null,"invoice_id"?: string | null,"payment_date"?: string,"payment_mode"?: string,"payment_number"?: string,"reference_note"?: string | null,"reversed_at"?: string | null,"reversed_by"?: string | null,"reversal_reason"?: string | null
                   }
                   Relationships: [
                     {
@@ -1451,11 +1451,29 @@ isOneToOne: false
 "allocate_advance_to_invoice_atomic":
 { Args: { "p_actor_email"?: string,"p_advance_id": string,"p_amount_paise": number,"p_idempotency_key"?: string,"p_invoice_id": string }; Returns: string
                            },
+"correct_duplicate_advance_atomic":
+{ Args: { "p_advance_id": string,"p_payment_id": string,"p_reason": string }; Returns: undefined
+                           },
+"create_advance_order_atomic":
+{ Args: { "p_advance": Json,"p_actor_id": string,"p_idempotency_key": string,"p_instalments": Json }; Returns: Json
+                           },
+"create_commercial_agreement_idempotent":
+{ Args: { "p_agreement": Json,"p_actor_id": string,"p_components": Json,"p_idempotency_key": string }; Returns: Json
+                           },
+"create_invoice_atomic":
+{ Args: { "p_actor_id": string,"p_advance_id": string | null,"p_idempotency_key": string,"p_invoice": Json,"p_items": Json,"p_splits": Json }; Returns: Json
+                           },
+"create_service_atomic":
+{ Args: { "p_actor_id": string,"p_idempotency_key": string,"p_service": Json,"p_timelines": Json }; Returns: Json
+                           },
 "amend_commercial_agreement":
 { Args: { "p_agreement_id": string,"p_change_reason": string,"p_effective_from": string,"p_end_date"?: string,"p_name"?: string }; Returns: number
                            },
 "cancel_invoice_atomic":
 { Args: { "p_invoice_id": string }; Returns: undefined
+                           },
+"create_project_atomic":
+{ Args: { "p_actor_id": string,"p_assignments": Json,"p_idempotency_key": string,"p_milestones": Json,"p_project": Json,"p_services": Json }; Returns: string
                            },
 "create_milestone_billing_occurrence":
 { Args: { "p_milestone_id": string }; Returns: number
@@ -1542,6 +1560,9 @@ isOneToOne: false
                            },
 "settle_advance_instalment_atomic":
 { Args: { "p_advance_id": string,"p_idempotency_key"?: string,"p_instalment_id": string,"p_payment_date"?: string,"p_payment_mode": string }; Returns: string
+                           },
+"update_service_atomic":
+{ Args: { "p_patch": Json,"p_service_id": string,"p_timelines": Json }; Returns: undefined
                            }
           }
           Enums: {

@@ -4,11 +4,13 @@ import { z } from "zod";
 import type { ServiceEntity, ServiceTimelineOption } from "@/types/admin";
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
+import { randomUUID } from "crypto";
 
 type BusinessDivisionCode = "WEB_DEV" | "DIGITAL_MKT";
 type BillingTimeline = "ONE_TIME" | "WEEKLY" | "MONTHLY" | "YEARLY";
 
 const serviceSchema = z.object({
+  idempotencyKey: z.string().uuid().optional(),
   name: z.string().min(2, "Service name is required"),
   description: z.string().optional(),
   businessDivision: z.enum(["WEB_DEV", "DIGITAL_MKT"]),
@@ -75,9 +77,11 @@ export async function getServices(options?: {
     throw new Error(`Failed to fetch services: ${error.message}`);
   }
 
-  const { data: tlRows } = await supabase
-    .from("service_billing_timelines")
-    .select("service_id, timeline, price_paise");
+  const serviceIds = ((rows || []) as { id: string }[]).map((row) => row.id);
+  const { data: tlRows, error: timelinesError } = serviceIds.length
+    ? await supabase.from("service_billing_timelines").select("service_id, timeline, price_paise").in("service_id", serviceIds)
+    : { data: [], error: null };
+  if (timelinesError) throw new Error(`Failed to fetch service billing timelines: ${timelinesError.message}`);
 
   const tlMap = new Map<string, ServiceTimelineOption[]>();
   for (const t of (tlRows || []) as {
@@ -142,29 +146,11 @@ export async function createService(
     return { success: false, error: parsed.error.issues[0].message };
   }
 
-  const { supabase } = await requireAdminSession();
+  const { supabase, session } = await requireAdminSession();
   const pricePaise =
     parsed.data.defaultPricePaise ??
     Math.round((parsed.data.defaultPriceRupees || 0) * 100);
 
-  const { data, error } = await supabase
-    .from("services")
-    .insert({
-      name: parsed.data.name.trim(),
-      description: parsed.data.description?.trim() || "",
-      business_division: parsed.data.businessDivision,
-      default_price_paise: pricePaise,
-      default_timeline: parsed.data.defaultTimeline,
-      status: "ACTIVE",
-    } as never)
-    .select("*")
-    .single();
-
-  if (error || !data) {
-    return { success: false, error: error?.message || "Failed to create service." };
-  }
-
-  const serviceId = String((data as { id: string }).id);
   const timelines = parsed.data.supportedTimelines || [
     {
       timeline: parsed.data.defaultTimeline,
@@ -172,22 +158,31 @@ export async function createService(
     },
   ];
 
-  await supabase.from("service_billing_timelines").insert(
-    timelines.map((t) => ({
-      service_id: serviceId,
-      timeline: t.timeline,
-      price_paise: t.pricePaise,
-    })) as never
-  );
+  const { data: serviceId, error } = await supabase.rpc("create_service_atomic", {
+    p_service: {
+      name: parsed.data.name.trim(),
+      description: parsed.data.description?.trim() || "",
+      business_division: parsed.data.businessDivision,
+      default_price_paise: pricePaise,
+      default_timeline: parsed.data.defaultTimeline,
+      status: "ACTIVE",
+    },
+    p_timelines: timelines.map((t) => ({ timeline: t.timeline, price_paise: t.pricePaise })),
+    p_actor_id: session.profile.id,
+    p_idempotency_key: parsed.data.idempotencyKey || randomUUID(),
+  } as never);
+  if (error || !serviceId) return { success: false, error: error?.message || "Failed to create service." };
+  const result = serviceId as { service_id?: string; replayed?: boolean };
+  if (!result.service_id) return { success: false, error: "Service was saved but could not be confirmed." };
 
-  await recordAudit({
+  if (!result.replayed) await recordAudit({
     action: "CREATE_SERVICE",
     entityType: "SERVICE",
-    entityId: serviceId,
-    metadata: { code: String((data as { code: string }).code), name: parsed.data.name },
+    entityId: result.service_id,
+    metadata: { name: parsed.data.name },
   });
 
-  return { success: true, service: (await getServiceById(serviceId)) || undefined };
+  return { success: true };
 }
 
 export async function updateService(
@@ -196,28 +191,20 @@ export async function updateService(
 ): Promise<{ success: boolean; service?: ServiceEntity; error?: string }> {
   const { supabase } = await requireAdminSession();
 
-  const patch: Record<string, unknown> = {
-    updated_at: new Date().toISOString(),
-  };
+  const patch: Record<string, unknown> = {};
   if (input.name !== undefined) patch.name = input.name.trim();
   if (input.description !== undefined) patch.description = input.description.trim();
   if (input.businessDivision !== undefined) patch.business_division = input.businessDivision;
   if (input.defaultPricePaise !== undefined) patch.default_price_paise = input.defaultPricePaise;
+  if (input.defaultPriceRupees !== undefined) patch.default_price_paise = Math.round(input.defaultPriceRupees * 100);
   if (input.defaultTimeline !== undefined) patch.default_timeline = input.defaultTimeline;
-
-  const { error } = await supabase.from("services").update(patch as never).eq("id", id);
+  if (input.status !== undefined) patch.status = input.status;
+  const { error } = await supabase.rpc("update_service_atomic", {
+    p_service_id: id,
+    p_patch: patch,
+    p_timelines: input.supportedTimelines?.map((t) => ({ timeline: t.timeline, price_paise: t.pricePaise })) ?? null,
+  } as never);
   if (error) return { success: false, error: error.message };
-
-  if (input.supportedTimelines) {
-    await supabase.from("service_billing_timelines").delete().eq("service_id", id);
-    await supabase.from("service_billing_timelines").insert(
-      input.supportedTimelines.map((t) => ({
-        service_id: id,
-        timeline: t.timeline,
-        price_paise: t.pricePaise,
-      })) as never
-    );
-  }
 
   await recordAudit({
     action: "UPDATE_SERVICE",
@@ -226,7 +213,7 @@ export async function updateService(
     metadata: { updatedFields: Object.keys(input) },
   });
 
-  return { success: true, service: (await getServiceById(id)) || undefined };
+  return { success: true };
 }
 
 export async function archiveService(id: string): Promise<{ success: boolean; error?: string }> {

@@ -11,6 +11,7 @@ import {
   type ReferralMonthlySummary,
 } from "@/lib/data/referrals";
 import { getCustomers } from "@/lib/data/customers";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { Plus, X, HandCoins } from "lucide-react";
 
 export default function ReferralsPage() {
@@ -382,11 +383,10 @@ export default function ReferralsPage() {
                 {policyType === "CAPPED" && (
                   <div>
                     <label className="block text-slate-600 font-semibold mb-1">Commission Cap (₹)</label>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={1}
                       value={capRupees}
-                      onChange={(e) => setCapRupees(Number(e.target.value))}
+                      onValueChange={setCapRupees}
                       className="w-full h-9 rounded-lg border border-slate-200 px-3 text-right"
                     />
                   </div>
@@ -409,11 +409,11 @@ export default function ReferralsPage() {
                   <label className="block text-slate-600 font-semibold mb-1">
                     {commissionType === "PERCENTAGE" ? "Percentage Rate (%)" : "Flat Amount (₹)"}
                   </label>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={1}
+                    max={commissionType === "PERCENTAGE" ? 100 : undefined}
                     value={commissionVal}
-                    onChange={(e) => setCommissionVal(Number(e.target.value))}
+                    onValueChange={setCommissionVal}
                     className="w-full h-9 rounded-lg border border-slate-200 px-3 text-right"
                   />
                 </div>

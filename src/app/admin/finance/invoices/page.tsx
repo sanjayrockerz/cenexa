@@ -16,7 +16,7 @@ import {
   Copy,
   Pencil,
 } from "lucide-react";
-import { InvoiceEntity, CustomerEntity, ServiceEntity, formatPaise } from "@/types/admin";
+import { InvoiceEntity, CustomerEntity, ServiceEntity, AdvanceOrderEntity, formatPaise } from "@/types/admin";
 import {
   getInvoices,
   createInvoice,
@@ -27,6 +27,7 @@ import {
 } from "@/lib/data/invoices";
 import { getCustomers } from "@/lib/data/customers";
 import { getServices } from "@/lib/data/services";
+import { getAdvanceOrders } from "@/lib/data/advances";
 import { CreateInvoiceModal } from "@/components/admin/billing/create-invoice-modal";
 import { InvoicePrintModal } from "@/components/admin/billing/invoice-print-modal";
 
@@ -34,6 +35,7 @@ export default function InvoicesPage() {
   const [invoices, setInvoices] = useState<InvoiceEntity[]>([]);
   const [customers, setCustomers] = useState<CustomerEntity[]>([]);
   const [services, setServices] = useState<ServiceEntity[]>([]);
+  const [advances, setAdvances] = useState<AdvanceOrderEntity[]>([]);
   const [loading, setLoading] = useState(true);
 
   // Filters
@@ -57,8 +59,7 @@ export default function InvoicesPage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [invData, cusData, srvData] = await Promise.all([
-        getInvoices({
+      const invData = await getInvoices({
           division,
           gstFilter,
           status: statusFilter !== "ALL" ? statusFilter : undefined,
@@ -70,17 +71,22 @@ export default function InvoicesPage() {
           minAmountPaise: minAmountRupees ? Math.round(Number(minAmountRupees) * 100) : undefined,
           maxAmountPaise: maxAmountRupees ? Math.round(Number(maxAmountRupees) * 100) : undefined,
           search: searchQuery || undefined,
-        }),
-        getCustomers(),
-        getServices(),
-      ]);
+        });
       setInvoices(invData);
-      setCustomers(cusData.customers);
-      setServices(srvData);
+      const requestedInvoiceId = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("invoiceId") : null;
+      if (requestedInvoiceId && invData.some((invoice) => invoice.id === requestedInvoiceId)) setExpandedInvoiceId(requestedInvoiceId);
     } finally {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    Promise.all([getCustomers(), getServices(), getAdvanceOrders()]).then(([customerData, serviceData, advanceData]) => {
+      setCustomers(customerData.customers);
+      setServices(serviceData);
+      setAdvances(advanceData);
+    }).catch((error) => console.error("Invoice reference data failed to load", error));
+  }, []);
 
   useEffect(() => {
     loadData();
@@ -591,6 +597,7 @@ export default function InvoicesPage() {
         onClose={() => setIsCreateModalOpen(false)}
         customers={customers}
         services={services}
+        advances={advances}
         onSuccess={handleCreateSuccess}
       />
 

@@ -17,6 +17,7 @@ import { RecurringSchedulesPanel } from "@/components/admin/expenses/recurring-s
 import { ExpenseBudgetsPanel } from "@/components/admin/expenses/expense-budgets-panel";
 import { saveCustomFieldValues } from "@/lib/data/custom-fields";
 import { DynamicCustomFields } from "@/components/admin/custom-fields/dynamic-custom-fields";
+import { NumericInput } from "@/components/ui/numeric-input";
 
 export default function ExpensesPage() {
   const [expenses, setExpenses] = useState<ExtendedExpenseEntity[]>([]);
@@ -372,13 +373,11 @@ export default function ExpensesPage() {
                 <div className="grid grid-cols-2 gap-2 p-2.5 rounded-lg bg-blue-50/70 border border-blue-100">
                   <div>
                     <label className="block font-semibold text-blue-900 mb-1">Web Dev Share (%)</label>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={0}
                       max={100}
                       value={webDevPercent}
-                      onChange={(e) => {
-                        const v = Number(e.target.value);
+                      onValueChange={(v) => {
                         setWebDevPercent(v);
                         setDigitalMktPercent(Math.max(0, 100 - v));
                       }}
@@ -387,13 +386,11 @@ export default function ExpensesPage() {
                   </div>
                   <div>
                     <label className="block font-semibold text-blue-900 mb-1">Digital Mkt Share (%)</label>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={0}
                       max={100}
                       value={digitalMktPercent}
-                      onChange={(e) => {
-                        const v = Number(e.target.value);
+                      onValueChange={(v) => {
                         setDigitalMktPercent(v);
                         setWebDevPercent(Math.max(0, 100 - v));
                       }}
