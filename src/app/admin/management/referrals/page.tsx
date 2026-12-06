@@ -7,6 +7,8 @@ import {
   getReferralPartners,
   createReferralPartner,
   recordReferralPayout,
+  getReferralMonthlySummary,
+  type ReferralMonthlySummary,
 } from "@/lib/data/referrals";
 import { getCustomers } from "@/lib/data/customers";
 import { Plus, X, HandCoins } from "lucide-react";
@@ -15,6 +17,7 @@ export default function ReferralsPage() {
   const [partners, setPartners] = useState<ReferralPartnerEntity[]>([]);
   const [customers, setCustomers] = useState<CustomerEntity[]>([]);
   const [loading, setLoading] = useState(true);
+  const [monthlySummary, setMonthlySummary] = useState<ReferralMonthlySummary[]>([]);
   const [actionError, setActionError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -41,9 +44,14 @@ export default function ReferralsPage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [data, customerResult] = await Promise.all([getReferralPartners(), getCustomers({ status: "ACTIVE", limit: 100 })]);
+      const [data, customerResult, summary] = await Promise.all([
+        getReferralPartners(),
+        getCustomers({ status: "ACTIVE", limit: 100 }),
+        getReferralMonthlySummary().catch(() => []),
+      ]);
       setPartners(data);
       setCustomers(customerResult.customers);
+      setMonthlySummary(summary);
     } finally {
       setLoading(false);
     }
@@ -150,6 +158,21 @@ export default function ReferralsPage() {
             >
               <Plus size={14} /> Add Referral Partner
             </button>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-100">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-[#0B1F40]">Monthly referral earnings</h2>
+            <p className="text-[11px] text-slate-500 mt-1">Eligible receipts accrue automatically; payouts remain administrator-controlled.</p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead><tr className="bg-slate-50 text-slate-500 font-bold text-[10px] uppercase"><th className="px-4 py-2">Month</th><th className="px-4 py-2 text-right">Earned</th><th className="px-4 py-2 text-right">Paid</th><th className="px-4 py-2 text-right">Pending</th></tr></thead>
+              <tbody className="divide-y divide-slate-100">
+                {monthlySummary.length === 0 ? <tr><td colSpan={4} className="px-4 py-4 text-center text-slate-400">No eligible commission receipts yet.</td></tr> : monthlySummary.map((row) => <tr key={row.month}><td className="px-4 py-2 font-mono font-semibold">{row.month}</td><td className="px-4 py-2 text-right font-semibold text-emerald-700">{formatPaise(row.earnedPaise)}</td><td className="px-4 py-2 text-right text-slate-600">{formatPaise(row.paidPaise)}</td><td className="px-4 py-2 text-right font-bold text-amber-700">{formatPaise(row.pendingPaise)}</td></tr>)}
+              </tbody>
+            </table>
           </div>
         </div>
 

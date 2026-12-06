@@ -276,7 +276,7 @@ export default function CustomerDetailPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                   <div>
                     <span className="text-slate-400 block text-[11px]">Email Address</span>
-                    <span className="font-semibold text-slate-800">{customer.email}</span>
+                    <span className="font-semibold text-slate-800">{customer.email || "Not provided"}</span>
                   </div>
                   <div>
                     <span className="text-slate-400 block text-[11px]">Phone Number</span>
@@ -293,6 +293,14 @@ export default function CustomerDetailPage() {
                   <div>
                     <span className="text-slate-400 block text-[11px]">Last Updated</span>
                     <span className="font-semibold text-slate-800">{new Date(customer.updatedAt).toLocaleDateString()}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block text-[11px]">Acquisition Source</span>
+                    <span className="font-semibold text-slate-800">{customer.acquisitionSource || "Not recorded"}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block text-[11px]">Referral Relationship</span>
+                    <span className="font-semibold text-slate-800">{referrals[0]?.partnerName || "None"}</span>
                   </div>
                 </div>
               </div>

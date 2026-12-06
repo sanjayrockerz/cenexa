@@ -11,7 +11,10 @@ const customerSchema = z.object({
   companyName: z.string().min(2, "Company name must be at least 2 characters"),
   contactPerson: z.string().min(2, "Contact person name is required"),
   phone: z.string().min(6, "Valid phone number is required"),
-  email: z.string().email("Valid email address is required"),
+  email: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z.string().email("Valid email address is required").optional()
+  ),
   billingAddress: z.string().min(5, "Billing address is required"),
   gstin: z.string().optional(),
   businessDivisions: z
@@ -28,6 +31,17 @@ const customerSchema = z.object({
   accountManagerId: z.string().uuid().optional(),
   salesRepresentativeId: z.string().uuid().optional(),
   customFields: z.record(z.string(), z.unknown()).optional(),
+  referralPartnerId: z.string().uuid().optional(),
+  referralPartnerName: z.string().optional(),
+  referralPartnerPhone: z.string().optional(),
+  referralPartnerEmail: z.string().email().optional().or(z.literal("")),
+  referrerCustomerId: z.string().uuid().optional(),
+  commissionType: z.enum(["PERCENTAGE", "FLAT"]).optional(),
+  commissionValue: z.number().positive().optional(),
+  commissionPolicy: z.enum(["FIRST_ORDER", "RECURRING", "CAPPED"]).optional(),
+  commissionCapPaise: z.number().int().positive().optional(),
+  referralEffectiveFrom: z.string().optional(),
+  referralEffectiveTo: z.string().optional(),
 });
 
 export type CustomerInput = z.infer<typeof customerSchema>;
@@ -43,7 +57,7 @@ function mapCustomerRow(
     companyName: String(row.company_name),
     contactPerson: String(row.contact_person),
     phone: String(row.phone),
-    email: String(row.email),
+    email: row.email ? String(row.email) : undefined,
     billingAddress: String(row.billing_address),
     gstin: row.gstin ? String(row.gstin) : undefined,
     businessDivisions: divisions.length > 0 ? divisions : [primaryDiv],
@@ -116,7 +130,7 @@ export async function getCustomers(options?: {
         c.companyName.toLowerCase().includes(q) ||
         c.contactPerson.toLowerCase().includes(q) ||
         c.code.toLowerCase().includes(q) ||
-        c.email.toLowerCase().includes(q) ||
+        (c.email || "").toLowerCase().includes(q) ||
         c.phone.includes(q)
     );
   }
@@ -157,7 +171,7 @@ export async function getCustomerById(id: string): Promise<CustomerEntity | null
 
 export async function checkCustomerDuplicate(
   companyName: string,
-  email: string,
+  email?: string,
   excludeId?: string
 ): Promise<{ isDuplicate: boolean; reason?: string }> {
   const { supabase } = await requireAdminSession();
@@ -171,9 +185,9 @@ export async function checkCustomerDuplicate(
   }
 
   const { data } = await query;
-  const rows = (data || []) as { id: string; company_name: string; email: string }[];
+  const rows = (data || []) as { id: string; company_name: string; email: string | null }[];
 
-  if (rows.some((r) => r.email.toLowerCase() === email.trim().toLowerCase())) {
+  if (email && rows.some((r) => r.email && r.email.toLowerCase() === email.trim().toLowerCase())) {
     return { isDuplicate: true, reason: "A customer with this email already exists." };
   }
   if (rows.some((r) => r.company_name.toLowerCase() === companyName.trim().toLowerCase())) {
@@ -198,13 +212,53 @@ export async function createCustomer(
 
   const primaryDivision = parsed.data.businessDivisions[0];
 
+  if (parsed.data.acquisitionSource === "REFERRAL") {
+    const rpcClient = supabase as unknown as {
+      rpc: (functionName: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+    };
+    const { data: customerId, error: referralError } = await rpcClient.rpc("create_customer_with_referral_atomic", {
+      p_company_name: parsed.data.companyName,
+      p_contact_person: parsed.data.contactPerson,
+      p_phone: parsed.data.phone,
+      p_email: parsed.data.email || null,
+      p_billing_address: parsed.data.billingAddress,
+      p_gstin: parsed.data.gstin || null,
+      p_business_divisions: parsed.data.businessDivisions,
+      p_notes: parsed.data.notes || null,
+      p_acquisition_source: parsed.data.acquisitionSource,
+      p_referrer_customer_id: parsed.data.referrerCustomerId || null,
+      p_existing_partner_id: parsed.data.referralPartnerId || null,
+      p_partner_name: parsed.data.referralPartnerName || null,
+      p_partner_phone: parsed.data.referralPartnerPhone || null,
+      p_partner_email: parsed.data.referralPartnerEmail || null,
+      p_commission_type: parsed.data.commissionType || "PERCENTAGE",
+      p_commission_value: parsed.data.commissionValue || 0,
+      p_policy_type: parsed.data.commissionPolicy || "FIRST_ORDER",
+      p_cap_paise: parsed.data.commissionCapPaise || null,
+      p_effective_from: parsed.data.referralEffectiveFrom || null,
+      p_effective_to: parsed.data.referralEffectiveTo || null,
+    });
+    if (referralError || !customerId) {
+      return { success: false, error: referralError?.message || "Failed to create customer and referral relationship." };
+    }
+    const created = await getCustomerById(String(customerId));
+    if (!created) return { success: false, error: "Customer was created but could not be loaded." };
+    await recordAudit({
+      action: "CREATE_CUSTOMER",
+      entityType: "CUSTOMER",
+      entityId: created.id,
+      metadata: { code: created.code, companyName: parsed.data.companyName, referral: true },
+    });
+    return { success: true, customer: created };
+  }
+
   const { data, error } = await supabase
     .from("customers")
     .insert({
       company_name: parsed.data.companyName.trim(),
       contact_person: parsed.data.contactPerson.trim(),
       phone: parsed.data.phone.trim(),
-      email: parsed.data.email.trim().toLowerCase(),
+      email: parsed.data.email?.trim().toLowerCase() || null,
       billing_address: parsed.data.billingAddress.trim(),
       gstin: parsed.data.gstin?.trim() || null,
       business_division: primaryDivision,
@@ -260,7 +314,7 @@ export async function updateCustomer(
   if (input.companyName !== undefined) patch.company_name = input.companyName.trim();
   if (input.contactPerson !== undefined) patch.contact_person = input.contactPerson.trim();
   if (input.phone !== undefined) patch.phone = input.phone.trim();
-  if (input.email !== undefined) patch.email = input.email.trim().toLowerCase();
+  if (input.email !== undefined) patch.email = input.email.trim().toLowerCase() || null;
   if (input.billingAddress !== undefined) patch.billing_address = input.billingAddress.trim();
   if (input.gstin !== undefined) patch.gstin = input.gstin.trim() || null;
   if (input.notes !== undefined) patch.notes = input.notes.trim() || null;

@@ -14,6 +14,7 @@ import {
 } from "@/lib/data/customers";
 import { saveCustomFieldValues } from "@/lib/data/custom-fields";
 import { DynamicCustomFields } from "@/components/admin/custom-fields/dynamic-custom-fields";
+import { getReferralPartners, type ExtendedReferralPartnerEntity } from "@/lib/data/referrals";
 import {
   Users,
   Search,
@@ -54,6 +55,20 @@ export default function CustomersPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
   const [customFields, setCustomFields] = useState<Record<string, string>>({});
+  const [referralPartners, setReferralPartners] = useState<ExtendedReferralPartnerEntity[]>([]);
+  const [referrerCustomers, setReferrerCustomers] = useState<CustomerEntity[]>([]);
+  const [acquisitionSource, setAcquisitionSource] = useState("DIRECT");
+  const [referralPartnerId, setReferralPartnerId] = useState("");
+  const [referralPartnerName, setReferralPartnerName] = useState("");
+  const [referralPartnerPhone, setReferralPartnerPhone] = useState("");
+  const [referralPartnerEmail, setReferralPartnerEmail] = useState("");
+  const [referrerCustomerId, setReferrerCustomerId] = useState("");
+  const [commissionType, setCommissionType] = useState<"PERCENTAGE" | "FLAT">("PERCENTAGE");
+  const [commissionValue, setCommissionValue] = useState(10);
+  const [commissionPolicy, setCommissionPolicy] = useState<"FIRST_ORDER" | "RECURRING" | "CAPPED">("FIRST_ORDER");
+  const [commissionCapRupees, setCommissionCapRupees] = useState(50000);
+  const [referralEffectiveFrom, setReferralEffectiveFrom] = useState("");
+  const [referralEffectiveTo, setReferralEffectiveTo] = useState("");
 
   const fetchCustomers = async () => {
     const res = await getCustomers({
@@ -74,6 +89,16 @@ export default function CustomersPage() {
     fetchCustomers();
   }, [query, divisionFilter, statusFilter, currentPage, sortField, sortOrder]);
 
+  useEffect(() => {
+    Promise.all([
+      getReferralPartners().catch(() => []),
+      getCustomers({ status: "ACTIVE", limit: 100 }).catch(() => ({ customers: [] as CustomerEntity[] })),
+    ]).then(([partners, directory]) => {
+      setReferralPartners(partners);
+      setReferrerCustomers(directory.customers);
+    });
+  }, []);
+
   const openCreateModal = () => {
     setEditingCustomer(null);
     setCompanyName("");
@@ -84,6 +109,18 @@ export default function CustomersPage() {
     setGstin("");
     setBusinessDivisions(divisionFilter === "DIGITAL_MKT" ? ["DIGITAL_MKT"] : ["WEB_DEV"]);
     setNotes("");
+    setAcquisitionSource("DIRECT");
+    setReferralPartnerId("");
+    setReferralPartnerName("");
+    setReferralPartnerPhone("");
+    setReferralPartnerEmail("");
+    setReferrerCustomerId("");
+    setCommissionType("PERCENTAGE");
+    setCommissionValue(10);
+    setCommissionPolicy("FIRST_ORDER");
+    setCommissionCapRupees(50000);
+    setReferralEffectiveFrom("");
+    setReferralEffectiveTo("");
     setFormError(null);
     setFormSuccess(null);
     setModalOpen(true);
@@ -95,11 +132,24 @@ export default function CustomersPage() {
     setCompanyName(c.companyName);
     setContactPerson(c.contactPerson);
     setPhone(c.phone);
-    setEmail(c.email);
+    setEmail(c.email || "");
     setBillingAddress(c.billingAddress);
     setGstin(c.gstin || "");
     setBusinessDivisions(c.businessDivisions);
     setNotes(c.notes || "");
+    setAcquisitionSource(c.acquisitionSource || "DIRECT");
+    const existingReferral = referralPartners.find((p) => p.referredCustomerId === c.id);
+    setReferralPartnerId(existingReferral?.id || "");
+    setReferralPartnerName(existingReferral?.partnerName || "");
+    setReferralPartnerPhone(existingReferral?.contactPhone || "");
+    setReferralPartnerEmail(existingReferral?.contactEmail || "");
+    setReferrerCustomerId(existingReferral?.referrerCustomerId || "");
+    setCommissionType(existingReferral?.commissionType || "PERCENTAGE");
+    setCommissionValue(existingReferral?.commissionValue || 10);
+    setCommissionPolicy(existingReferral?.policyType || "FIRST_ORDER");
+    setCommissionCapRupees(existingReferral?.capPaise ? existingReferral.capPaise / 100 : 50000);
+    setReferralEffectiveFrom(existingReferral?.effectiveFrom || "");
+    setReferralEffectiveTo(existingReferral?.effectiveTo || "");
     setFormError(null);
     setFormSuccess(null);
     setModalOpen(true);
@@ -120,6 +170,18 @@ export default function CustomersPage() {
       businessDivisions,
       status: editingCustomer ? editingCustomer.status : "ACTIVE",
       notes: notes.trim() || undefined,
+      acquisitionSource,
+      referralPartnerId: referralPartnerId || undefined,
+      referralPartnerName: referralPartnerName.trim() || undefined,
+      referralPartnerPhone: referralPartnerPhone.trim() || undefined,
+      referralPartnerEmail: referralPartnerEmail.trim() || undefined,
+      referrerCustomerId: referrerCustomerId || undefined,
+      commissionType: acquisitionSource === "REFERRAL" ? commissionType : undefined,
+      commissionValue: acquisitionSource === "REFERRAL" ? commissionValue : undefined,
+      commissionPolicy: acquisitionSource === "REFERRAL" ? commissionPolicy : undefined,
+      commissionCapPaise: acquisitionSource === "REFERRAL" && commissionPolicy === "CAPPED" ? Math.round(commissionCapRupees * 100) : undefined,
+      referralEffectiveFrom: acquisitionSource === "REFERRAL" ? referralEffectiveFrom || undefined : undefined,
+      referralEffectiveTo: acquisitionSource === "REFERRAL" ? referralEffectiveTo || undefined : undefined,
     };
 
     startTransition(async () => {
@@ -466,10 +528,9 @@ export default function CustomersPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Email Address *</label>
+                  <label className="block font-semibold text-slate-700 mb-1">Email Address <span className="font-normal text-slate-400">(Optional)</span></label>
                   <input
                     type="email"
-                    required
                     placeholder="arun@abctech.in"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -535,6 +596,110 @@ export default function CustomersPage() {
                     </label>
                   </div>
                 </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Acquisition Source *</label>
+                  <select
+                    required
+                    value={acquisitionSource}
+                    onChange={(e) => setAcquisitionSource(e.target.value)}
+                    className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white"
+                  >
+                    <option value="DIRECT">Direct</option>
+                    <option value="REFERRAL">Referral</option>
+                    <option value="WEBSITE">Website</option>
+                    <option value="INSTAGRAM">Instagram</option>
+                    <option value="GOOGLE">Google</option>
+                    <option value="COLD_OUTREACH">Cold Outreach</option>
+                    <option value="OTHER">Other</option>
+                  </select>
+                </div>
+
+                {acquisitionSource === "REFERRAL" && (
+                  <div className="space-y-3 border-t border-slate-200 pt-3">
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Referred By *</label>
+                      <select
+                        required
+                        value={referralPartnerId ? `EXISTING:${referralPartnerId}` : "NEW"}
+                        onChange={(e) => {
+                          const value = e.target.value;
+                          if (value === "NEW") {
+                            setReferralPartnerId("");
+                            setReferralPartnerName("");
+                            setReferralPartnerPhone("");
+                            setReferralPartnerEmail("");
+                          } else {
+                            const id = value.replace("EXISTING:", "");
+                            const partner = referralPartners.find((p) => p.id === id);
+                            setReferralPartnerId(id);
+                            setReferralPartnerName(partner?.partnerName || "");
+                            setReferralPartnerPhone(partner?.contactPhone || "");
+                            setReferralPartnerEmail(partner?.contactEmail || "");
+                            setReferrerCustomerId(partner?.referrerCustomerId || "");
+                            setCommissionType(partner?.commissionType || "PERCENTAGE");
+                            setCommissionValue(partner?.commissionValue || 10);
+                            setCommissionPolicy(partner?.policyType || "FIRST_ORDER");
+                          }
+                        }}
+                        className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white"
+                      >
+                        <option value="NEW">Add new external referral partner</option>
+                        {referralPartners.filter((p) => !p.referredCustomerId || p.referredCustomerId === editingCustomer?.id).map((p) => (
+                          <option key={p.id} value={`EXISTING:${p.id}`}>{p.partnerName} — existing partner</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Existing customer as referrer (optional)</label>
+                      <select value={referrerCustomerId} onChange={(e) => setReferrerCustomerId(e.target.value)} className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white">
+                        <option value="">External person / no customer account</option>
+                        {referrerCustomers.filter((c) => c.id !== editingCustomer?.id).map((c) => <option key={c.id} value={c.id}>{c.code} — {c.companyName}</option>)}
+                      </select>
+                    </div>
+
+                    {!referralPartnerId && (
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">External Partner Name *</label>
+                          <input required value={referralPartnerName} onChange={(e) => setReferralPartnerName(e.target.value)} className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white" placeholder="e.g. Karthik" />
+                        </div>
+                        <div />
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-3 gap-3">
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Commission Policy</label>
+                        <select value={commissionPolicy} onChange={(e) => setCommissionPolicy(e.target.value as typeof commissionPolicy)} className="w-full h-9 px-2 rounded-lg border border-slate-200 bg-white">
+                          <option value="FIRST_ORDER">First Order</option>
+                          <option value="RECURRING">Recurring</option>
+                          <option value="CAPPED">Capped</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Commission Type</label>
+                        <select value={commissionType} onChange={(e) => setCommissionType(e.target.value as typeof commissionType)} className="w-full h-9 px-2 rounded-lg border border-slate-200 bg-white">
+                          <option value="PERCENTAGE">Percentage</option>
+                          <option value="FLAT">Fixed</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">{commissionType === "PERCENTAGE" ? "Commission (%)" : "Commission (₹)"}</label>
+                        <input type="number" min={1} value={commissionValue} onChange={(e) => setCommissionValue(Number(e.target.value))} className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-right" />
+                      </div>
+                    </div>
+                    {commissionPolicy === "CAPPED" && <div><label className="block font-semibold text-slate-700 mb-1">Commission Cap (₹)</label><input type="number" min={1} value={commissionCapRupees} onChange={(e) => setCommissionCapRupees(Number(e.target.value))} className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white" /></div>}
+                    <div className="grid grid-cols-2 gap-3">
+                      <div><label className="block font-semibold text-slate-700 mb-1">Valid From</label><input type="date" value={referralEffectiveFrom} onChange={(e) => setReferralEffectiveFrom(e.target.value)} className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white" /></div>
+                      <div><label className="block font-semibold text-slate-700 mb-1">Valid Until</label><input type="date" value={referralEffectiveTo} onChange={(e) => setReferralEffectiveTo(e.target.value)} className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white" /></div>
+                    </div>
+                    {!referralPartnerId && <div className="grid grid-cols-2 gap-3"><input placeholder="Partner phone (optional)" value={referralPartnerPhone} onChange={(e) => setReferralPartnerPhone(e.target.value)} className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white" /><input type="email" placeholder="Partner email (optional)" value={referralPartnerEmail} onChange={(e) => setReferralPartnerEmail(e.target.value)} className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white" /></div>}
+                  </div>
+                )}
               </div>
 
               <div>

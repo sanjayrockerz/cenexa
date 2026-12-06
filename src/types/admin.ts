@@ -230,7 +230,7 @@ export interface CustomerEntity {
   companyName: string;
   contactPerson: string;
   phone: string;
-  email: string;
+  email?: string;
   billingAddress: string;
   gstin?: string;
   businessDivisions: ("WEB_DEV" | "DIGITAL_MKT")[];

@@ -151,6 +151,42 @@ export async function getReferralCommissionEvents(): Promise<ReferralCommissionE
   }));
 }
 
+export interface ReferralMonthlySummary {
+  month: string;
+  earnedPaise: number;
+  paidPaise: number;
+  pendingPaise: number;
+}
+
+export async function getReferralMonthlySummary(): Promise<ReferralMonthlySummary[]> {
+  const { supabase } = await requireAdminSession();
+  const [{ data: commissions, error: commissionError }, { data: payouts, error: payoutError }] = await Promise.all([
+    supabase.from("referral_commissions").select("amount_paise, event_type, event_date"),
+    supabase.from("referral_payouts").select("amount_paise, payout_date"),
+  ]);
+  if (commissionError || payoutError) throw new Error(commissionError?.message || payoutError?.message || "Failed to load referral monthly summary.");
+
+  const months = new Map<string, { earnedPaise: number; paidPaise: number }>();
+  for (const row of (commissions || []) as { amount_paise: number; event_type: string; event_date: string }[]) {
+    const month = String(row.event_date).slice(0, 7);
+    const current = months.get(month) || { earnedPaise: 0, paidPaise: 0 };
+    current.earnedPaise += row.event_type === "REVERSAL_ADJUSTMENT" ? -Number(row.amount_paise || 0) : Number(row.amount_paise || 0);
+    months.set(month, current);
+  }
+  for (const row of (payouts || []) as { amount_paise: number; payout_date: string }[]) {
+    const month = String(row.payout_date).slice(0, 7);
+    const current = months.get(month) || { earnedPaise: 0, paidPaise: 0 };
+    current.paidPaise += Number(row.amount_paise || 0);
+    months.set(month, current);
+  }
+  return [...months.entries()].sort(([a], [b]) => b.localeCompare(a)).map(([month, values]) => ({
+    month,
+    earnedPaise: values.earnedPaise,
+    paidPaise: values.paidPaise,
+    pendingPaise: Math.max(0, values.earnedPaise - values.paidPaise),
+  }));
+}
+
 export async function accrueReferralCommission(input: {
   partnerId: string;
   paymentId?: string;
