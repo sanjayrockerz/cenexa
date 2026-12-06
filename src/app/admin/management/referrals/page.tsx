@@ -9,18 +9,21 @@ import {
   recordReferralPayout,
 } from "@/lib/data/referrals";
 import { getCustomers } from "@/lib/data/customers";
-import { Plus, CheckCircle2, DollarSign, X, HandCoins } from "lucide-react";
+import { Plus, X, HandCoins } from "lucide-react";
 
 export default function ReferralsPage() {
   const [partners, setPartners] = useState<ReferralPartnerEntity[]>([]);
   const [customers, setCustomers] = useState<CustomerEntity[]>([]);
   const [loading, setLoading] = useState(true);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   // Add Partner Modal
   const [isAddPartnerOpen, setIsAddPartnerOpen] = useState(false);
   const [partnerName, setPartnerName] = useState("");
   const [partnerPhone, setPartnerPhone] = useState("");
   const [partnerEmail, setPartnerEmail] = useState("");
+  const [referrerCustomerId, setReferrerCustomerId] = useState("");
   const [referredClient, setReferredClient] = useState("");
   const [referredCustomerId, setReferredCustomerId] = useState("");
   const [commissionType, setCommissionType] = useState<"PERCENTAGE" | "FLAT">("PERCENTAGE");
@@ -52,44 +55,58 @@ export default function ReferralsPage() {
 
   const handleCreatePartner = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!partnerName || !referredClient) return;
-
-    await createReferralPartner({
-      partnerName,
-      contactPhone: partnerPhone,
-      contactEmail: partnerEmail,
-      referredCustomerId: referredCustomerId || undefined,
-      referredCustomerName: referredClient,
-      commissionType,
-      commissionValue: commissionVal,
-      policyType,
-      capPaise: policyType === "CAPPED" ? rupeesToPaise(capRupees) : undefined,
-    });
-
-    setIsAddPartnerOpen(false);
-    setPartnerName("");
-    setPartnerPhone("");
-    setPartnerEmail("");
-    setReferredClient("");
-    setReferredCustomerId("");
-    loadData();
+    if (saving) return;
+    setSaving(true);
+    setActionError(null);
+    try {
+      const created = await createReferralPartner({
+        partnerName,
+        contactPhone: partnerPhone,
+        contactEmail: partnerEmail,
+        referrerCustomerId: referrerCustomerId || undefined,
+        referredCustomerId: referredCustomerId || undefined,
+        referredCustomerName: referredClient,
+        commissionType,
+        commissionValue: commissionVal,
+        policyType,
+        capPaise: policyType === "CAPPED" ? rupeesToPaise(capRupees) : undefined,
+      });
+      setPartners((current) => [created, ...current]);
+      setIsAddPartnerOpen(false);
+      setPartnerName("");
+      setPartnerPhone("");
+      setPartnerEmail("");
+      setReferrerCustomerId("");
+      setReferredClient("");
+      setReferredCustomerId("");
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not save referral partner.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleRecordPayout = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedPartnerId || payoutRupees <= 0) return;
-
-    await recordReferralPayout(
-      selectedPartnerId,
-      rupeesToPaise(payoutRupees),
-      payoutMode,
-      payoutNote || "Commission settlement"
-    );
-
-    setIsPayoutOpen(false);
-    setSelectedPartnerId("");
-    setPayoutNote("");
-    loadData();
+    if (saving) return;
+    setSaving(true);
+    setActionError(null);
+    try {
+      const updated = await recordReferralPayout(
+        selectedPartnerId,
+        rupeesToPaise(payoutRupees),
+        payoutMode,
+        payoutNote || "Commission settlement"
+      );
+      if (updated) setPartners((current) => current.map((p) => (p.id === updated.id ? updated : p)));
+      setIsPayoutOpen(false);
+      setSelectedPartnerId("");
+      setPayoutNote("");
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not record referral payout.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   const totalEarnedPaise = partners.reduce((s, p) => s + p.earnedPaise, 0);
@@ -109,6 +126,11 @@ export default function ReferralsPage() {
       ]}
     >
       <div className="space-y-4">
+        {actionError && (
+          <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">
+            {actionError}
+          </div>
+        )}
         {/* Action Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3 rounded-xl border border-slate-200 shadow-2xs">
           <span className="text-xs text-slate-500 font-medium">
@@ -304,6 +326,23 @@ export default function ReferralsPage() {
                 </select>
               </div>
 
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">Referrer customer relationship (optional)</label>
+                <select
+                  value={referrerCustomerId}
+                  onChange={(e) => setReferrerCustomerId(e.target.value)}
+                  className="w-full h-9 rounded-lg border border-slate-200 px-3 bg-white"
+                >
+                  <option value="">External referrer / no customer account</option>
+                  {customers.map((customer) => (
+                    <option key={customer.id} value={customer.id}>
+                      {customer.code} — {customer.companyName}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-[10px] text-slate-400">External people remain valid partners; this only links an existing customer when applicable.</p>
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-slate-600 font-semibold mb-1">Commission Policy</label>
@@ -367,9 +406,10 @@ export default function ReferralsPage() {
                 </button>
                 <button
                   type="submit"
+                  disabled={saving}
                   className="px-5 py-2 rounded-lg bg-[#124BFF] hover:bg-blue-700 text-white font-bold shadow-2xs"
                 >
-                  Save Partner
+                  {saving ? "Saving…" : "Save Partner"}
                 </button>
               </div>
             </form>
@@ -457,9 +497,10 @@ export default function ReferralsPage() {
                 </button>
                 <button
                   type="submit"
+                  disabled={saving}
                   className="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-2xs"
                 >
-                  Confirm Settlement
+                  {saving ? "Saving…" : "Confirm Settlement"}
                 </button>
               </div>
             </form>

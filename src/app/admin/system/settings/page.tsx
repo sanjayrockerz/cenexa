@@ -63,9 +63,12 @@ export default function SettingsPage() {
       setOtpTimeoutMinutes(data.otpTimeoutMinutes || 15);
       setLogoPath(data.logoPath);
       if (data.logoPath) {
-        const res = await fetch("/api/admin/settings/logo");
-        const j = (await res.json()) as { signedUrl?: string | null };
-        if (res.ok && j.signedUrl) setLogoPreviewUrl(j.signedUrl);
+        void fetch("/api/admin/settings/logo")
+          .then(async (res) => ({ ok: res.ok, data: (await res.json()) as { signedUrl?: string | null } }))
+          .then(({ ok, data: j }) => {
+            if (ok && j.signedUrl) setLogoPreviewUrl(j.signedUrl);
+          })
+          .catch(() => undefined);
       }
     } catch {
       // Fallback

@@ -82,6 +82,19 @@ export async function createReferralPartner(input: {
   earnedPaise?: number;
 }): Promise<ExtendedReferralPartnerEntity> {
   const { supabase } = await requireAdminSession();
+  if (!input.partnerName.trim()) throw new Error("Referral partner name is required.");
+  if (!input.referredCustomerId) {
+    throw new Error("Select the existing referred customer so eligible receipts can be attributed.");
+  }
+  if (!Number.isFinite(input.commissionValue) || input.commissionValue <= 0) {
+    throw new Error("Commission value must be greater than zero.");
+  }
+  if (input.commissionType === "PERCENTAGE" && input.commissionValue > 100) {
+    throw new Error("Percentage commission cannot exceed 100%.");
+  }
+  if (input.policyType === "CAPPED" && (!input.capPaise || input.capPaise <= 0)) {
+    throw new Error("A positive cap is required for capped commission policies.");
+  }
   const partnerCode = await generateNextCode(supabase, "referral_partners", "partner_code", "REF-");
   const initialEarned = input.earnedPaise ?? 0;
 
@@ -115,6 +128,27 @@ export async function createReferralPartner(input: {
   await recordAudit({ action: "CREATE_REFERRAL_PARTNER", entityType: "REFERRAL", entityId: id });
   const list = await getReferralPartners();
   return list.find((p) => p.id === id)!;
+}
+
+export async function getReferralCommissionEvents(): Promise<ReferralCommissionEvent[]> {
+  const { supabase } = await requireAdminSession();
+  const { data, error } = await supabase
+    .from("referral_commissions")
+    .select("id, partner_id, payment_id, invoice_id, event_type, amount_paise, notes, event_date, created_at")
+    .order("event_date", { ascending: false })
+    .order("created_at", { ascending: false });
+  if (error) throw new Error(`Failed to fetch referral commission ledger: ${error.message}`);
+  return ((data || []) as Record<string, unknown>[]).map((row) => ({
+    id: String(row.id),
+    partnerId: String(row.partner_id),
+    paymentId: row.payment_id ? String(row.payment_id) : undefined,
+    invoiceId: row.invoice_id ? String(row.invoice_id) : undefined,
+    eventType: String(row.event_type) as ReferralCommissionEvent["eventType"],
+    amountPaise: Number(row.amount_paise || 0),
+    notes: row.notes ? String(row.notes) : undefined,
+    eventDate: String(row.event_date),
+    createdAt: String(row.created_at),
+  }));
 }
 
 export async function accrueReferralCommission(input: {
