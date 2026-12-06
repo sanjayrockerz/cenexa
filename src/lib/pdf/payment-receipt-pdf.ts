@@ -1,5 +1,6 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { drawCompanyBadgeOrLogo } from "./logo-helper";
+import { sanitizePdfValue } from "./text";
 
 export interface PaymentReceiptPdfInput {
   companyName: string;
@@ -27,6 +28,7 @@ export interface PaymentReceiptPdfInput {
 const money = (paise: number) => `Rs. ${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export async function generatePaymentReceiptPdf(input: PaymentReceiptPdfInput, logoBytes?: Uint8Array) {
+  input = sanitizePdfValue(input);
   const pdf = await PDFDocument.create();
   const page = pdf.addPage([595.28, 841.89]);
   const regular = await pdf.embedFont(StandardFonts.Helvetica);

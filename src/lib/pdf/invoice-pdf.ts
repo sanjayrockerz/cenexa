@@ -2,6 +2,7 @@ import { PDFDocument, rgb, StandardFonts, type PDFPage, type PDFFont } from "pdf
 import { InvoiceEntity } from "@/types/admin";
 import { numberToIndianRupeesWords } from "@/lib/utils/currency";
 import { drawCompanyBadgeOrLogo } from "./logo-helper";
+import { sanitizePdfValue } from "./text";
 
 interface SnapshotInvoice extends InvoiceEntity {
   projectReference?: string;
@@ -56,7 +57,7 @@ export async function generateInvoicePdf(
   rawInvoice: InvoiceEntity & { projectReference?: string; agreementReference?: string },
   logoBytes?: Uint8Array
 ): Promise<Uint8Array> {
-  const invoice = rawInvoice as SnapshotInvoice;
+  const invoice = sanitizePdfValue(rawInvoice) as SnapshotInvoice;
   const pdfDoc = await PDFDocument.create();
   const PAGE_W = 595.28;
   const PAGE_H = 841.89;

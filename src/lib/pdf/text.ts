@@ -1,0 +1,23 @@
+/** Normalize user-entered text to the character set supported by pdf-lib's standard Helvetica fonts. */
+export function sanitizePdfValue<T>(value: T): T {
+  if (typeof value === "string") {
+    const normalized = value
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[\u2010-\u2015\u2212]/g, "-")
+      .replace(/[\u2018\u2019]/g, "'")
+      .replace(/[\u201c\u201d]/g, '"')
+      .replace(/[\u2022\u00b7]/g, "|")
+      .replace(/\u20b9/g, "Rs.")
+      .replace(/\u2026/g, "...")
+      .replace(/[^\x20-\x7e\r\n\t]/g, "?");
+    return normalized as T;
+  }
+  if (Array.isArray(value)) return value.map((item) => sanitizePdfValue(item)) as T;
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([key, item]) => [key, sanitizePdfValue(item)])
+    ) as T;
+  }
+  return value;
+}

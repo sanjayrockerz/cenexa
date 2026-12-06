@@ -1,5 +1,6 @@
 import { PDFDocument, rgb, StandardFonts, type PDFPage, type PDFFont } from "pdf-lib";
 import { drawCompanyBadgeOrLogo } from "./logo-helper";
+import { sanitizePdfValue } from "./text";
 
 export interface AgreementPdfComponent {
   title: string;
@@ -66,9 +67,10 @@ function wrapText(text: string, font: PDFFont, size: number, maxW: number): stri
 }
 
 export async function generateAgreementPdf(
-  data: AgreementPdfInput,
+  rawData: AgreementPdfInput,
   logoBytes?: Uint8Array
 ): Promise<Uint8Array> {
+  const data = sanitizePdfValue(rawData);
   const pdfDoc = await PDFDocument.create();
   const PAGE_W = 595.28;
   const PAGE_H = 841.89;
