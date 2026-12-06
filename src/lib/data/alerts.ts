@@ -19,6 +19,7 @@ export interface SystemAlert {
     | "EMI_INSTALMENT"
     | "AGREEMENT_RENEWAL"
     | "RECURRING_EXPENSE"
+    | "REFERRAL_PAYABLE"
     | "LEAD_FOLLOWUP"
     | "CUSTOMER_FOLLOWUP"
     | "NEW_INQUIRY";
@@ -42,6 +43,7 @@ export interface SystemAlert {
 
 export interface NotificationPrefs {
   reminderLeadDays: number;
+  overdueEscalationDays: number;
   popupAlarmEnabled: boolean;
   soundAlarmEnabled: boolean;
   snoozeDurationMinutes: number;
@@ -77,6 +79,7 @@ export async function getSystemAlerts(): Promise<{
     { data: emiInstRows },
     { data: agreementRows },
     { data: recExpRows },
+    { data: referralRows },
     { data: leadRows },
   ] = await Promise.all([
     getInvoices(),
@@ -87,17 +90,20 @@ export async function getSystemAlerts(): Promise<{
     getWorkerPayrollSummaries().catch(() => []),
     getClientSpends().catch(() => []),
     supabase.from("notification_states").select("alert_key, state, snoozed_until"),
-    supabase.from("agency_settings").select("reminder_lead_days, popup_alarm_enabled, sound_alarm_enabled, snooze_duration_minutes").limit(1).maybeSingle(),
+    supabase.from("agency_settings").select("reminder_lead_days, overdue_escalation_days, popup_alarm_enabled, sound_alarm_enabled, snooze_duration_minutes").limit(1).maybeSingle(),
     supabase.from("emi_instalments").select("id, emi_id, instalment_number, due_date, amount_paise, status").neq("status", "PAID"),
     supabase.from("commercial_agreements").select("id, agreement_code, name, customer_id, business_division, end_date, status").eq("status", "ACTIVE").not("end_date", "is", null),
     supabase.from("recurring_expense_schedules").select("id, category, vendor_name, business_division, amount_paise, next_occurrence_date, status").eq("status", "ACTIVE"),
+    supabase.from("referral_partners").select("id, partner_code, partner_name, earned_paise, balance_paise, status").gt("balance_paise", 0).eq("status", "ACTIVE"),
     supabase.from("leads").select("id, lead_code, name, business_division, stage, next_follow_up_date").not("stage", "in", '("WON","LOST")').not("next_follow_up_date", "is", null),
   ]);
 
   const sRow = (settingsRow || {}) as Record<string, unknown>;
   const reminderLeadDays = Math.max(0, Number(sRow.reminder_lead_days ?? 3));
+  const overdueEscalationDays = Math.max(1, Number(sRow.overdue_escalation_days ?? 35));
   const notificationPrefs: NotificationPrefs = {
     reminderLeadDays,
+    overdueEscalationDays,
     popupAlarmEnabled: sRow.popup_alarm_enabled !== false,
     soundAlarmEnabled: sRow.sound_alarm_enabled !== false,
     snoozeDurationMinutes: Math.max(5, Number(sRow.snooze_duration_minutes ?? 1440)),
@@ -130,7 +136,9 @@ export async function getSystemAlerts(): Promise<{
 
     if (inv.dueDate < todayStr || inv.status === "OVERDUE") {
       overdueCount++;
-      const desc = `Due ${inv.dueDate}. Balance ₹${(inv.balancePaise / 100).toLocaleString("en-IN")}.`;
+      const overdueDays = Math.max(0, Math.floor((Date.parse(`${todayStr}T00:00:00Z`) - Date.parse(`${inv.dueDate}T00:00:00Z`)) / 86400000));
+      const escalated = overdueDays >= overdueEscalationDays;
+      const desc = `Due ${inv.dueDate}. ${overdueDays} calendar days overdue. Balance Rs. ${(inv.balancePaise / 100).toLocaleString("en-IN")}.${escalated ? " Escalation threshold reached; follow up now." : ""}`;
       alerts.push({
         id: `alert-ovd-${inv.id}`,
         category: "OVERDUE_INVOICE",
@@ -139,7 +147,7 @@ export async function getSystemAlerts(): Promise<{
         severity: "CRITICAL",
         businessDivision: inv.businessDivision,
         customerId: inv.customerId,
-        title: `Overdue: ${inv.invoiceNumber} (${inv.customerName})`,
+        title: `${escalated ? "Escalated" : "Overdue"}: ${inv.invoiceNumber} (${inv.customerName})`,
         subtitle: desc,
         description: desc,
         amountPaise: inv.balancePaise,
@@ -285,11 +293,34 @@ export async function getSystemAlerts(): Promise<{
         description: desc,
         amountPaise: w.outstandingLiabilityPaise,
         entityId: w.workerId,
-        href: "/admin/finance/payroll",
-        link: "/admin/finance/payroll",
+        href: `/admin/finance/payroll?workerId=${encodeURIComponent(w.workerId)}&action=payout`,
+        link: `/admin/finance/payroll?workerId=${encodeURIComponent(w.workerId)}&action=payout`,
         timestamp: todayStr,
       });
     }
+  }
+
+  for (const partner of (referralRows || []) as { id: string; partner_code: string; partner_name: string; earned_paise: number; balance_paise: number }[]) {
+    const payablePaise = Number(partner.balance_paise || 0);
+    if (payablePaise <= 0) continue;
+    upcomingDueCount++;
+    const desc = `Unpaid earned commission Rs. ${(payablePaise / 100).toLocaleString("en-IN")}. Review and record a payout.`;
+    alerts.push({
+      id: `alert-referral-payable-${partner.id}-${partner.earned_paise}`,
+      category: "REFERRAL_PAYABLE",
+      type: "UPCOMING_DUE",
+      stateTag: "UPCOMING",
+      severity: "WARNING",
+      title: `Referral commission payable: ${partner.partner_name}`,
+      subtitle: desc,
+      description: desc,
+      amountPaise: payablePaise,
+      entityId: partner.id,
+      entityCode: partner.partner_code,
+      href: `/admin/management/referrals?partnerId=${encodeURIComponent(partner.id)}&action=payout`,
+      link: `/admin/management/referrals?partnerId=${encodeURIComponent(partner.id)}&action=payout`,
+      timestamp: todayStr,
+    });
   }
 
   const fundByCustomer = new Map<string, { name: string; deposited: number; spent: number }>();

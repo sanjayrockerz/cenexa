@@ -73,14 +73,14 @@ isOneToOne: false
                   ]
                 },"advance_orders": {
                   Row: {
-                    "advance_number": string,"balance_paise": number,"business_division": string,"created_at": string,"customer_id": string,"id": string,"invoice_id": string | null,"next_due_date": string | null,"notes": string | null,"received_paise": number,"status": string,"total_order_value_paise": number,"updated_at": string
+                    "advance_number": string,"agreement_id": string | null,"balance_paise": number,"business_division": string,"created_at": string,"customer_id": string,"id": string,"invoice_id": string | null,"next_due_date": string | null,"notes": string | null,"project_id": string | null,"received_paise": number,"status": string,"total_order_value_paise": number,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "advance_number": string,"balance_paise": number,"business_division": string,"created_at"?: string,"customer_id": string,"id"?: string,"invoice_id"?: string | null,"next_due_date"?: string | null,"notes"?: string | null,"received_paise"?: number,"status"?: string,"total_order_value_paise": number,"updated_at"?: string
+                    "advance_number": string,"agreement_id"?: string | null,"balance_paise": number,"business_division": string,"created_at"?: string,"customer_id": string,"id"?: string,"invoice_id"?: string | null,"next_due_date"?: string | null,"notes"?: string | null,"project_id"?: string | null,"received_paise"?: number,"status"?: string,"total_order_value_paise": number,"updated_at"?: string
                   }
                   Update: {
-                    "advance_number"?: string,"balance_paise"?: number,"business_division"?: string,"created_at"?: string,"customer_id"?: string,"id"?: string,"invoice_id"?: string | null,"next_due_date"?: string | null,"notes"?: string | null,"received_paise"?: number,"status"?: string,"total_order_value_paise"?: number,"updated_at"?: string
+                    "advance_number"?: string,"agreement_id"?: string | null,"balance_paise"?: number,"business_division"?: string,"created_at"?: string,"customer_id"?: string,"id"?: string,"invoice_id"?: string | null,"next_due_date"?: string | null,"notes"?: string | null,"project_id"?: string | null,"received_paise"?: number,"status"?: string,"total_order_value_paise"?: number,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -99,14 +99,14 @@ isOneToOne: false
                   ]
                 },"agency_settings": {
                   Row: {
-                    "account_number": string | null,"address_city": string,"address_country": string,"address_line1": string,"address_pincode": string,"address_state": string,"agency_name": string,"bank_account_holder": string | null,"bank_name": string | null,"billing_email": string,"cin": string | null,"company_name": string | null,"customer_prefix": string,"default_gst_rate": number,"default_payment_terms_days": number,"fiscal_year_start": string,"gst_enabled": boolean,"gstin": string,"id": string,"ifsc_code": string | null,"invoice_prefix": string,"legal_name": string,"logo_path": string | null,"otp_timeout_minutes": number,"pan": string,"phone": string | null,"popup_alarm_enabled": boolean,"primary_currency": string,"reminder_lead_days": number,"sound_alarm_enabled": boolean,"support_email": string,"updated_at": string,"updated_by": string | null,"upi_id": string | null,"worker_prefix": string
+                    "account_number": string | null,"address_city": string,"address_country": string,"address_line1": string,"address_pincode": string,"address_state": string,"agency_name": string,"bank_account_holder": string | null,"bank_name": string | null,"billing_email": string,"cin": string | null,"company_name": string | null,"customer_prefix": string,"default_gst_rate": number,"default_payment_terms_days": number,"fiscal_year_start": string,"gst_enabled": boolean,"gstin": string,"id": string,"ifsc_code": string | null,"invoice_prefix": string,"legal_name": string,"logo_path": string | null,"otp_timeout_minutes": number,"overdue_escalation_days": number,"pan": string,"phone": string | null,"popup_alarm_enabled": boolean,"primary_currency": string,"reminder_lead_days": number,"sound_alarm_enabled": boolean,"support_email": string,"updated_at": string,"updated_by": string | null,"upi_id": string | null,"worker_prefix": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "account_number"?: string | null,"address_city"?: string,"address_country"?: string,"address_line1"?: string,"address_pincode"?: string,"address_state"?: string,"agency_name"?: string,"bank_account_holder"?: string | null,"bank_name"?: string | null,"billing_email"?: string,"cin"?: string | null,"company_name"?: string | null,"customer_prefix"?: string,"default_gst_rate"?: number,"default_payment_terms_days"?: number,"fiscal_year_start"?: string,"gst_enabled"?: boolean,"gstin"?: string,"id"?: string,"ifsc_code"?: string | null,"invoice_prefix"?: string,"legal_name"?: string,"logo_path"?: string | null,"otp_timeout_minutes"?: number,"pan"?: string,"phone"?: string | null,"popup_alarm_enabled"?: boolean,"primary_currency"?: string,"reminder_lead_days"?: number,"sound_alarm_enabled"?: boolean,"support_email"?: string,"updated_at"?: string,"updated_by"?: string | null,"upi_id"?: string | null,"worker_prefix"?: string
+                    "account_number"?: string | null,"address_city"?: string,"address_country"?: string,"address_line1"?: string,"address_pincode"?: string,"address_state"?: string,"agency_name"?: string,"bank_account_holder"?: string | null,"bank_name"?: string | null,"billing_email"?: string,"cin"?: string | null,"company_name"?: string | null,"customer_prefix"?: string,"default_gst_rate"?: number,"default_payment_terms_days"?: number,"fiscal_year_start"?: string,"gst_enabled"?: boolean,"gstin"?: string,"id"?: string,"ifsc_code"?: string | null,"invoice_prefix"?: string,"legal_name"?: string,"logo_path"?: string | null,"otp_timeout_minutes"?: number,"overdue_escalation_days"?: number,"pan"?: string,"phone"?: string | null,"popup_alarm_enabled"?: boolean,"primary_currency"?: string,"reminder_lead_days"?: number,"sound_alarm_enabled"?: boolean,"support_email"?: string,"updated_at"?: string,"updated_by"?: string | null,"upi_id"?: string | null,"worker_prefix"?: string
                   }
                   Update: {
-                    "account_number"?: string | null,"address_city"?: string,"address_country"?: string,"address_line1"?: string,"address_pincode"?: string,"address_state"?: string,"agency_name"?: string,"bank_account_holder"?: string | null,"bank_name"?: string | null,"billing_email"?: string,"cin"?: string | null,"company_name"?: string | null,"customer_prefix"?: string,"default_gst_rate"?: number,"default_payment_terms_days"?: number,"fiscal_year_start"?: string,"gst_enabled"?: boolean,"gstin"?: string,"id"?: string,"ifsc_code"?: string | null,"invoice_prefix"?: string,"legal_name"?: string,"logo_path"?: string | null,"otp_timeout_minutes"?: number,"pan"?: string,"phone"?: string | null,"popup_alarm_enabled"?: boolean,"primary_currency"?: string,"reminder_lead_days"?: number,"sound_alarm_enabled"?: boolean,"support_email"?: string,"updated_at"?: string,"updated_by"?: string | null,"upi_id"?: string | null,"worker_prefix"?: string
+                    "account_number"?: string | null,"address_city"?: string,"address_country"?: string,"address_line1"?: string,"address_pincode"?: string,"address_state"?: string,"agency_name"?: string,"bank_account_holder"?: string | null,"bank_name"?: string | null,"billing_email"?: string,"cin"?: string | null,"company_name"?: string | null,"customer_prefix"?: string,"default_gst_rate"?: number,"default_payment_terms_days"?: number,"fiscal_year_start"?: string,"gst_enabled"?: boolean,"gstin"?: string,"id"?: string,"ifsc_code"?: string | null,"invoice_prefix"?: string,"legal_name"?: string,"logo_path"?: string | null,"otp_timeout_minutes"?: number,"overdue_escalation_days"?: number,"pan"?: string,"phone"?: string | null,"popup_alarm_enabled"?: boolean,"primary_currency"?: string,"reminder_lead_days"?: number,"sound_alarm_enabled"?: boolean,"support_email"?: string,"updated_at"?: string,"updated_by"?: string | null,"upi_id"?: string | null,"worker_prefix"?: string
                   }
                   Relationships: [
                     {
@@ -1127,14 +1127,14 @@ isOneToOne: false
                   ]
                 },"referral_partners": {
                   Row: {
-                    "balance_paise": number,"cap_paise": number | null,"commission_type": string,"commission_value": number,"contact_email": string | null,"contact_phone": string | null,"created_at": string,"earned_paise": number,"effective_from": string | null,"effective_to": string | null,"id": string,"paid_paise": number,"partner_code": string,"partner_name": string,"policy_type": string,"referred_customer_id": string | null,"referred_customer_name": string,"referrer_customer_id": string | null,"status": string
+                    "balance_paise": number,"cap_paise": number | null,"commission_type": string,"commission_value": number,"contact_email": string | null,"contact_phone": string | null,"created_at": string,"earned_paise": number,"effective_from": string | null,"effective_to": string | null,"id": string,"idempotency_key": string | null,"paid_paise": number,"partner_code": string,"partner_name": string,"policy_type": string,"referred_customer_id": string | null,"referred_customer_name": string,"referrer_customer_id": string | null,"status": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "balance_paise"?: number,"cap_paise"?: number | null,"commission_type": string,"commission_value": number,"contact_email"?: string | null,"contact_phone"?: string | null,"created_at"?: string,"earned_paise"?: number,"effective_from"?: string | null,"effective_to"?: string | null,"id"?: string,"paid_paise"?: number,"partner_code": string,"partner_name": string,"policy_type"?: string,"referred_customer_id"?: string | null,"referred_customer_name": string,"referrer_customer_id"?: string | null,"status": string
+                    "balance_paise"?: number,"cap_paise"?: number | null,"commission_type": string,"commission_value": number,"contact_email"?: string | null,"contact_phone"?: string | null,"created_at"?: string,"earned_paise"?: number,"effective_from"?: string | null,"effective_to"?: string | null,"id"?: string,"idempotency_key"?: string | null,"paid_paise"?: number,"partner_code": string,"partner_name": string,"policy_type"?: string,"referred_customer_id"?: string | null,"referred_customer_name": string,"referrer_customer_id"?: string | null,"status": string
                   }
                   Update: {
-                    "balance_paise"?: number,"cap_paise"?: number | null,"commission_type"?: string,"commission_value"?: number,"contact_email"?: string | null,"contact_phone"?: string | null,"created_at"?: string,"earned_paise"?: number,"effective_from"?: string | null,"effective_to"?: string | null,"id"?: string,"paid_paise"?: number,"partner_code"?: string,"partner_name"?: string,"policy_type"?: string,"referred_customer_id"?: string | null,"referred_customer_name"?: string,"referrer_customer_id"?: string | null,"status"?: string
+                    "balance_paise"?: number,"cap_paise"?: number | null,"commission_type"?: string,"commission_value"?: number,"contact_email"?: string | null,"contact_phone"?: string | null,"created_at"?: string,"earned_paise"?: number,"effective_from"?: string | null,"effective_to"?: string | null,"id"?: string,"idempotency_key"?: string | null,"paid_paise"?: number,"partner_code"?: string,"partner_name"?: string,"policy_type"?: string,"referred_customer_id"?: string | null,"referred_customer_name"?: string,"referrer_customer_id"?: string | null,"status"?: string
                   }
                   Relationships: [
                     {
@@ -1153,14 +1153,14 @@ isOneToOne: false
                   ]
                 },"referral_payouts": {
                   Row: {
-                    "amount_paise": number,"created_at": string,"id": string,"partner_id": string,"payment_mode": string,"payout_date": string,"reference_note": string | null
+                    "amount_paise": number,"created_at": string,"id": string,"idempotency_key": string | null,"partner_id": string,"payment_mode": string,"payout_date": string,"reference_note": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "amount_paise": number,"created_at"?: string,"id"?: string,"partner_id": string,"payment_mode": string,"payout_date": string,"reference_note"?: string | null
+                    "amount_paise": number,"created_at"?: string,"id"?: string,"idempotency_key"?: string | null,"partner_id": string,"payment_mode": string,"payout_date": string,"reference_note"?: string | null
                   }
                   Update: {
-                    "amount_paise"?: number,"created_at"?: string,"id"?: string,"partner_id"?: string,"payment_mode"?: string,"payout_date"?: string,"reference_note"?: string | null
+                    "amount_paise"?: number,"created_at"?: string,"id"?: string,"idempotency_key"?: string | null,"partner_id"?: string,"payment_mode"?: string,"payout_date"?: string,"reference_note"?: string | null
                   }
                   Relationships: [
                     {

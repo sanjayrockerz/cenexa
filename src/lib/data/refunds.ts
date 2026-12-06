@@ -22,7 +22,8 @@ const createRefundSchema = z
 export type CreateRefundInput = z.infer<typeof createRefundSchema>;
 
 export async function getRefunds(
-  division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT"
+  division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT",
+  customerId?: string
 ): Promise<RefundEntity[]> {
   const { supabase } = await requireAdminSession();
 
@@ -30,14 +31,18 @@ export async function getRefunds(
   if (division && division !== "COMBINED") {
     query = query.eq("business_division", division);
   }
+  if (customerId) query = query.eq("customer_id", customerId);
 
-  const [{ data: rows, error }, { data: cusRows }, { data: invRows }] = await Promise.all([
-    query,
-    supabase.from("customers").select("id, company_name"),
-    supabase.from("invoices").select("id, invoice_number"),
-  ]);
-
+  const { data: rows, error } = await query;
   if (error) throw new Error(`Failed to fetch refunds: ${error.message}`);
+
+  const refundRows = (rows || []) as Record<string, unknown>[];
+  const customerIds = [...new Set(refundRows.map((row) => String(row.customer_id)))];
+  const invoiceIds = [...new Set(refundRows.map((row) => String(row.invoice_id)))];
+  const [{ data: cusRows }, { data: invRows }] = await Promise.all([
+    customerIds.length ? supabase.from("customers").select("id, company_name").in("id", customerIds) : Promise.resolve({ data: [] }),
+    invoiceIds.length ? supabase.from("invoices").select("id, invoice_number").in("id", invoiceIds) : Promise.resolve({ data: [] }),
+  ]);
 
   const cusMap = new Map<string, string>(
     ((cusRows || []) as { id: string; company_name: string }[]).map((c) => [c.id, c.company_name])
@@ -46,7 +51,7 @@ export async function getRefunds(
     ((invRows || []) as { id: string; invoice_number: string }[]).map((i) => [i.id, i.invoice_number])
   );
 
-  return ((rows || []) as Record<string, unknown>[]).map((r) => ({
+  return refundRows.map((r) => ({
     id: String(r.id),
     refundNumber: String(r.refund_number),
     invoiceId: String(r.invoice_id),

@@ -4,13 +4,15 @@ import type { CalendarEventEntity } from "@/types/admin";
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
 
-export async function getCalendarEvents(): Promise<CalendarEventEntity[]> {
+export async function getCalendarEvents(customerId?: string): Promise<CalendarEventEntity[]> {
   const { supabase } = await requireAdminSession();
 
-  const { data, error } = await supabase
+  let query = supabase
     .from("calendar_events")
     .select("*")
     .order("event_date", { ascending: true });
+  if (customerId) query = query.eq("customer_id", customerId);
+  const { data, error } = await query;
 
   if (error) throw new Error(`Failed to fetch calendar events: ${error.message}`);
 

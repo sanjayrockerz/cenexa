@@ -55,7 +55,7 @@ export async function recordAudit(entry: AuditEntry): Promise<void> {
   }
 }
 
-export async function getAuditLogs(limit = 100) {
+export async function getAuditLogs(limit = 100, entityId?: string) {
   const session = await getAdminSession();
   if (!session) {
     throw new Error("Unauthorized: Administrator authentication required.");
@@ -66,11 +66,13 @@ export async function getAuditLogs(limit = 100) {
     throw new Error("Supabase admin client is not configured.");
   }
 
-  const { data, error } = await supabase
+  let query = supabase
     .from("audit_logs")
-    .select("*")
+    .select("id, actor_email, action, entity_type, entity_id, metadata, created_at")
     .order("created_at", { ascending: false })
     .limit(limit);
+  if (entityId) query = query.eq("entity_id", entityId);
+  const { data, error } = await query;
 
   if (error) {
     throw new Error(`Failed to fetch audit logs: ${error.message}`);

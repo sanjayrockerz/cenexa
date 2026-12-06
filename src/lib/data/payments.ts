@@ -20,7 +20,8 @@ const recordPaymentSchema = z.object({
 export type RecordPaymentInput = z.infer<typeof recordPaymentSchema>;
 
 export async function getPayments(
-  division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT"
+  division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT",
+  customerId?: string
 ): Promise<PaymentEntity[]> {
   const { supabase } = await requireAdminSession();
 
@@ -33,22 +34,22 @@ export async function getPayments(
   if (division && division !== "COMBINED") {
     query = query.eq("business_division", division);
   }
+  if (customerId) query = query.eq("customer_id", customerId);
 
-  const [{ data: rows, error }, { data: cusRows }, { data: invRows }] = await Promise.all([
-    query,
-    supabase.from("customers").select("id, company_name"),
-    supabase.from("invoices").select("id, invoice_number"),
-  ]);
-
+  const { data: rows, error } = await query;
   if (error) {
     throw new Error(`Failed to fetch payments: ${error.message}`);
   }
 
   const paymentRows = (rows || []) as Record<string, unknown>[];
   const paymentIds = paymentRows.map((row) => String(row.id));
-  const { data: advanceLinks, error: advanceLinkError } = paymentIds.length
-    ? await supabase.from("advance_instalments").select("payment_id, advance_id").in("payment_id", paymentIds)
-    : { data: [], error: null };
+  const customerIds = [...new Set(paymentRows.map((row) => String(row.customer_id)))];
+  const invoiceIds = [...new Set(paymentRows.map((row) => row.invoice_id ? String(row.invoice_id) : "").filter(Boolean))];
+  const [{ data: cusRows }, { data: invRows }, { data: advanceLinks, error: advanceLinkError }] = await Promise.all([
+    customerIds.length ? supabase.from("customers").select("id, company_name").in("id", customerIds) : Promise.resolve({ data: [] }),
+    invoiceIds.length ? supabase.from("invoices").select("id, invoice_number").in("id", invoiceIds) : Promise.resolve({ data: [] }),
+    paymentIds.length ? supabase.from("advance_instalments").select("payment_id, advance_id").in("payment_id", paymentIds) : Promise.resolve({ data: [], error: null }),
+  ]);
   if (advanceLinkError) throw new Error(`Failed to load advance receipt links: ${advanceLinkError.message}`);
   const advanceIds = [...new Set((advanceLinks || []).map((row) => String(row.advance_id)))];
   const { data: advances, error: advancesError } = advanceIds.length
@@ -112,7 +113,7 @@ export async function recordPayment(input: RecordPaymentInput): Promise<PaymentE
     },
   });
 
-  const payments = await getPayments();
+  const payments = await getPayments(undefined, parsed.customerId);
   const payment = payments.find((p) => p.id === String(paymentId));
   if (!payment) throw new Error("Payment was committed but could not be retrieved.");
   return payment;

@@ -125,6 +125,10 @@ export default function AgreementsPage() {
     setJobs(jobList);
   }, [search, status]);
 
+  const refreshAgreementList = useCallback(async () => {
+    setAgreements(await getAgreements({ status, search }));
+  }, [search, status]);
+
   useEffect(() => {
     load().catch((e) => setError(e instanceof Error ? e.message : "Could not load agreements."));
   }, [load]);
@@ -236,10 +240,10 @@ export default function AgreementsPage() {
         setError(result.error || "Could not create agreement. Your entries are preserved; retry safely.");
         return;
       }
-      setMessage(`Agreement ${result.agreement?.agreementCode || "created"} saved as draft.`);
+      setMessage(`Agreement ${result.agreementCode || "created"} saved as draft.`);
       createRequestKey.current = null;
       setOpen(false);
-      await load();
+      await refreshAgreementList();
     } catch (saveError) {
       setError(saveError instanceof Error ? `${saveError.message}. Your entries are preserved; retry safely.` : "Could not save agreement. Your entries are preserved; retry safely.");
     } finally {
@@ -255,7 +259,7 @@ export default function AgreementsPage() {
     if (!result.success) setError(result.error || "Billing run failed.");
     else {
       setMessage(`${result.generated} billable occurrence(s) generated safely.`);
-      await load();
+      await refreshAgreementList();
     }
   }
 
@@ -266,7 +270,7 @@ export default function AgreementsPage() {
     if (!result.success) setError(result.error || "Amendment failed.");
     else {
       setMessage(`${a.agreementCode} amended to version ${result.versionNumber}.`);
-      await load();
+      await refreshAgreementList();
     }
   }
 
@@ -277,7 +281,7 @@ export default function AgreementsPage() {
     if (!result.success) setError(result.error || "Renewal failed.");
     else {
       setMessage(`${a.agreementCode} renewed through ${result.endDate}.`);
-      await load();
+      await refreshAgreementList();
     }
   }
 
@@ -295,7 +299,7 @@ export default function AgreementsPage() {
     setMessage(`Agreement ${ownerModalAgreement.agreementCode} owner reassigned.`);
     setOwnerModalAgreement(null);
     setOwnerReason("");
-    await load();
+    await refreshAgreementList();
   }
 
   return (
@@ -448,7 +452,7 @@ export default function AgreementsPage() {
                                 const result = await invoiceBillingOccurrence(eligible.id);
                                 if (!result.success) setError(result.error || "Invoice creation failed.");
                                 else setMessage("Invoice draft created from commercial occurrence.");
-                                await load();
+                                await refreshAgreementList();
                               }}
                               className="rounded-lg p-2 text-indigo-600 hover:bg-indigo-50"
                             >
@@ -482,7 +486,7 @@ export default function AgreementsPage() {
                               onClick={async () => {
                                 const result = await transitionAgreement(a.id, "ACTIVE");
                                 if (!result.success) setError(result.error || "Activation failed.");
-                                await load();
+                                await refreshAgreementList();
                               }}
                               className="rounded-lg p-2 text-emerald-600 hover:bg-emerald-50"
                             >
@@ -494,7 +498,7 @@ export default function AgreementsPage() {
                               title="Pause agreement"
                               onClick={async () => {
                                 await transitionAgreement(a.id, "PAUSED");
-                                await load();
+                                await refreshAgreementList();
                               }}
                               className="rounded-lg p-2 text-amber-600 hover:bg-amber-50"
                             >
@@ -524,7 +528,7 @@ export default function AgreementsPage() {
                                 title="Cancel agreement"
                                 onClick={async () => {
                                   await transitionAgreement(a.id, "CANCELLED");
-                                  await load();
+                                  await refreshAgreementList();
                                 }}
                                 className="rounded-lg p-2 text-rose-600 hover:bg-rose-50"
                               >

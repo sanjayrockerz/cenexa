@@ -25,12 +25,17 @@ export interface ReferralCommissionEvent {
   createdAt: string;
 }
 
-export async function getReferralPartners(): Promise<ExtendedReferralPartnerEntity[]> {
+export async function getReferralPartners(referredCustomerId?: string): Promise<ExtendedReferralPartnerEntity[]> {
   const { supabase } = await requireAdminSession();
 
+  let query = supabase.from("referral_partners").select("*").order("created_at", { ascending: false });
+  if (referredCustomerId) query = query.eq("referred_customer_id", referredCustomerId);
+
   const [{ data: rows, error }, { data: cusRows }] = await Promise.all([
-    supabase.from("referral_partners").select("*").order("created_at", { ascending: false }),
-    supabase.from("customers").select("id, company_name"),
+    query,
+    referredCustomerId
+      ? supabase.from("customers").select("id, company_name").eq("id", referredCustomerId)
+      : supabase.from("customers").select("id, company_name"),
   ]);
 
   if (error) throw new Error(`Failed to fetch referral partners: ${error.message}`);
@@ -80,6 +85,7 @@ export async function createReferralPartner(input: {
   effectiveFrom?: string;
   effectiveTo?: string;
   earnedPaise?: number;
+  idempotencyKey?: string;
 }): Promise<ExtendedReferralPartnerEntity> {
   const { supabase } = await requireAdminSession();
   if (!input.partnerName.trim()) throw new Error("Referral partner name is required.");
@@ -94,6 +100,16 @@ export async function createReferralPartner(input: {
   }
   if (input.policyType === "CAPPED" && (!input.capPaise || input.capPaise <= 0)) {
     throw new Error("A positive cap is required for capped commission policies.");
+  }
+  if (input.idempotencyKey) {
+    const { data: existing } = await supabase.from("referral_partners").select("id")
+      .eq("idempotency_key", input.idempotencyKey).maybeSingle();
+    if (existing) {
+      const list = await getReferralPartners();
+      const replay = list.find((partner) => partner.id === String((existing as { id: string }).id));
+      if (replay) return replay;
+      throw new Error("Referral partner was saved, but could not be reloaded. Refresh before retrying.");
+    }
   }
   const partnerCode = await generateNextCode(supabase, "referral_partners", "partner_code", "REF-");
   const initialEarned = input.earnedPaise ?? 0;
@@ -118,11 +134,23 @@ export async function createReferralPartner(input: {
       paid_paise: 0,
       balance_paise: initialEarned,
       status: "ACTIVE",
+      idempotency_key: input.idempotencyKey || null,
     } as never)
     .select("*")
     .single();
 
-  if (error || !data) throw new Error(error?.message || "Failed to create referral partner.");
+  if (error || !data) {
+    if (error?.code === "23505" && input.idempotencyKey) {
+      const { data: existing } = await supabase.from("referral_partners").select("id")
+        .eq("idempotency_key", input.idempotencyKey).maybeSingle();
+      if (existing) {
+        const list = await getReferralPartners();
+        const replay = list.find((partner) => partner.id === String((existing as { id: string }).id));
+        if (replay) return replay;
+      }
+    }
+    throw new Error(error?.message || "Failed to create referral partner.");
+  }
 
   const id = String((data as { id: string }).id);
   await recordAudit({ action: "CREATE_REFERRAL_PARTNER", entityType: "REFERRAL", entityId: id });
@@ -339,7 +367,8 @@ export async function recordReferralPayout(
   partnerId: string,
   amountPaise: number,
   paymentMode: string,
-  referenceNote?: string
+  referenceNote?: string,
+  idempotencyKey?: string
 ): Promise<ExtendedReferralPartnerEntity | null> {
   const { supabase } = await requireAdminSession();
 
@@ -348,6 +377,7 @@ export async function recordReferralPayout(
     p_amount_paise: amountPaise,
     p_payment_mode: paymentMode,
     p_reference_note: referenceNote?.trim() || null,
+    p_idempotency_key: idempotencyKey || null,
   } as never);
 
   if (error) {

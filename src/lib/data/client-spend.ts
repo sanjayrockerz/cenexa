@@ -13,16 +13,22 @@ export interface ExtendedClientSpendEntity extends ClientSpendEntity {
   receiptPath?: string;
 }
 
-export async function getClientSpends(): Promise<ExtendedClientSpendEntity[]> {
+export async function getClientSpends(customerId?: string): Promise<ExtendedClientSpendEntity[]> {
   const { supabase } = await requireAdminSession();
 
-  const [{ data: rows, error }, { data: cusRows }, { data: invRows }] = await Promise.all([
-    supabase.from("client_spends").select("*").order("spend_date", { ascending: false }),
-    supabase.from("customers").select("id, company_name"),
-    supabase.from("invoices").select("id, invoice_number"),
-  ]);
+  let query = supabase.from("client_spends").select("*").order("spend_date", { ascending: false });
+  if (customerId) query = query.eq("customer_id", customerId);
 
+  const { data: rows, error } = await query;
   if (error) throw new Error(`Failed to fetch client ad spends: ${error.message}`);
+
+  const spendRows = (rows || []) as Record<string, unknown>[];
+  const customerIds = [...new Set(spendRows.map((row) => String(row.customer_id)))];
+  const invoiceIds = [...new Set(spendRows.map((row) => row.re_billed_invoice_id ? String(row.re_billed_invoice_id) : "").filter(Boolean))];
+  const [{ data: cusRows }, { data: invRows }] = await Promise.all([
+    customerIds.length ? supabase.from("customers").select("id, company_name").in("id", customerIds) : Promise.resolve({ data: [] }),
+    invoiceIds.length ? supabase.from("invoices").select("id, invoice_number").in("id", invoiceIds) : Promise.resolve({ data: [] }),
+  ]);
 
   const cusMap = new Map<string, string>(
     ((cusRows || []) as { id: string; company_name: string }[]).map((c) => [c.id, c.company_name])
@@ -31,7 +37,7 @@ export async function getClientSpends(): Promise<ExtendedClientSpendEntity[]> {
     ((invRows || []) as { id: string; invoice_number: string }[]).map((i) => [i.id, i.invoice_number])
   );
 
-  return ((rows || []) as Record<string, unknown>[]).map((r) => {
+  return spendRows.map((r) => {
     const amt = Number(r.amount_paise || 0);
     const recovered = Number(r.recovered_paise || 0);
     return {

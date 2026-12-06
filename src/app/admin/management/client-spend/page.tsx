@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
 import { NumericInput } from "@/components/ui/numeric-input";
 import { formatPaise, rupeesToPaise, ClientSpendEntity, CustomerEntity, InvoiceEntity } from "@/types/admin";
@@ -16,6 +16,7 @@ import { getInvoices } from "@/lib/data/invoices";
 import { Plus, CheckCircle2, FileText, AlertTriangle, X, ArrowUpRight, Download } from "lucide-react";
 
 export default function ClientSpendPage() {
+  const recoveryRequestKey = useRef<string | null>(null);
   const [spends, setSpends] = useState<ExtendedClientSpendEntity[]>([]);
   const [customers, setCustomers] = useState<CustomerEntity[]>([]);
   const [invoices, setInvoices] = useState<InvoiceEntity[]>([]);
@@ -179,8 +180,9 @@ export default function ClientSpendPage() {
         spendId: recoverySpend.id,
         amountPaise: rupeesToPaise(recoveryRupees),
         referenceNote: recoveryNote || undefined,
-        idempotencyKey: `rec-${recoverySpend.id}-${recoveryRupees}-${Date.now()}`,
+        idempotencyKey: recoveryRequestKey.current || (recoveryRequestKey.current = crypto.randomUUID()),
       });
+      recoveryRequestKey.current = null;
       setRecoverySpend(null);
       setRecoveryNote("");
       await loadData();

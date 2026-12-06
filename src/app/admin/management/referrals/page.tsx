@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
 import { formatPaise, rupeesToPaise, ReferralPartnerEntity, CustomerEntity } from "@/types/admin";
 import {
@@ -41,6 +41,8 @@ export default function ReferralsPage() {
   const [payoutRupees, setPayoutRupees] = useState(5000);
   const [payoutMode, setPayoutMode] = useState<"UPI" | "BANK_TRANSFER" | "CASH">("UPI");
   const [payoutNote, setPayoutNote] = useState("");
+  const payoutRequestKey = useRef<string | null>(null);
+  const partnerRequestKey = useRef<string | null>(null);
 
   const loadData = async () => {
     setLoading(true);
@@ -53,13 +55,26 @@ export default function ReferralsPage() {
       setPartners(data);
       setCustomers(customerResult.customers);
       setMonthlySummary(summary);
+      return data;
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadData();
+    loadData().then((data) => {
+      const params = new URLSearchParams(window.location.search);
+      const partnerId = params.get("partnerId");
+      if (params.get("action") !== "payout" || !partnerId) return;
+      const partner = data.find((item) => item.id === partnerId && item.balancePaise > 0);
+      if (!partner) return;
+      setSelectedPartnerId(partner.id);
+      setPayoutRupees(partner.balancePaise / 100);
+      setPayoutNote(`Commission settlement for ${partner.partnerCode}`);
+      setIsPayoutOpen(true);
+    }).catch((error) => {
+      setActionError(error instanceof Error ? error.message : "Could not load referral payout details.");
+    });
   }, []);
 
   const handleCreatePartner = async (e: React.FormEvent) => {
@@ -79,7 +94,9 @@ export default function ReferralsPage() {
         commissionValue: commissionVal,
         policyType,
         capPaise: policyType === "CAPPED" ? rupeesToPaise(capRupees) : undefined,
+        idempotencyKey: partnerRequestKey.current || (partnerRequestKey.current = crypto.randomUUID()),
       });
+      partnerRequestKey.current = null;
       setPartners((current) => [created, ...current]);
       setIsAddPartnerOpen(false);
       setPartnerName("");
@@ -105,8 +122,10 @@ export default function ReferralsPage() {
         selectedPartnerId,
         rupeesToPaise(payoutRupees),
         payoutMode,
-        payoutNote || "Commission settlement"
+        payoutNote || "Commission settlement",
+        payoutRequestKey.current || (payoutRequestKey.current = crypto.randomUUID())
       );
+      payoutRequestKey.current = null;
       if (updated) setPartners((current) => current.map((p) => (p.id === updated.id ? updated : p)));
       setIsPayoutOpen(false);
       setSelectedPartnerId("");

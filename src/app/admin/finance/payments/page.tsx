@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { CreditCard, Plus, ArrowDownLeft } from "lucide-react";
 import { PaymentEntity, CustomerEntity, InvoiceEntity, formatPaise, rupeesToPaise } from "@/types/admin";
 import { getPayments, recordPayment, RecordPaymentInput } from "@/lib/data/payments";
@@ -29,6 +29,7 @@ export default function PaymentsPage() {
   >("DIRECT_INVOICE");
   const [refNote, setRefNote] = useState("");
   const [isRecording, setIsRecording] = useState(false);
+  const recordRequestKey = useRef<string | null>(null);
 
   const loadData = async () => {
     const [pays, custs, invs] = await Promise.all([getPayments(division), getCustomers(), getInvoices({ division })]);
@@ -97,7 +98,7 @@ export default function PaymentsPage() {
       paymentDate: new Date().toISOString().split("T")[0],
       referenceNote: refNote,
       allocationType,
-      idempotencyKey: `payment-ui-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+      idempotencyKey: recordRequestKey.current || (recordRequestKey.current = crypto.randomUUID()),
     };
 
     try {
@@ -105,6 +106,7 @@ export default function PaymentsPage() {
         ...payload,
         allocationType: invoiceId ? "DIRECT_INVOICE" : allocationType,
       });
+      recordRequestKey.current = null;
       setIsModalOpen(false);
       await loadData();
     } finally {

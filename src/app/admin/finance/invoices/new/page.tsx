@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -95,6 +95,8 @@ export default function NewInvoiceWorkspacePage() {
   const [notes, setNotes] = useState("Payment due within 14 days of invoice date.");
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submitLock = useRef(false);
+  const invoiceRequestKey = useRef<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [customFields, setCustomFields] = useState<Record<string, string>>({});
 
@@ -279,6 +281,7 @@ export default function NewInvoiceWorkspacePage() {
   const balancePayable = Math.max(0, invoiceTotal - advanceApplied);
 
   const handleSave = async (status: "DRAFT" | "ISSUED") => {
+    if (submitLock.current) return;
     setErrorMessage(null);
     if (!selectedCustomerId) {
       setErrorMessage("Please select a customer for this invoice.");
@@ -289,12 +292,14 @@ export default function NewInvoiceWorkspacePage() {
       return;
     }
 
+    submitLock.current = true;
     setIsSubmitting(true);
 
     try {
       const division = selectedCustomer?.businessDivisions?.[0] || "WEB_DEV";
 
       const payload = {
+        idempotencyKey: invoiceRequestKey.current || (invoiceRequestKey.current = crypto.randomUUID()),
         customerId: selectedCustomerId,
         projectId: selectedProjectId || undefined,
         agreementId: selectedAgreementId || undefined,
@@ -356,6 +361,7 @@ export default function NewInvoiceWorkspacePage() {
       setErrorMessage(msg);
     } finally {
       setIsSubmitting(false);
+      submitLock.current = false;
     }
   };
 

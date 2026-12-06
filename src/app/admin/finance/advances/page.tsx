@@ -1,14 +1,17 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { Clock, Plus, CheckCircle2, AlertCircle, ChevronDown, ChevronRight, Check, Pencil } from "lucide-react";
+import { Clock, Plus, CheckCircle2, AlertCircle, ChevronDown, ChevronRight, Check, Pencil, AlertTriangle } from "lucide-react";
 import { AdvanceOrderEntity, CustomerEntity, formatPaise, rupeesToPaise } from "@/types/admin";
 import {
   getAdvanceOrders,
   createAdvanceOrder,
+  getAdvanceRelationshipOptions,
   markAdvanceInstalmentPaid,
+  correctDuplicateAdvanceReceipt,
   editAdvanceOrder,
   CreateAdvanceOrderInput,
+  AdvanceRelationshipOptions,
 } from "@/lib/data/advances";
 import { getCustomers } from "@/lib/data/customers";
 import { NumericInput } from "@/components/ui/numeric-input";
@@ -24,6 +27,10 @@ export default function AdvancesPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
   const [businessDivision, setBusinessDivision] = useState<"WEB_DEV" | "DIGITAL_MKT">("DIGITAL_MKT");
+  const [projectId, setProjectId] = useState("");
+  const [agreementId, setAgreementId] = useState("");
+  const [relationshipOptions, setRelationshipOptions] = useState<AdvanceRelationshipOptions>({ projects: [], agreements: [] });
+  const [relationshipOptionsError, setRelationshipOptionsError] = useState<string | null>(null);
   const [totalOrderRupees, setTotalOrderRupees] = useState(0);
   const [depositRupees, setDepositRupees] = useState(0);
   const [depositDueDate, setDepositDueDate] = useState(new Date().toISOString().split("T")[0]);
@@ -47,6 +54,10 @@ export default function AdvancesPage() {
   const [editReason, setEditReason] = useState("");
   const [editPendingInsts, setEditPendingInsts] = useState<{ amountRupees: number; dueDate: string }[]>([]);
   const [editError, setEditError] = useState<string | null>(null);
+  const [correctionTarget, setCorrectionTarget] = useState<{ advanceId: string; advanceNumber: string; paymentId: string; amountPaise: number } | null>(null);
+  const [correctionReason, setCorrectionReason] = useState("");
+  const [correctionError, setCorrectionError] = useState<string | null>(null);
+  const [isCorrectingDuplicate, setIsCorrectingDuplicate] = useState(false);
 
   const loadData = async () => {
     const [advData, cusData] = await Promise.all([getAdvanceOrders(division), getCustomers()]);
@@ -71,20 +82,34 @@ export default function AdvancesPage() {
     }
   }, [division]);
 
+  useEffect(() => {
+    if (!isModalOpen || !selectedCustomerId) return;
+    let cancelled = false;
+    setRelationshipOptionsError(null);
+    getAdvanceRelationshipOptions(selectedCustomerId)
+      .then((options) => { if (!cancelled) setRelationshipOptions(options); })
+      .catch((error) => { if (!cancelled) setRelationshipOptionsError(error instanceof Error ? error.message : "Could not load linked projects and agreements."); });
+    return () => { cancelled = true; };
+  }, [isModalOpen, selectedCustomerId]);
+
   const filteredAdvances = advances.filter((a) => {
     if (statusFilter !== "ALL" && a.status !== statusFilter) return false;
     return true;
   });
 
-  const activeAdvances = filteredAdvances.filter((advance) => advance.status !== "CANCELLED");
-  const totalOrderValuePaise = activeAdvances.reduce((acc, curr) => acc + curr.totalOrderValuePaise, 0);
-  const totalReceivedPaise = activeAdvances.reduce((acc, curr) => acc + curr.receivedPaise, 0);
-  const totalBalancePaise = activeAdvances.reduce((acc, curr) => acc + curr.balancePaise, 0);
+  const openAdvances = filteredAdvances.filter((advance) => advance.status === "OPEN" || advance.status === "PARTLY_PAID");
+  const totalOrderValuePaise = openAdvances.reduce((acc, curr) => acc + curr.totalOrderValuePaise, 0);
+  const totalReceivedPaise = filteredAdvances
+    .filter((advance) => advance.status !== "CANCELLED")
+    .reduce((acc, curr) => acc + curr.receivedPaise, 0);
+  const totalBalancePaise = openAdvances.reduce((acc, curr) => acc + curr.balancePaise, 0);
 
   const openNewAdvance = () => {
     setCreateError(null);
     setDepositReceived(false);
     setDepositReference("");
+    setProjectId("");
+    setAgreementId("");
     setFutureInstalments([{ amountRupees: Math.max(0, totalOrderRupees - depositRupees), dueDate: balanceDueDate }]);
     createRequestKey.current = null;
     setIsModalOpen(true);
@@ -103,6 +128,8 @@ export default function AdvancesPage() {
     const payload: CreateAdvanceOrderInput = {
       idempotencyKey: createRequestKey.current || (createRequestKey.current = crypto.randomUUID()),
       customerId: selectedCustomerId,
+      projectId: projectId || undefined,
+      agreementId: agreementId || undefined,
       businessDivision,
       totalOrderValuePaise: rupeesToPaise(totalOrderRupees),
       initialReceiptReference: depositReference,
@@ -144,6 +171,27 @@ export default function AdvancesPage() {
     await loadData();
   };
 
+  const handleCorrectDuplicate = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!correctionTarget || isCorrectingDuplicate) return;
+    setIsCorrectingDuplicate(true);
+    setCorrectionError(null);
+    try {
+      await correctDuplicateAdvanceReceipt({
+        advanceId: correctionTarget.advanceId,
+        paymentId: correctionTarget.paymentId,
+        reason: correctionReason,
+      });
+      setCorrectionTarget(null);
+      setCorrectionReason("");
+      await loadData();
+    } catch (error) {
+      setCorrectionError(error instanceof Error ? error.message : "Duplicate advance correction failed.");
+    } finally {
+      setIsCorrectingDuplicate(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Top Banner */}
@@ -173,7 +221,7 @@ export default function AdvancesPage() {
         <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
           <div className="text-[11px] font-semibold text-slate-400">Total Advance Orders</div>
           <div className="text-xl font-bold font-mono text-[#0B1F40] mt-1">{formatPaise(totalOrderValuePaise)}</div>
-          <div className="text-[10px] text-slate-400 mt-1">{filteredAdvances.length} active orders</div>
+          <div className="text-[10px] text-slate-400 mt-1">{openAdvances.length} open orders</div>
         </div>
         <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
           <div className="text-[11px] font-semibold text-slate-400">Advance Collected</div>
@@ -282,7 +330,7 @@ export default function AdvancesPage() {
                     </div>
                     {adv.nextDueDate && (
                       <div className="text-[11px] text-amber-600 font-semibold mt-0.5 flex items-center gap-1">
-                        <AlertCircle size={12} /> Next Instalment Due: {adv.nextDueDate}
+                        <AlertCircle size={12} /> Next unpaid: {adv.nextDueAmountPaise === undefined ? "" : `${formatPaise(adv.nextDueAmountPaise)} on `}{adv.nextDueDate}
                       </div>
                     )}
                   </div>
@@ -353,9 +401,20 @@ export default function AdvancesPage() {
                         </div>
 
                         {inst.status === "PAID" ? (
-                          <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600">
-                            <CheckCircle2 size={14} /> Settled
-                          </span>
+                          <div className="flex items-center gap-3">
+                            <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600">
+                              <CheckCircle2 size={14} /> Settled
+                            </span>
+                            {inst.paymentId && adv.status !== "CANCELLED" && <button
+                              type="button"
+                              onClick={() => {
+                                setCorrectionTarget({ advanceId: adv.id, advanceNumber: adv.advanceNumber, paymentId: inst.paymentId!, amountPaise: inst.amountPaise });
+                                setCorrectionReason("");
+                                setCorrectionError(null);
+                              }}
+                              className="text-[11px] font-semibold text-rose-700 hover:underline"
+                            >Correct duplicate receipt</button>}
+                          </div>
                         ) : inst.status === "REVERSED" || inst.status === "CANCELLED" ? (
                           <span className="text-xs font-semibold text-slate-400">{inst.status}</span>
                         ) : (
@@ -520,6 +579,29 @@ export default function AdvancesPage() {
         </div>
       )}
 
+      {correctionTarget && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/55 p-4" role="dialog" aria-modal="true" aria-labelledby="duplicate-advance-title">
+          <form onSubmit={handleCorrectDuplicate} className="w-full max-w-lg space-y-4 rounded-2xl border border-rose-200 bg-white p-6 shadow-2xl">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="mt-0.5 text-rose-600" size={20} />
+              <div>
+                <h2 id="duplicate-advance-title" className="text-base font-bold text-slate-900">Audited duplicate advance correction</h2>
+                <p className="mt-1 text-xs leading-5 text-slate-600">This will reverse the linked {formatPaise(correctionTarget.amountPaise)} receipt and cancel {correctionTarget.advanceNumber}, preserving both records and the audit trail. It does not create a cash refund.</p>
+              </div>
+            </div>
+            <div className="rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-900">Use only when this receipt never reached the company bank. Existing invoice allocations, multiple paid instalments, or non-matching amounts cause the server to reject the correction.</div>
+            {correctionError && <p role="alert" className="text-xs font-semibold text-rose-700">{correctionError}</p>}
+            <label className="block text-xs font-semibold text-slate-700">Audit reason (minimum 12 characters)
+              <textarea required minLength={12} value={correctionReason} onChange={(event) => setCorrectionReason(event.target.value)} className="mt-1 min-h-20 w-full rounded-lg border border-slate-300 p-3 font-normal" placeholder="For example: duplicate created after repeat click; second transfer was not received." />
+            </label>
+            <div className="flex justify-end gap-2">
+              <button type="button" disabled={isCorrectingDuplicate} onClick={() => setCorrectionTarget(null)} className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold">Cancel</button>
+              <button type="submit" disabled={isCorrectingDuplicate || correctionReason.trim().length < 12} className="rounded-lg bg-rose-700 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{isCorrectingDuplicate ? "Applying audited correction…" : `Reverse receipt and cancel ${correctionTarget.advanceNumber}`}</button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {/* Create Advance Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
@@ -536,6 +618,8 @@ export default function AdvancesPage() {
                     onChange={(e) => {
                       const customerId = e.target.value;
                       setSelectedCustomerId(customerId);
+                      setProjectId("");
+                      setAgreementId("");
                       const allowed = customers.find((customer) => customer.id === customerId)?.businessDivisions || [];
                       if (allowed.length && !allowed.includes(businessDivision)) setBusinessDivision(allowed[0]);
                     }}
@@ -560,6 +644,28 @@ export default function AdvancesPage() {
                     ))}
                   </select>
                 </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Linked project (optional)</label>
+                  <select value={projectId} onChange={(event) => setProjectId(event.target.value)} className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white">
+                    <option value="">No project link</option>
+                    {relationshipOptions.projects.filter((project) => project.businessDivision === businessDivision).map((project) => (
+                      <option key={project.id} value={project.id}>{project.code} · {project.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Linked agreement (optional)</label>
+                  <select value={agreementId} onChange={(event) => setAgreementId(event.target.value)} className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white">
+                    <option value="">No agreement link</option>
+                    {relationshipOptions.agreements.filter((agreement) => agreement.businessDivision === businessDivision).map((agreement) => (
+                      <option key={agreement.id} value={agreement.id}>{agreement.agreementCode} · {agreement.name}</option>
+                    ))}
+                  </select>
+                </div>
+                {relationshipOptionsError && <p className="col-span-2 text-xs text-rose-600" role="alert">{relationshipOptionsError}</p>}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -625,7 +731,11 @@ export default function AdvancesPage() {
                 <div><label className="block text-xs font-medium text-slate-600 mb-1">Instalment {index + 1} due date</label><input type="date" value={instalment.dueDate} onChange={(event) => setFutureInstalments((items) => items.map((item, i) => i === index ? { ...item, dueDate: event.target.value } : item))} className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200" /></div>
               </div>)}
               <button type="button" onClick={() => setFutureInstalments((items) => [...items, { amountRupees: 0, dueDate: balanceDueDate }])} className="text-xs font-semibold text-[#124BFF]">+ Add another scheduled instalment</button>
-              <div className="rounded-xl bg-blue-50 px-4 py-3 text-xs text-blue-900 flex justify-between gap-4"><span>Scheduled order value: {formatPaise(rupeesToPaise(depositRupees + futureInstalments.reduce((sum, item) => sum + item.amountRupees, 0)))}</span><span>Actual received: {formatPaise(depositReceived ? rupeesToPaise(depositRupees) : 0)}</span></div>
+              <div className="rounded-xl bg-blue-50 px-4 py-3 text-xs text-blue-900 grid gap-2 sm:grid-cols-3">
+                <span>Scheduled order value: <strong>{formatPaise(rupeesToPaise(depositRupees + futureInstalments.reduce((sum, item) => sum + item.amountRupees, 0)))}</strong></span>
+                <span>Remaining to schedule: <strong>{formatPaise(rupeesToPaise(Math.max(0, totalOrderRupees - depositRupees - futureInstalments.reduce((sum, item) => sum + item.amountRupees, 0))))}</strong></span>
+                <span>Actual received: <strong>{formatPaise(depositReceived ? rupeesToPaise(depositRupees) : 0)}</strong></span>
+              </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Order Notes</label>

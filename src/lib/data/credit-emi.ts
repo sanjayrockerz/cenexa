@@ -32,7 +32,8 @@ export interface CreditAgingReport {
 }
 
 export async function getEmiPlans(
-  division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT"
+  division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT",
+  customerId?: string
 ): Promise<EmiPlanEntity[]> {
   const { supabase } = await requireAdminSession();
 
@@ -40,14 +41,22 @@ export async function getEmiPlans(
   if (division && division !== "COMBINED") {
     query = query.eq("business_division", division);
   }
+  if (customerId) query = query.eq("customer_id", customerId);
 
-  const [{ data: rows, error }, { data: cusRows }, { data: instRows }] = await Promise.all([
+  const [{ data: rows, error }, { data: cusRows }] = await Promise.all([
     query,
-    supabase.from("customers").select("id, company_name"),
-    supabase.from("emi_instalments").select("*").order("instalment_number", { ascending: true }),
+    customerId
+      ? supabase.from("customers").select("id, company_name").eq("id", customerId)
+      : supabase.from("customers").select("id, company_name"),
   ]);
 
   if (error) throw new Error(`Failed to fetch EMI plans: ${error.message}`);
+
+  const planIds = ((rows || []) as Record<string, unknown>[]).map((row) => String(row.id));
+  const { data: instRows, error: instalmentError } = planIds.length
+    ? await supabase.from("emi_instalments").select("*").in("emi_id", planIds).order("instalment_number", { ascending: true })
+    : { data: [] };
+  if (instalmentError) throw new Error(`Failed to fetch EMI instalments: ${instalmentError.message}`);
 
   const cusMap = new Map<string, string>(
     ((cusRows || []) as { id: string; company_name: string }[]).map((c) => [c.id, c.company_name])

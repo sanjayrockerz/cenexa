@@ -104,11 +104,15 @@ export async function getAgreements(options?: { status?: string; customerId?: st
   const { supabase } = await requireAdminSession();
   const db = supabase as Db;
   let query = db.from("commercial_agreements").select("*").order("created_at", { ascending: false });
+  let customerQuery = db.from("customers").select("id, company_name");
   if (options?.status && options.status !== "ALL") query = query.eq("status", options.status);
-  if (options?.customerId) query = query.eq("customer_id", options.customerId);
+  if (options?.customerId) {
+    query = query.eq("customer_id", options.customerId);
+    customerQuery = customerQuery.eq("id", options.customerId);
+  }
   const [{ data: agreements, error }, { data: customers }] = await Promise.all([
     query,
-    db.from("customers").select("id, company_name"),
+    customerQuery,
   ]);
   if (error) throw new Error(`Failed to fetch agreements: ${error.message}`);
   const agreementIds = (agreements || []).map((a: any) => String(a.id));
@@ -167,7 +171,7 @@ export async function getAgreements(options?: { status?: string; customerId?: st
   return result;
 }
 
-export async function createAgreement(input: AgreementInput): Promise<{ success: boolean; agreement?: CommercialAgreementEntity; error?: string }> {
+export async function createAgreement(input: AgreementInput): Promise<{ success: boolean; agreementId?: string; agreementCode?: string; error?: string }> {
   const parsed = agreementSchema.safeParse(input);
   if (!parsed.success) return { success: false, error: parsed.error.issues[0]?.message || "Invalid agreement" };
   const { supabase, session } = await requireAdminSession();
@@ -206,7 +210,7 @@ export async function createAgreement(input: AgreementInput): Promise<{ success:
   const { data: created, error: lookupError } = await db.from("commercial_agreements").select("id, agreement_code").eq("id", agreementId).single();
   if (lookupError || !created) return { success: false, error: "Agreement was saved but could not be reloaded. Refresh the agreement list." };
   if (!result.replayed) await recordAudit({ action: "CREATE_AGREEMENT", entityType: "AGREEMENT", entityId: String(created.id), metadata: { agreementCode: created.agreement_code } });
-  return { success: true, agreement: (await getAgreements({ search: created.agreement_code }))[0] };
+  return { success: true, agreementId, agreementCode: String(created.agreement_code) };
 }
 
 export async function transitionAgreement(id: string, status: "ACTIVE" | "PAUSED" | "CANCELLED" | "EXPIRED"): Promise<{ success: boolean; error?: string }> {

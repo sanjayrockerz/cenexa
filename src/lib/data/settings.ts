@@ -45,6 +45,7 @@ function mapSettingsRow(row: Record<string, unknown>): AgencySettingsEntity {
     defaultGstRate: Number(row.default_gst_rate ?? 18),
     defaultPaymentTermsDays: Number(row.default_payment_terms_days ?? 15),
     reminderLeadDays: Number(row.reminder_lead_days ?? 3),
+    overdueEscalationDays: Number(row.overdue_escalation_days ?? 35),
     popupAlarmEnabled: row.popup_alarm_enabled === undefined ? true : Boolean(row.popup_alarm_enabled),
     soundAlarmEnabled: row.sound_alarm_enabled === undefined ? true : Boolean(row.sound_alarm_enabled),
     otpTimeoutMinutes: Number(row.otp_timeout_minutes ?? 15),
@@ -115,6 +116,7 @@ export async function updateAgencySettings(
     patch.default_payment_terms_days = Number(input.defaultPaymentTermsDays);
   }
   if (input.reminderLeadDays !== undefined) patch.reminder_lead_days = Number(input.reminderLeadDays);
+  if (input.overdueEscalationDays !== undefined) patch.overdue_escalation_days = Number(input.overdueEscalationDays);
   if (input.popupAlarmEnabled !== undefined) patch.popup_alarm_enabled = Boolean(input.popupAlarmEnabled);
   if (input.soundAlarmEnabled !== undefined) patch.sound_alarm_enabled = Boolean(input.soundAlarmEnabled);
   if (input.otpTimeoutMinutes !== undefined) patch.otp_timeout_minutes = Number(input.otpTimeoutMinutes);

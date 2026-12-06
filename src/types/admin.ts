@@ -529,6 +529,7 @@ export interface AdvanceInstalmentEntity {
   dueDate: string;
   status: "PENDING" | "PAID" | "OVERDUE" | "REVERSED" | "CANCELLED";
   paidDate?: string;
+  paymentId?: string;
   paymentMode?: string;
 }
 
@@ -538,6 +539,8 @@ export interface AdvanceOrderEntity {
   customerId: string;
   customerName?: string;
   invoiceId?: string;
+  projectId?: string;
+  agreementId?: string;
   invoiceNumber?: string;
   businessDivision: "WEB_DEV" | "DIGITAL_MKT";
   totalOrderValuePaise: number;
@@ -545,6 +548,7 @@ export interface AdvanceOrderEntity {
   balancePaise: number;
   status: "OPEN" | "PARTLY_PAID" | "SETTLED" | "CANCELLED";
   nextDueDate?: string;
+  nextDueAmountPaise?: number;
   instalments: AdvanceInstalmentEntity[];
   notes?: string;
   createdAt: string;
@@ -735,6 +739,7 @@ export interface AgencySettingsEntity {
   standardGstRatePercent?: number;
   defaultPaymentTermsDays?: number;
   reminderLeadDays: number;
+  overdueEscalationDays: number;
   dueDateReminderDaysBefore?: number;
   popupAlarmEnabled?: boolean;
   soundAlarmEnabled?: boolean;

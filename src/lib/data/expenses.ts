@@ -61,9 +61,25 @@ const createExpenseSchema = z
 export type CreateExpenseInput = z.input<typeof createExpenseSchema>;
 
 export async function getExpenses(
-  division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT"
+  division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT",
+  customerId?: string,
+  projectIds?: string[]
 ): Promise<ExtendedExpenseEntity[]> {
   const { supabase } = await requireAdminSession();
+
+  if (customerId && !z.string().uuid().safeParse(customerId).success) {
+    throw new Error("Invalid customer ID for expense history.");
+  }
+
+  let associatedProjectIds = projectIds;
+  if (customerId && !associatedProjectIds) {
+    const { data: projects, error: projectError } = await supabase
+      .from("projects")
+      .select("id")
+      .eq("customer_id", customerId);
+    if (projectError) throw new Error(`Failed to load customer projects for expense history: ${projectError.message}`);
+    associatedProjectIds = (projects || []).map((project) => String(project.id));
+  }
 
   let query = supabase
     .from("company_expenses")
@@ -74,14 +90,22 @@ export async function getExpenses(
   if (division && division !== "COMBINED") {
     query = query.in("business_division", [division, "SHARED"]);
   }
+  if (customerId && associatedProjectIds?.length) {
+    query = query.or(`customer_id.eq.${customerId},project_id.in.(${associatedProjectIds.join(",")})`);
+  } else if (customerId) {
+    query = query.eq("customer_id", customerId);
+  }
 
-  const [{ data, error }, { data: cusRows }, { data: prjRows }] = await Promise.all([
-    query,
-    supabase.from("customers").select("id, company_name"),
-    supabase.from("projects").select("id, name"),
-  ]);
-
+  const { data, error } = await query;
   if (error) throw new Error(`Failed to fetch expenses: ${error.message}`);
+
+  const expenseRows = (data || []) as Record<string, unknown>[];
+  const customerIds = [...new Set(expenseRows.map((row) => row.customer_id ? String(row.customer_id) : "").filter(Boolean))];
+  const linkedProjectIds = [...new Set(expenseRows.map((row) => row.project_id ? String(row.project_id) : "").filter(Boolean))];
+  const [{ data: cusRows }, { data: prjRows }] = await Promise.all([
+    customerIds.length ? supabase.from("customers").select("id, company_name").in("id", customerIds) : Promise.resolve({ data: [] }),
+    linkedProjectIds.length ? supabase.from("projects").select("id, name").in("id", linkedProjectIds) : Promise.resolve({ data: [] }),
+  ]);
 
   const cusMap = new Map<string, string>(
     ((cusRows || []) as { id: string; company_name: string }[]).map((c) => [c.id, c.company_name])
@@ -90,7 +114,7 @@ export async function getExpenses(
     ((prjRows || []) as { id: string; name: string }[]).map((p) => [p.id, p.name])
   );
 
-  return ((data || []) as Record<string, unknown>[]).map((r) => ({
+  return expenseRows.map((r) => ({
     id: String(r.id),
     expenseNumber: String(r.expense_number),
     category: String(r.category) as CompanyExpenseEntity["category"],
@@ -137,7 +161,9 @@ export async function createExpense(
       .maybeSingle();
     if (existing) {
       const all = await getExpenses();
-      return all.find((e) => e.id === String((existing as { id: string }).id))!;
+      const replay = all.find((e) => e.id === String((existing as { id: string }).id));
+      if (replay) return replay;
+      throw new Error("This expense request was already saved, but its record could not be reloaded. Refresh the expense list before retrying.");
     }
   }
 
@@ -180,8 +206,14 @@ export async function createExpense(
 
   if (error || !data) {
     if (error?.code === "23505" && parsed.idempotencyKey) {
-      const all = await getExpenses();
-      return all[0];
+      const { data: replayRow } = await supabase
+        .from("company_expenses")
+        .select("id")
+        .eq("idempotency_key", parsed.idempotencyKey)
+        .maybeSingle();
+      const all = replayRow ? await getExpenses() : [];
+      const replay = all.find((expense) => expense.id === String((replayRow as { id: string }).id));
+      if (replay) return replay;
     }
     throw new Error(error?.message || "Failed to record expense.");
   }

@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { AdvanceOrderEntity, AdvanceInstalmentEntity } from "@/types/admin";
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
+import { selectNextUnpaidAdvanceInstalment } from "@/lib/utils/advance-schedule";
 
 const advanceInstalmentInputSchema = z.object({
   instalmentNumber: z.number().int().positive().optional(),
@@ -34,8 +35,38 @@ const createAdvanceOrderSchema = z.object({
 
 export type CreateAdvanceOrderInput = z.input<typeof createAdvanceOrderSchema>;
 
+export interface AdvanceRelationshipOptions {
+  projects: Array<{ id: string; code: string; name: string; businessDivision: "WEB_DEV" | "DIGITAL_MKT" }>;
+  agreements: Array<{ id: string; agreementCode: string; name: string; businessDivision: "WEB_DEV" | "DIGITAL_MKT" }>;
+}
+
+export async function getAdvanceRelationshipOptions(customerId: string): Promise<AdvanceRelationshipOptions> {
+  const { supabase } = await requireAdminSession();
+  const [{ data: projects, error: projectError }, { data: agreements, error: agreementError }] = await Promise.all([
+    supabase.from("projects").select("id, code, name, business_division").eq("customer_id", customerId).order("created_at", { ascending: false }),
+    supabase.from("commercial_agreements").select("id, agreement_code, name, business_division").eq("customer_id", customerId).in("status", ["DRAFT", "ACTIVE", "PAUSED"]).order("created_at", { ascending: false }),
+  ]);
+  if (projectError) throw new Error(`Failed to load customer projects: ${projectError.message}`);
+  if (agreementError) throw new Error(`Failed to load customer agreements: ${agreementError.message}`);
+  return {
+    projects: ((projects || []) as Record<string, unknown>[]).map((project) => ({
+      id: String(project.id),
+      code: String(project.code),
+      name: String(project.name),
+      businessDivision: String(project.business_division) as "WEB_DEV" | "DIGITAL_MKT",
+    })),
+    agreements: ((agreements || []) as Record<string, unknown>[]).map((agreement) => ({
+      id: String(agreement.id),
+      agreementCode: String(agreement.agreement_code),
+      name: String(agreement.name),
+      businessDivision: String(agreement.business_division) as "WEB_DEV" | "DIGITAL_MKT",
+    })),
+  };
+}
+
 export async function getAdvanceOrders(
-  division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT"
+  division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT",
+  customerId?: string
 ): Promise<AdvanceOrderEntity[]> {
   const { supabase } = await requireAdminSession();
 
@@ -47,17 +78,20 @@ export async function getAdvanceOrders(
   if (division && division !== "COMBINED") {
     query = query.eq("business_division", division);
   }
+  if (customerId) query = query.eq("customer_id", customerId);
 
   const [{ data: rows, error }, { data: cusRows }] = await Promise.all([
-    query.select("id, advance_number, customer_id, invoice_id, business_division, total_order_value_paise, received_paise, balance_paise, status, notes, created_at, updated_at"),
-    supabase.from("customers").select("id, company_name"),
+    query,
+    customerId
+      ? supabase.from("customers").select("id, company_name").eq("id", customerId)
+      : supabase.from("customers").select("id, company_name"),
   ]);
 
   if (error) {
     throw new Error(`Failed to fetch advance orders: ${error.message}`);
   }
 
-  const advanceIds = ((rows || []) as { id: string }[]).map((row) => row.id);
+  const advanceIds = ((rows || []) as unknown as { id: string }[]).map((row) => row.id);
   const { data: instRows, error: instalmentError } = advanceIds.length
     ? await supabase.from("advance_instalments").select("id, advance_id, instalment_number, amount_paise, due_date, status, paid_date, payment_id").in("advance_id", advanceIds).order("due_date", { ascending: true })
     : { data: [], error: null };
@@ -79,14 +113,15 @@ export async function getAdvanceOrders(
       dueDate: String(r.due_date),
       status: String(r.status) as AdvanceInstalmentEntity["status"],
       paidDate: r.paid_date ? String(r.paid_date) : undefined,
+      paymentId: r.payment_id ? String(r.payment_id) : undefined,
     });
     instMap.set(advId, arr);
   }
 
-  return ((rows || []) as Record<string, unknown>[]).map((r) => {
+  return ((rows || []) as unknown as Record<string, unknown>[]).map((r) => {
     const id = String(r.id);
     const instalments = instMap.get(id) || [];
-    const nextUnpaid = instalments.find((inst) => inst.status === "PENDING" || inst.status === "OVERDUE");
+    const nextUnpaid = selectNextUnpaidAdvanceInstalment(instalments);
     const rawStatus = String(r.status || "OPEN");
     const mappedStatus: AdvanceOrderEntity["status"] =
       rawStatus === "CANCELLED"
@@ -102,12 +137,15 @@ export async function getAdvanceOrders(
       customerId: String(r.customer_id),
       customerName: cusMap.get(String(r.customer_id)) || "Unknown Customer",
       invoiceId: r.invoice_id ? String(r.invoice_id) : undefined,
+      projectId: r.project_id ? String(r.project_id) : undefined,
+      agreementId: r.agreement_id ? String(r.agreement_id) : undefined,
       businessDivision: String(r.business_division) as AdvanceOrderEntity["businessDivision"],
       totalOrderValuePaise: Number(r.total_order_value_paise || 0),
       receivedPaise: Number(r.received_paise || 0),
       balancePaise: Number(r.balance_paise || 0),
       status: mappedStatus,
       nextDueDate: nextUnpaid?.dueDate,
+      nextDueAmountPaise: nextUnpaid?.amountPaise,
       instalments,
       notes: r.notes ? String(r.notes) : undefined,
       createdAt: String(r.created_at),
@@ -170,6 +208,21 @@ export async function markAdvanceInstalmentPaid(
   });
 
   return (await getAdvanceOrderById(advanceId))!;
+}
+
+export async function correctDuplicateAdvanceReceipt(input: {
+  advanceId: string;
+  paymentId: string;
+  reason: string;
+}): Promise<void> {
+  if (input.reason.trim().length < 12) throw new Error("Enter an audit reason of at least 12 characters.");
+  const { supabase } = await requireAdminSession();
+  const { error } = await supabase.rpc("correct_duplicate_advance_atomic", {
+    p_advance_id: input.advanceId,
+    p_payment_id: input.paymentId,
+    p_reason: input.reason.trim(),
+  } as never);
+  if (error) throw new Error(error.message);
 }
 
 async function settleAdvanceInstalment(

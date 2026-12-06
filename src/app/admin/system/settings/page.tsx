@@ -31,6 +31,7 @@ export default function SettingsPage() {
   const [gstEnabled, setGstEnabled] = useState(true);
   const [defaultGstRate, setDefaultGstRate] = useState(18);
   const [reminderLeadDays, setReminderLeadDays] = useState(2);
+  const [overdueEscalationDays, setOverdueEscalationDays] = useState(35);
   const [popupAlarmEnabled, setPopupAlarmEnabled] = useState(true);
   const [soundAlarmEnabled, setSoundAlarmEnabled] = useState(true);
   const [otpTimeoutMinutes, setOtpTimeoutMinutes] = useState(15);
@@ -59,6 +60,7 @@ export default function SettingsPage() {
       setGstEnabled(data.gstEnabled ?? true);
       setDefaultGstRate(data.defaultGstRate || 18);
       setReminderLeadDays(data.reminderLeadDays || 2);
+      setOverdueEscalationDays(data.overdueEscalationDays || 35);
       setPopupAlarmEnabled(Boolean(data.popupAlarmEnabled));
       setSoundAlarmEnabled(Boolean(data.soundAlarmEnabled));
       setOtpTimeoutMinutes(data.otpTimeoutMinutes || 15);
@@ -126,6 +128,7 @@ export default function SettingsPage() {
         gstEnabled,
         defaultGstRate,
         reminderLeadDays,
+        overdueEscalationDays,
         popupAlarmEnabled,
         soundAlarmEnabled,
         otpTimeoutMinutes,
@@ -463,6 +466,14 @@ export default function SettingsPage() {
                   <option value={30}>30 Minutes</option>
                   <option value={60}>60 Minutes</option>
                 </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">Overdue escalation threshold (days after invoice due date)</label>
+                <NumericInput integerOnly min={1} max={365} value={overdueEscalationDays} onValueChange={setOverdueEscalationDays} className="w-full h-9 rounded-lg border border-slate-200 px-3 bg-white" />
+                <p className="mt-1 text-[11px] text-slate-500">Unpaid invoices are marked escalated once this many calendar days have passed after their due date. Default: 35 days.</p>
               </div>
             </div>
           </div>

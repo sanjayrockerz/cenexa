@@ -60,7 +60,7 @@ export default function WorkersPage() {
   const [engagementType, setEngagementType] = useState<"FULL_TIME" | "CONTRACT" | "PART_TIME" | "INTERN">("FULL_TIME");
   const [salaryRupees, setSalaryRupees] = useState(50000);
   const [projectCompensationRupees, setProjectCompensationRupees] = useState(0);
-  const [compensationArrangement, setCompensationArrangement] = useState<"SALARIED" | "PROJECT" | "HYBRID" | "INCENTIVE">("SALARIED");
+  const [compensationArrangement, setCompensationArrangement] = useState<"PRESERVE" | "SALARIED" | "PROJECT" | "HYBRID" | "INCENTIVE">("SALARIED");
   const [incentivePercent, setIncentivePercent] = useState(5);
   const [payoutMethod, setPayoutMethod] = useState<"BANK_TRANSFER" | "UPI" | "CHEQUE">("BANK_TRANSFER");
   const [formError, setFormError] = useState<string | null>(null);
@@ -116,9 +116,13 @@ export default function WorkersPage() {
     setEngagementType(w.engagementType);
     if (w.compensation) {
       setSalaryRupees(w.compensation.monthlySalaryPaise / 100);
+      setProjectCompensationRupees(w.compensation.projectRatePaise / 100);
       setIncentivePercent(w.compensation.incentivePercentage);
       setPayoutMethod(w.compensation.payoutMethod || "BANK_TRANSFER");
     }
+    // The stored compensation table has amounts but no arrangement discriminator.
+    // Preserve it on ordinary profile edits rather than guessing and writing zeros.
+    setCompensationArrangement("PRESERVE");
     setFormError(null);
     setFormSuccess(null);
     setModalOpen(true);
@@ -139,12 +143,12 @@ export default function WorkersPage() {
       businessDivisions,
       engagementType,
       status: editingWorker ? editingWorker.status : "ACTIVE",
-      compensation: {
+      ...(compensationArrangement === "PRESERVE" ? {} : { compensation: {
         monthlySalaryRupees: compensationArrangement === "SALARIED" || compensationArrangement === "HYBRID" ? Number(salaryRupees) : 0,
         projectRateRupees: compensationArrangement === "PROJECT" || compensationArrangement === "HYBRID" ? Number(projectCompensationRupees) : 0,
         incentivePercentage: Number(incentivePercent),
         payoutMethod,
-      },
+      } }),
     };
 
     startTransition(async () => {
@@ -632,12 +636,14 @@ export default function WorkersPage() {
 
                 <label className="block text-slate-600 text-[11px]">Compensation arrangement
                   <select value={compensationArrangement} onChange={(e) => setCompensationArrangement(e.target.value as typeof compensationArrangement)} className="mt-1 w-full h-9 rounded border border-slate-200 bg-white px-2 text-xs">
+                    {editingWorker && <option value="PRESERVE">Keep existing compensation unchanged</option>}
                     <option value="SALARIED">Monthly salaried employee</option>
                     <option value="PROJECT">Project-based contractor</option>
                     <option value="HYBRID">Monthly salary + project compensation</option>
                     <option value="INCENTIVE">Incentive-based compensation</option>
                   </select>
                 </label>
+                {compensationArrangement === "PRESERVE" && <p className="text-xs text-slate-500">Existing confidential compensation is preserved when saving this profile. Select an arrangement only when changing compensation.</p>}
                 <div className="grid grid-cols-2 gap-2">
                   {(compensationArrangement === "SALARIED" || compensationArrangement === "HYBRID") && <div>
                     <label className="block text-slate-600 mb-0.5 text-[11px]">Monthly Salary (₹)</label>

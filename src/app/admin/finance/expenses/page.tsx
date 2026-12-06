@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Receipt, Plus, Repeat, FileText, Upload, RotateCcw, AlertCircle, X, CheckCircle2 } from "lucide-react";
 import { CustomerEntity, ProjectEntity, formatPaise, rupeesToPaise } from "@/types/admin";
 import {
@@ -27,6 +27,7 @@ export default function ExpensesPage() {
   const [categoryFilter, setCategoryFilter] = useState("ALL");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const createRequestKey = useRef<string | null>(null);
 
   // Modal
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -121,10 +122,11 @@ export default function ExpensesPage() {
         sharedDigitalMktPercent: expDivision === "SHARED" ? digitalMktPercent : 0,
         receiptPath,
         notes,
-        idempotencyKey: `exp-${vendorName}-${amountRupees}-${Date.now()}`,
+        idempotencyKey: createRequestKey.current || (createRequestKey.current = crypto.randomUUID()),
       };
 
       const savedExp = await createExpense(payload);
+      createRequestKey.current = null;
       if (savedExp?.id && Object.keys(customFields).length > 0) {
         await saveCustomFieldValues("EXPENSE", savedExp.id, customFields);
       }

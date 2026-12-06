@@ -1138,6 +1138,7 @@ export const DEFAULT_AGENCY_SETTINGS: AgencySettingsEntity = {
   defaultGstRate: 18.0,
   standardGstRatePercent: 18.0,
   reminderLeadDays: 2,
+  overdueEscalationDays: 35,
   dueDateReminderDaysBefore: 2,
   popupAlarmEnabled: true,
   soundAlarmEnabled: true,

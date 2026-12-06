@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
 import { MfaStepUpDialog } from "@/components/admin/mfa-stepup-dialog";
 import { NumericInput } from "@/components/ui/numeric-input";
@@ -26,6 +26,8 @@ export default function PayrollPage() {
   const [division, setDivision] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const handledPayoutLink = useRef(false);
+  const payrollRequestKey = useRef<string | null>(null);
 
   // Entry Modal
   const [isEntryOpen, setIsEntryOpen] = useState(false);
@@ -67,6 +69,21 @@ export default function PayrollPage() {
       setSummaries(sums);
       setLedger(led);
       setProjects(prjs);
+      if (!handledPayoutLink.current && typeof window !== "undefined") {
+        const params = new URLSearchParams(window.location.search);
+        const requestedWorkerId = params.get("workerId");
+        if (params.get("action") === "payout" && requestedWorkerId) {
+          const summary = sums.find((item) => item.workerId === requestedWorkerId && item.outstandingLiabilityPaise > 0);
+          if (summary) {
+            setWorkerId(summary.workerId);
+            setEntryType("PAYOUT");
+            setAmountRupees(summary.outstandingLiabilityPaise / 100);
+            setReferenceNote(`Payable balance for ${summary.workerCode}`);
+            setIsEntryOpen(true);
+          }
+          handledPayoutLink.current = true;
+        }
+      }
       if (sums.length > 0 && !workerId) {
         setWorkerId(sums[0].workerId);
       }
@@ -157,8 +174,9 @@ export default function PayrollPage() {
         paymentMethod,
         referenceNote,
         notes,
-        idempotencyKey: `ui-${workerId}-${entryType}-${Date.now()}`,
+        idempotencyKey: payrollRequestKey.current || (payrollRequestKey.current = crypto.randomUUID()),
       });
+      payrollRequestKey.current = null;
       setIsEntryOpen(false);
       setReferenceNote("");
       setNotes("");

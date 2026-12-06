@@ -48,6 +48,7 @@ export default function ProjectsPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
   const creationKey = useRef<string | null>(null);
+  const creationInFlight = useRef(false);
 
   // Create Form State
   const [projectName, setProjectName] = useState("");
@@ -158,6 +159,7 @@ export default function ProjectsPage() {
 
   const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (creationInFlight.current) return;
     setFormError(null);
     setFormSuccess(null);
 
@@ -168,6 +170,7 @@ export default function ProjectsPage() {
       setFormError("Please select a service deliverable.");
       return;
     }
+    creationInFlight.current = true;
 
     const input: ProjectInput = {
       idempotencyKey: creationKey.current || (creationKey.current = crypto.randomUUID()),
@@ -198,14 +201,19 @@ export default function ProjectsPage() {
     };
 
     startTransition(async () => {
-      const res = await createProject(input);
-      if (!res.success) {
-        setFormError(res.error || "Failed to create project.");
-      } else {
-        setFormSuccess("Project created successfully. It is now available in the project list.");
-        creationKey.current = null;
-        await fetchProjects();
-        setTimeout(() => setModalOpen(false), 700);
+      try {
+        const res = await createProject(input);
+        if (!res.success) {
+          setFormError(res.error || "Failed to create project.");
+        } else {
+          setFormSuccess("Project created successfully. It is now available in the project list.");
+          await fetchProjects();
+          setTimeout(() => setModalOpen(false), 700);
+        }
+      } catch (error) {
+        setFormError(error instanceof Error ? error.message : "Failed to create project.");
+      } finally {
+        creationInFlight.current = false;
       }
     });
   };

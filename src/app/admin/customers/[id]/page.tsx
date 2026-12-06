@@ -78,20 +78,21 @@ export default function CustomerDetailPage() {
         if (!c) return;
 
         // The profile is the first useful view; fetch histories after it is visible.
+        const projectsPromise = getProjects({ customerId: c.id });
         const [prjs, invs, pays, advs, ags, emis, refs, exps, spends, evts, refPartners, ownHist, logs] = await Promise.all([
-          getProjects({ customerId: c.id }),
+          projectsPromise,
           getInvoices({ customerId: c.id }),
-          getPayments(),
-          getAdvanceOrders(),
-          getAgreements().catch(() => []),
-          getEmiPlans("COMBINED").catch(() => []),
-          getRefunds("COMBINED").catch(() => []),
-          getExpenses("COMBINED").catch(() => []),
-          getClientSpends().catch(() => []),
-          getCalendarEvents().catch(() => []),
-          getReferralPartners().catch(() => []),
+          getPayments(undefined, c.id),
+          getAdvanceOrders(undefined, c.id),
+          getAgreements({ customerId: c.id }).catch(() => []),
+          getEmiPlans("COMBINED", c.id).catch(() => []),
+          getRefunds("COMBINED", c.id).catch(() => []),
+          projectsPromise.then((customerProjects) => getExpenses("COMBINED", c.id, customerProjects.map((project) => project.id))).catch(() => []),
+          getClientSpends(c.id).catch(() => []),
+          getCalendarEvents(c.id).catch(() => []),
+          getReferralPartners(c.id).catch(() => []),
           getCustomerResponsibilityHistory(c.id).catch(() => []),
-          getAuditLogs(100),
+          getAuditLogs(100, c.id),
         ]);
         const projectIds = new Set(prjs.map((p) => p.id));
         setProjects(prjs);
