@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { WebsiteReviewEntity, WebsiteContentStatus } from "@/types/admin";
 import {
   getWebsiteReviews,
@@ -457,10 +458,10 @@ export default function WebsiteReviewsPage() {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">Display Order</label>
-                    <input
-                      type="number"
+                    <NumericInput
                       value={formData.displayOrder}
-                      onChange={(e) => setFormData({ ...formData, displayOrder: Number(e.target.value) })}
+                      integerOnly
+                      onValueChange={(value) => setFormData({ ...formData, displayOrder: value })}
                       className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                       min={1}
                     />

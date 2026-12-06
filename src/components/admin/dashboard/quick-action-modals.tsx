@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { X, Check, AlertCircle, Loader2 } from "lucide-react";
+import { NumericInput } from "@/components/ui/numeric-input";
 import type { CustomerEntity, InvoiceEntity } from "@/types/admin";
 import { getCustomers, createCustomer } from "@/lib/data/customers";
 import { getInvoices, createInvoice } from "@/lib/data/invoices";
@@ -306,14 +307,7 @@ export function QuickActionModals({
                   </div>
                   <div>
                     <label className="block font-semibold text-slate-600 mb-1">Amount (₹) *</label>
-                    <input
-                      type="number"
-                      min="1"
-                      required
-                      value={amountRupees}
-                      onChange={(e) => setAmountRupees(e.target.value)}
-                      className="w-full h-9 rounded-lg border border-slate-200 px-3"
-                    />
+                    <NumericInput min="1" required value={Number(amountRupees) || 0} onValueChange={(value) => setAmountRupees(String(value))} className="w-full h-9 rounded-lg border border-slate-200 px-3" />
                   </div>
                 </div>
               </>
@@ -340,14 +334,7 @@ export function QuickActionModals({
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block font-semibold text-slate-600 mb-1">Amount (₹) *</label>
-                    <input
-                      type="number"
-                      min="1"
-                      required
-                      value={amountRupees}
-                      onChange={(e) => setAmountRupees(e.target.value)}
-                      className="w-full h-9 rounded-lg border border-slate-200 px-3"
-                    />
+                    <NumericInput min="1" required value={Number(amountRupees) || 0} onValueChange={(value) => setAmountRupees(String(value))} className="w-full h-9 rounded-lg border border-slate-200 px-3" />
                   </div>
                   <div>
                     <label className="block font-semibold text-slate-600 mb-1">Payment Mode *</label>
@@ -399,14 +386,7 @@ export function QuickActionModals({
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block font-semibold text-slate-600 mb-1">Amount (₹) *</label>
-                    <input
-                      type="number"
-                      min="1"
-                      required
-                      value={amountRupees}
-                      onChange={(e) => setAmountRupees(e.target.value)}
-                      className="w-full h-9 rounded-lg border border-slate-200 px-3"
-                    />
+                    <NumericInput min="1" required value={Number(amountRupees) || 0} onValueChange={(value) => setAmountRupees(String(value))} className="w-full h-9 rounded-lg border border-slate-200 px-3" />
                   </div>
                   <div>
                     <label className="block font-semibold text-slate-600 mb-1">Payment Mode *</label>

@@ -14,6 +14,7 @@ import {
 } from "@/lib/data/customers";
 import { saveCustomFieldValues } from "@/lib/data/custom-fields";
 import { DynamicCustomFields } from "@/components/admin/custom-fields/dynamic-custom-fields";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { getReferralPartners, type ExtendedReferralPartnerEntity } from "@/lib/data/referrals";
 import {
   Users,
@@ -689,10 +690,10 @@ export default function CustomersPage() {
                       </div>
                       <div>
                         <label className="block font-semibold text-slate-700 mb-1">{commissionType === "PERCENTAGE" ? "Commission (%)" : "Commission (₹)"}</label>
-                        <input type="number" min={1} value={commissionValue} onChange={(e) => setCommissionValue(Number(e.target.value))} className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-right" />
+                        <NumericInput min={1} max={commissionType === "PERCENTAGE" ? 100 : undefined} value={commissionValue} onValueChange={setCommissionValue} className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-right" />
                       </div>
                     </div>
-                    {commissionPolicy === "CAPPED" && <div><label className="block font-semibold text-slate-700 mb-1">Commission Cap (₹)</label><input type="number" min={1} value={commissionCapRupees} onChange={(e) => setCommissionCapRupees(Number(e.target.value))} className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white" /></div>}
+                    {commissionPolicy === "CAPPED" && <div><label className="block font-semibold text-slate-700 mb-1">Commission Cap (₹)</label><NumericInput min={1} value={commissionCapRupees} onValueChange={setCommissionCapRupees} className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white" /></div>}
                     <div className="grid grid-cols-2 gap-3">
                       <div><label className="block font-semibold text-slate-700 mb-1">Valid From</label><input type="date" value={referralEffectiveFrom} onChange={(e) => setReferralEffectiveFrom(e.target.value)} className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white" /></div>
                       <div><label className="block font-semibold text-slate-700 mb-1">Valid Until</label><input type="date" value={referralEffectiveTo} onChange={(e) => setReferralEffectiveTo(e.target.value)} className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white" /></div>

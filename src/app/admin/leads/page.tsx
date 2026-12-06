@@ -7,6 +7,7 @@ import { getLeads, createLead, updateLeadStage, updateLead, convertLeadToCustome
 import { getWorkers } from "@/lib/data/workers";
 import { saveCustomFieldValues } from "@/lib/data/custom-fields";
 import { DynamicCustomFields } from "@/components/admin/custom-fields/dynamic-custom-fields";
+import { NumericInput } from "@/components/ui/numeric-input";
 import {
   Kanban,
   Table as TableIcon,
@@ -585,11 +586,10 @@ export default function LeadsPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-slate-600 font-semibold mb-1">Est. Deal Value (₹)</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={1}
                     value={formRupees}
-                    onChange={(e) => setFormRupees(Number(e.target.value))}
+                    onValueChange={setFormRupees}
                     className="w-full h-9 rounded-lg border border-slate-200 px-3 text-right"
                   />
                 </div>
@@ -740,11 +740,10 @@ export default function LeadsPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-slate-600 font-semibold mb-1">Est. Value (₹)</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={0}
                     value={editRupees}
-                    onChange={(e) => setEditRupees(Number(e.target.value || 0))}
+                    onValueChange={setEditRupees}
                     className="w-full h-9 rounded-lg border border-slate-200 px-3"
                   />
                 </div>

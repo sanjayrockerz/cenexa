@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo, useCallback } from "react";
+import { NumericInput } from "@/components/ui/numeric-input";
 import Link from "next/link";
 import {
   PiggyBank,
@@ -1259,12 +1260,11 @@ export default function CreditEmiPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Amount (₹)</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     step="0.01"
                     min={0.01}
                     value={payRupees}
-                    onChange={(e) => setPayRupees(Number(e.target.value))}
+                    onValueChange={setPayRupees}
                     className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono"
                     required
                   />
@@ -1645,15 +1645,10 @@ export default function CreditEmiPage() {
                       }
                       className="flex-1 h-8 px-2 rounded border border-slate-200"
                     />
-                    <input
-                      type="number"
+                    <NumericInput
                       min="1"
                       value={row.amountRupees}
-                      onChange={(e) =>
-                        setEmiAmendRows((prev) =>
-                          prev.map((x, i) => (i === idx ? { ...x, amountRupees: Number(e.target.value) } : x))
-                        )
-                      }
+                      onValueChange={(value) => setEmiAmendRows((prev) => prev.map((x, i) => (i === idx ? { ...x, amountRupees: value } : x)))}
                       className="w-28 h-8 px-2 rounded border border-slate-200 font-mono text-right"
                     />
                   </div>
@@ -1803,22 +1798,20 @@ export default function CreditEmiPage() {
                 </div>
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Total Amount (₹)</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={1}
                     value={emiPrincipalRupees}
-                    onChange={(e) => setEmiPrincipalRupees(Number(e.target.value))}
+                    onValueChange={setEmiPrincipalRupees}
                     className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono"
                     required
                   />
                 </div>
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Down Payment (₹)</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={0}
                     value={emiDownPaymentRupees}
-                    onChange={(e) => setEmiDownPaymentRupees(Number(e.target.value))}
+                    onValueChange={setEmiDownPaymentRupees}
                     className="w-full px-3 py-2 rounded-lg border border-slate-200 font-mono"
                   />
                 </div>
@@ -1827,12 +1820,12 @@ export default function CreditEmiPage() {
               <div className="grid grid-cols-4 gap-2">
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Tenure (Mo)</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={2}
                     max={36}
+                    integerOnly
                     value={emiMonths}
-                    onChange={(e) => setEmiMonths(Number(e.target.value))}
+                    onValueChange={setEmiMonths}
                     className="w-full px-2.5 py-2 rounded-lg border border-slate-200 font-mono"
                     required
                   />
@@ -1850,11 +1843,10 @@ export default function CreditEmiPage() {
                 </div>
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Charges</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={0}
                     value={emiChargeValue}
-                    onChange={(e) => setEmiChargeValue(Number(e.target.value))}
+                    onValueChange={setEmiChargeValue}
                     className="w-full px-2.5 py-2 rounded-lg border border-slate-200 font-mono"
                   />
                 </div>

@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { VideoTestimonialEntity, WebsiteContentStatus } from "@/types/admin";
 import {
   getVideoTestimonials,
@@ -542,24 +543,20 @@ export default function WebsiteTestimonialsPage() {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">Duration (Seconds)</label>
-                    <input
-                      type="number"
+                    <NumericInput
                       value={formData.videoDurationSeconds}
-                      onChange={(e) =>
-                        setFormData({ ...formData, videoDurationSeconds: Number(e.target.value) })
-                      }
+                      integerOnly
+                      onValueChange={(value) => setFormData({ ...formData, videoDurationSeconds: value })}
                       className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                       min={0}
                     />
                   </div>
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">Display Order</label>
-                    <input
-                      type="number"
+                    <NumericInput
                       value={formData.displayOrder}
-                      onChange={(e) =>
-                        setFormData({ ...formData, displayOrder: Number(e.target.value) })
-                      }
+                      integerOnly
+                      onValueChange={(value) => setFormData({ ...formData, displayOrder: value })}
                       className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                       min={1}
                     />

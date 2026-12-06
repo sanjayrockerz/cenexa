@@ -436,12 +436,11 @@ export default function AdvancesPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Total Order Value (₹)</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     required
                     min={editingAdv.receivedPaise / 100}
                     value={editTotalRupees}
-                    onChange={(e) => setEditTotalRupees(Number(e.target.value))}
+                    onValueChange={setEditTotalRupees}
                     className="w-full h-9 px-3 rounded-lg border border-slate-200 font-mono"
                   />
                 </div>
@@ -475,15 +474,10 @@ export default function AdvancesPage() {
                 </div>
                 {editPendingInsts.map((inst, idx) => (
                   <div key={idx} className="flex items-center gap-2">
-                    <input
-                      type="number"
+                    <NumericInput
                       min="1"
                       value={inst.amountRupees}
-                      onChange={(e) =>
-                        setEditPendingInsts((p) =>
-                          p.map((r, i) => (i === idx ? { ...r, amountRupees: Number(e.target.value) } : r))
-                        )
-                      }
+                      onValueChange={(value) => setEditPendingInsts((p) => p.map((r, i) => (i === idx ? { ...r, amountRupees: value } : r)))}
                       className="flex-1 h-8 px-2 rounded border border-slate-200 font-mono"
                     />
                     <input

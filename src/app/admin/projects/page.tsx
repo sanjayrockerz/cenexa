@@ -607,7 +607,7 @@ export default function ProjectsPage() {
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Duration (calendar days)</label>
-                  <input type="text" inputMode="numeric" pattern="[0-9]*" value={durationDays} onChange={(e) => changeProjectDuration(e.target.value.replace(/\D/g, ""))} className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs" />
+                  <NumericInput integerOnly min={1} value={Number(durationDays) || 0} onValueChange={(value) => changeProjectDuration(String(value))} className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs" />
                 </div>
                 <div className="col-span-2">
                   <label className="block font-semibold text-slate-700 mb-1">Target Completion Date</label>

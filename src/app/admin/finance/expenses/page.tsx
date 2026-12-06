@@ -409,13 +409,12 @@ export default function ExpensesPage() {
                   onChange={(e) => setVendorName(e.target.value)}
                   className="w-full h-9 px-3 rounded-lg border border-slate-200"
                 />
-                <input
-                  type="number"
+                <NumericInput
                   required
                   min={1}
                   placeholder="Amount (₹) *"
                   value={amountRupees}
-                  onChange={(e) => setAmountRupees(Number(e.target.value))}
+                  onValueChange={setAmountRupees}
                   className="w-full h-9 px-3 rounded-lg border border-slate-200"
                 />
               </div>

@@ -5,6 +5,7 @@ import { AdminModulePage } from "@/components/admin/admin-module-page";
 import { getAgencySettings, updateAgencySettings } from "@/lib/data/settings";
 import { CheckCircle2, Save, Building, CreditCard, Bell, Hash } from "lucide-react";
 import { CustomFieldsManager } from "@/components/admin/settings/custom-fields-manager";
+import { NumericInput } from "@/components/ui/numeric-input";
 
 export default function SettingsPage() {
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -395,11 +396,10 @@ export default function SettingsPage() {
               </label>
               <div>
                 <label className="block text-slate-600 font-semibold mb-1">Default GST Rate (%)</label>
-                <input
-                  type="number"
+                <NumericInput
                   step={0.5}
                   value={defaultGstRate}
-                  onChange={(e) => setDefaultGstRate(Number(e.target.value))}
+                  onValueChange={setDefaultGstRate}
                   className="w-32 h-9 rounded-lg border border-slate-200 px-3 bg-white text-right"
                 />
               </div>

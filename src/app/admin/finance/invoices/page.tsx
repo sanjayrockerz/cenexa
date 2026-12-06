@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
+import { NumericInput } from "@/components/ui/numeric-input";
 import {
   FileText,
   Printer,
@@ -294,20 +295,8 @@ export default function InvoicesPage() {
             onChange={(e) => setDateTo(e.target.value)}
             className="text-xs px-2 py-1.5 bg-slate-50 rounded-lg border border-slate-200"
           />
-          <input
-            type="number"
-            placeholder="Min ₹"
-            value={minAmountRupees}
-            onChange={(e) => setMinAmountRupees(e.target.value)}
-            className="w-20 text-xs px-2 py-1.5 bg-slate-50 rounded-lg border border-slate-200"
-          />
-          <input
-            type="number"
-            placeholder="Max ₹"
-            value={maxAmountRupees}
-            onChange={(e) => setMaxAmountRupees(e.target.value)}
-            className="w-20 text-xs px-2 py-1.5 bg-slate-50 rounded-lg border border-slate-200"
-          />
+          <NumericInput placeholder="Minimum amount" value={Number(minAmountRupees) || 0} onValueChange={(value) => setMinAmountRupees(String(value))} className="w-20 text-xs px-2 py-1.5 bg-slate-50 rounded-lg border border-slate-200" />
+          <NumericInput placeholder="Maximum amount" value={Number(maxAmountRupees) || 0} onValueChange={(value) => setMaxAmountRupees(String(value))} className="w-20 text-xs px-2 py-1.5 bg-slate-50 rounded-lg border border-slate-200" />
 
           <button
             type="button"

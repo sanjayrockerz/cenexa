@@ -476,12 +476,11 @@ export default function ReferralsPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-slate-600 font-semibold mb-1">Payout Amount (₹) *</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={1}
                     required
                     value={payoutRupees}
-                    onChange={(e) => setPayoutRupees(Number(e.target.value))}
+                    onValueChange={setPayoutRupees}
                     className="w-full h-9 rounded-lg border border-slate-200 px-3 text-right"
                   />
                 </div>

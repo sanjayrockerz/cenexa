@@ -23,6 +23,7 @@ import { getAgencySettings } from "@/lib/data/settings";
 import { createInvoice, getInvoiceById, updateDraftInvoice } from "@/lib/data/invoices";
 import { saveCustomFieldValues } from "@/lib/data/custom-fields";
 import { DynamicCustomFields } from "@/components/admin/custom-fields/dynamic-custom-fields";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { numberToIndianRupeesWords, formatIndianRupees } from "@/lib/utils/currency";
 
 export default function NewInvoiceWorkspacePage() {
@@ -633,14 +634,11 @@ export default function NewInvoiceWorkspacePage() {
                             <option value="PERCENTAGE">Line %</option>
                           </select>
                           {(item.discountType || "NONE") !== "NONE" && (
-                            <input
-                              type="number"
+                            <NumericInput
                               min="0"
                               aria-label="Line discount value"
                               value={item.discountValue || 0}
-                              onChange={(e) =>
-                                handleItemChange(item.id, "discountValue", parseFloat(e.target.value) || 0)
-                              }
+                              onValueChange={(value) => handleItemChange(item.id, "discountValue", value)}
                               className="w-16 h-7 px-1.5 rounded border border-slate-200 bg-white text-right font-mono"
                             />
                           )}
@@ -661,24 +659,19 @@ export default function NewInvoiceWorkspacePage() {
                         </select>
                       </td>
                       <td className="p-2">
-                        <input
-                          type="number"
+                        <NumericInput
                           min="1"
+                          integerOnly
                           value={item.quantity}
-                          onChange={(e) =>
-                            handleItemChange(item.id, "quantity", parseInt(e.target.value) || 1)
-                          }
+                          onValueChange={(value) => handleItemChange(item.id, "quantity", value)}
                           className="w-full h-8 px-2 text-center rounded-lg border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-[#124BFF]"
                         />
                       </td>
                       <td className="p-2">
-                        <input
-                          type="number"
+                        <NumericInput
                           min="0"
                           value={item.rate}
-                          onChange={(e) =>
-                            handleItemChange(item.id, "rate", parseFloat(e.target.value) || 0)
-                          }
+                          onValueChange={(value) => handleItemChange(item.id, "rate", value)}
                           className="w-full h-8 px-2 rounded-lg border border-slate-200 text-xs text-slate-800 font-mono text-right focus:outline-none focus:border-[#124BFF]"
                         />
                       </td>
@@ -731,11 +724,10 @@ export default function NewInvoiceWorkspacePage() {
                   <option value="PERCENT">Percent %</option>
                 </select>
                 {discountType !== "NONE" && (
-                  <input
-                    type="number"
+                  <NumericInput
                     min="0"
                     value={discountValue}
-                    onChange={(e) => setDiscountValue(parseFloat(e.target.value) || 0)}
+                    onValueChange={setDiscountValue}
                     placeholder="Value"
                     className="w-20 h-8 px-2 rounded-lg border border-slate-200 text-xs text-right font-mono"
                   />
@@ -759,13 +751,12 @@ export default function NewInvoiceWorkspacePage() {
                   <option value="INTER_STATE">Inter-state (IGST)</option>
                 </select>
                 {gstMode !== "NONE" && (
-                  <input
-                    type="number"
+                  <NumericInput
                     min={0}
                     max={28}
                     step={0.5}
                     value={gstRatePercent}
-                    onChange={(e) => setGstRatePercent(Number(e.target.value || 0))}
+                    onValueChange={setGstRatePercent}
                     aria-label="GST rate percent"
                     className="w-16 h-8 px-2 rounded-lg border border-slate-200 text-xs text-right font-mono"
                   />
@@ -786,11 +777,10 @@ export default function NewInvoiceWorkspacePage() {
             <div className="flex justify-between items-center gap-4">
               <span className="text-slate-600">Advance applied</span>
               <div className="flex items-center gap-2">
-                <input
-                  type="number"
+                  <NumericInput
                   min="0"
                   value={advanceAppliedRupees}
-                  onChange={(e) => setAdvanceAppliedRupees(parseFloat(e.target.value) || 0)}
+                  onValueChange={setAdvanceAppliedRupees}
                   className="w-28 h-8 px-2 rounded-lg border border-slate-200 text-xs text-right font-mono"
                 />
                 <span className="font-mono font-bold text-emerald-600 w-24 text-right">
@@ -848,18 +838,7 @@ export default function NewInvoiceWorkspacePage() {
                       <option value="BANK_TRANSFER">Bank Transfer</option>
                       <option value="CHEQUE">Cheque</option>
                     </select>
-                    <input
-                      type="number"
-                      min="1"
-                      placeholder="₹"
-                      value={sp.amountRupees || ""}
-                      onChange={(e) =>
-                        setSplitRows((prev) =>
-                          prev.map((r) => (r.id === sp.id ? { ...r, amountRupees: parseFloat(e.target.value) || 0 } : r))
-                        )
-                      }
-                      className="col-span-3 h-7 px-2 rounded border border-slate-200 bg-white text-[11px] font-mono text-right"
-                    />
+                    <NumericInput min="1" placeholder="Amount" value={sp.amountRupees} onValueChange={(value) => setSplitRows((prev) => prev.map((r) => r.id === sp.id ? { ...r, amountRupees: value } : r))} className="col-span-3 h-7 px-2 rounded border border-slate-200 bg-white text-[11px] font-mono text-right" />
                     <input
                       type="date"
                       value={sp.paymentDate}

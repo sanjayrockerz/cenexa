@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
 import { MfaStepUpDialog } from "@/components/admin/mfa-stepup-dialog";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { formatPaise, rupeesToPaise, ProjectEntity } from "@/types/admin";
 import {
   getWorkerCompensationHistory,
@@ -385,12 +386,11 @@ export default function PayrollPage() {
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Amount (₹) *</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     required
                     min={1}
                     value={amountRupees}
-                    onChange={(e) => setAmountRupees(Number(e.target.value))}
+                    onValueChange={setAmountRupees}
                     className="w-full h-9 px-3 rounded-lg border border-slate-200"
                   />
                 </div>
@@ -479,11 +479,10 @@ export default function PayrollPage() {
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Monthly Salary (₹)</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={0}
                     value={salaryRupees}
-                    onChange={(e) => setSalaryRupees(Number(e.target.value))}
+                    onValueChange={setSalaryRupees}
                     className="w-full h-9 px-3 rounded-lg border border-slate-200"
                   />
                 </div>
@@ -491,33 +490,30 @@ export default function PayrollPage() {
               <div className="grid grid-cols-3 gap-2">
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Project Comp (₹)</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={0}
                     value={projCompRupees}
-                    onChange={(e) => setProjCompRupees(Number(e.target.value))}
+                    onValueChange={setProjCompRupees}
                     className="w-full h-9 px-3 rounded-lg border border-slate-200"
                   />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Fixed Inc (₹)</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={0}
                     value={fixedIncRupees}
-                    onChange={(e) => setFixedIncRupees(Number(e.target.value))}
+                    onValueChange={setFixedIncRupees}
                     className="w-full h-9 px-3 rounded-lg border border-slate-200"
                   />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Inc %</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={0}
                     max={100}
                     step="0.5"
                     value={pctIncentive}
-                    onChange={(e) => setPctIncentive(Number(e.target.value))}
+                    onValueChange={setPctIncentive}
                     className="w-full h-9 px-3 rounded-lg border border-slate-200"
                   />
                 </div>

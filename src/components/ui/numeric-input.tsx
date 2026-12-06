@@ -8,6 +8,12 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "value" | "onC
   integerOnly?: boolean;
 };
 
+export function normalizeNumericDraft(raw: string, integerOnly = false): string | null {
+  const pattern = integerOnly ? /^\d*$/ : /^\d*(?:\.\d*)?$/;
+  if (!pattern.test(raw)) return null;
+  return raw.replace(/^0+(?=\d)/, "");
+}
+
 /** Keeps an editable text buffer so clearing a controlled number never writes 0 back per keystroke. */
 export function NumericInput({ value, onValueChange, integerOnly = false, ...props }: Props) {
   const [draft, setDraft] = useState(String(value ?? ""));
@@ -33,18 +39,21 @@ export function NumericInput({ value, onValueChange, integerOnly = false, ...pro
       }}
       onChange={(event) => {
         const raw = event.target.value;
-        const validPattern = integerOnly ? /^\d*$/ : /^\d*(?:\.\d*)?$/;
-        if (!validPattern.test(raw)) return;
-        const normalized = raw.replace(/^0+(?=\d)/, "");
+        const normalized = normalizeNumericDraft(raw, integerOnly);
+        if (normalized === null) return;
         setDraft(normalized);
         if (normalized !== "" && normalized !== ".") {
           const parsed = Number(normalized);
           const min = props.min === undefined ? undefined : Number(props.min);
           const max = props.max === undefined ? undefined : Number(props.max);
+          const step = props.step === undefined || props.step === "any" ? undefined : Number(props.step);
+          const stepBase = min ?? 0;
           const rangeError = Number.isFinite(parsed) && min !== undefined && parsed < min
             ? `Enter a value of at least ${min}.`
             : Number.isFinite(parsed) && max !== undefined && parsed > max
               ? `Enter a value no greater than ${max}.`
+              : Number.isFinite(parsed) && step !== undefined && step > 0 && Math.abs((parsed - stepBase) / step - Math.round((parsed - stepBase) / step)) > 1e-8
+                ? `Enter a value in increments of ${step}.`
               : "";
           event.currentTarget.setCustomValidity(rangeError);
           if (Number.isFinite(parsed) && !rangeError) onValueChange(parsed);

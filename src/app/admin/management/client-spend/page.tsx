@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { formatPaise, rupeesToPaise, ClientSpendEntity, CustomerEntity, InvoiceEntity } from "@/types/admin";
 import {
   getClientSpends,
@@ -496,23 +497,21 @@ export default function ClientSpendPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-slate-600 font-semibold mb-1">Amount Spent (₹) *</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={1}
                     required
                     value={amountRupees}
-                    onChange={(e) => setAmountRupees(Number(e.target.value))}
+                    onValueChange={setAmountRupees}
                     className="w-full h-9 rounded-lg border border-slate-200 px-3 text-right font-bold text-rose-600"
                   />
                 </div>
                 {fundingType === "PASS_THROUGH_FUND" ? (
                   <div>
                     <label className="block text-slate-600 font-semibold mb-1">Total Deposited by Client (₹)</label>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={amountRupees}
                       value={depositedRupees}
-                      onChange={(e) => setDepositedRupees(Number(e.target.value))}
+                      onValueChange={setDepositedRupees}
                       className="w-full h-9 rounded-lg border border-slate-200 px-3 text-right font-bold text-emerald-600"
                     />
                   </div>
@@ -647,13 +646,12 @@ export default function ClientSpendPage() {
                 Remaining recoverable balance:{" "}
                 <strong className="text-[#0B1F40]">{formatPaise(recoverySpend.remainingRecoverablePaise)}</strong>
               </p>
-              <input
-                type="number"
+              <NumericInput
                 required
                 min={1}
                 max={recoverySpend.remainingRecoverablePaise / 100}
                 value={recoveryRupees}
-                onChange={(e) => setRecoveryRupees(Number(e.target.value))}
+                onValueChange={setRecoveryRupees}
                 className="w-full h-9 px-3 rounded-lg border border-slate-200"
               />
               <input

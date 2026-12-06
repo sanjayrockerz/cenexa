@@ -9,6 +9,7 @@ import {
 } from "@/lib/data/expenses";
 import { upsertExpenseBudget } from "@/lib/data/detailed-reports";
 import { formatPaise, rupeesToPaise } from "@/types/admin";
+import { NumericInput } from "@/components/ui/numeric-input";
 
 const CATEGORIES = ["RENT", "SOFTWARE", "OWN_ADS", "TRAVEL", "UTILITIES", "SALARIES", "TOOLS", "OTHER"];
 const DIVISIONS = ["COMBINED", "WEB_DEV", "DIGITAL_MKT", "SHARED"] as const;
@@ -136,12 +137,11 @@ export function ExpenseBudgetsPanel() {
         </div>
         <div>
           <label className="block font-semibold text-slate-600 mb-1">Approved Budget (₹)</label>
-          <input
-            type="number"
+          <NumericInput
             min={0}
             required
             value={budgetRupees}
-            onChange={(e) => setBudgetRupees(Number(e.target.value))}
+            onValueChange={setBudgetRupees}
             className="w-full h-8 px-2 rounded-lg border border-slate-200 bg-white font-mono"
           />
         </div>

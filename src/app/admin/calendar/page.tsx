@@ -10,6 +10,7 @@ import {
   rescheduleCalendarEvent,
 } from "@/lib/data/calendar";
 import { getCustomers } from "@/lib/data/customers";
+import { NumericInput } from "@/components/ui/numeric-input";
 import {
   Clock,
   Video,
@@ -413,12 +414,12 @@ export default function CalendarPage() {
                 </div>
                 <div>
                   <label className="block text-slate-600 font-semibold mb-1">Duration (mins)</label>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={15}
                     step={15}
                     value={formDuration}
-                    onChange={(e) => setFormDuration(Number(e.target.value))}
+                    integerOnly
+                    onValueChange={setFormDuration}
                     className="w-full h-9 rounded-lg border border-slate-200 px-2.5 text-right"
                   />
                 </div>

@@ -1,0 +1,20 @@
+﻿import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import ts from 'typescript';
+const require = createRequire(import.meta.url);
+require.extensions['.tsx'] = (mod, filename) => {
+  const source = fs.readFileSync(filename, 'utf8');
+  const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
+  mod._compile(js, filename);
+};
+const { normalizeNumericDraft } = require(path.resolve('src/components/ui/numeric-input.tsx'));
+assert.equal(normalizeNumericDraft(''), '');
+assert.equal(normalizeNumericDraft('30000'), '30000');
+assert.equal(normalizeNumericDraft('5'), '5');
+assert.equal(normalizeNumericDraft('050000'), '50000');
+assert.equal(normalizeNumericDraft('0.50'), '0.50');
+assert.equal(normalizeNumericDraft('12.5', true), null);
+assert.equal(normalizeNumericDraft('-5'), null);
+console.log('PASS: Numeric draft remains empty during clear, retyping has no leading zero, decimals work, integer-only and negative validation are enforced.');
