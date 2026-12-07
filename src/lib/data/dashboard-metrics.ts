@@ -44,6 +44,10 @@ export interface MasterDataMetrics {
     targetDate: string;
     status: string;
   }>;
+  sourceData: {
+    projects: Awaited<ReturnType<typeof getProjects>>;
+    workers: Awaited<ReturnType<typeof getWorkers>>;
+  };
 }
 
 export interface FinancialOperationalMetrics {
@@ -75,6 +79,12 @@ export interface FinancialOperationalMetrics {
     cashPaise: number;
     cardPaise: number;
     chequePaise: number;
+  };
+  sourceData: {
+    invoices: Awaited<ReturnType<typeof getInvoices>>;
+    payments: Awaited<ReturnType<typeof getPayments>>;
+    expenses: Awaited<ReturnType<typeof getExpenses>>;
+    refunds: Awaited<ReturnType<typeof getRefunds>>;
   };
 }
 
@@ -185,6 +195,7 @@ export async function getFinancialOperationalMetrics(
     cashOutflowPaise: movementTotals.cashOutflowPaise,
     overdueInvoicesCount,
     paymentMethodsBreakdown,
+    sourceData: { invoices, payments, expenses, refunds },
   };
 }
 
@@ -238,6 +249,7 @@ export async function getMasterDataOperationalMetrics(division: "COMBINED" | "WE
     webDevProjectsCount,
     digitalMktProjectsCount,
     upcomingMilestones: upcomingMilestones.slice(0, 5),
+    sourceData: { projects: allProjects, workers: allWorkers },
   };
 }
 
@@ -248,28 +260,25 @@ export async function getDashboardOverviewData(
   const [
     financialMetrics,
     masterMetrics,
-    payments,
     inquiries,
     events,
     leads,
-    workers,
     auditLogs,
     advances,
-    invoices,
     emis,
   ] = await Promise.all([
     getFinancialOperationalMetrics(division, dateRange),
     getMasterDataOperationalMetrics(division),
-    getPayments(division),
     getInquiries(),
     getCalendarEvents(),
     getLeads("ALL", division === "COMBINED" ? "ALL" : division),
-    getWorkers({ division: division === "COMBINED" ? "ALL" : division, status: "ALL" }),
     getAuditLogs(10),
     getAdvanceOrders(division),
-    getInvoices({ division, dateFrom: dateRange.from, dateTo: dateRange.to }),
     getEmiPlans(division),
   ]);
+
+  const { invoices, payments } = financialMetrics.sourceData;
+  const { workers } = masterMetrics.sourceData;
 
   const activeAdvances = advances.filter((a) => a.status !== "SETTLED" && a.balancePaise > 0);
   const advanceBreakdown = {
