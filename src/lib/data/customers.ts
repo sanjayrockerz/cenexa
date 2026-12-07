@@ -86,6 +86,8 @@ export async function getCustomers(options?: {
   sortOrder?: "asc" | "desc";
   page?: number;
   limit?: number;
+  dateFrom?: string;
+  dateTo?: string;
 }): Promise<{ customers: CustomerEntity[]; total: number; totalPages: number }> {
   const { supabase } = await requireAdminSession();
 
@@ -115,6 +117,8 @@ export async function getCustomers(options?: {
     query = query.eq("status", options.status);
   }
   if (divisionCustomerIds) query = query.in("id", divisionCustomerIds);
+  if (options?.dateFrom) query = query.gte("created_at", `${options.dateFrom}T00:00:00+05:30`);
+  if (options?.dateTo) query = query.lt("created_at", `${options.dateTo}T23:59:59.999+05:30`);
   const rawSearch = (options?.search || options?.query || "").trim().replace(/[,*()\\"%]/g, " ").replace(/\s+/g, " ");
   if (rawSearch) {
     const pattern = `%${rawSearch}%`;
@@ -175,6 +179,8 @@ export async function getCustomersForExport(options: {
   query?: string;
   division?: "WEB_DEV" | "DIGITAL_MKT" | "COMBINED";
   status?: "ACTIVE" | "INACTIVE" | "ARCHIVED" | "ALL";
+  dateFrom?: string;
+  dateTo?: string;
 }): Promise<CustomerEntity[]> {
   const first = await getCustomers({ ...options, page: 1, limit: 200 });
   const pages = await Promise.all(Array.from({ length: Math.max(0, first.totalPages - 1) }, (_, index) =>

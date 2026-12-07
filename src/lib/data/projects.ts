@@ -62,6 +62,8 @@ export async function getProjects(options?: {
   division?: BusinessDivisionCode | "ALL" | "COMBINED";
   status?: ProjectEntity["status"] | "ALL";
   customerId?: string;
+  dateFrom?: string;
+  dateTo?: string;
 }): Promise<ProjectEntity[]> {
   const { supabase } = await requireAdminSession();
 
@@ -79,6 +81,8 @@ export async function getProjects(options?: {
   if (options?.customerId) {
     query = query.eq("customer_id", options.customerId);
   }
+  if (options?.dateFrom) query = query.gte("start_date", options.dateFrom);
+  if (options?.dateTo) query = query.lte("start_date", options.dateTo);
 
   const [{ data: rows, error }, { data: cusRows }, { data: srvRows }, { data: wrkRows }, { data: psRows }, { data: paRows }, { data: pmRows }] =
     await Promise.all([

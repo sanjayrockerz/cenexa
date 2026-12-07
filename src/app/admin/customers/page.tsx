@@ -21,6 +21,7 @@ import { saveCustomFieldValues } from "@/lib/data/custom-fields";
 import { DynamicCustomFields } from "@/components/admin/custom-fields/dynamic-custom-fields";
 import { NumericInput } from "@/components/ui/numeric-input";
 import { getReferralPartners, type ExtendedReferralPartnerEntity } from "@/lib/data/referrals";
+import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
 import {
   Users,
   Eye,
@@ -30,6 +31,8 @@ import {
   AlertTriangle,
   CheckCircle2,
   X,
+  Plus,
+  Clock3,
 } from "lucide-react";
 
 export default function CustomersPage() {
@@ -40,6 +43,9 @@ export default function CustomersPage() {
   const [query, setQuery] = useState("");
   const [divisionFilter, setDivisionFilter] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
   const [statusFilter, setStatusFilter] = useState<"ACTIVE" | "INACTIVE" | "ARCHIVED" | "ALL">("ACTIVE");
+  const [datePreset, setDatePreset] = useState<AdminDatePreset>("ALL");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   const [sortField, setSortField] = useState<keyof CustomerEntity>("companyName");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
 
@@ -79,6 +85,7 @@ export default function CustomersPage() {
   const [referralEffectiveFrom, setReferralEffectiveFrom] = useState("");
   const [referralEffectiveTo, setReferralEffectiveTo] = useState("");
 
+  const dateRange = useMemo(() => { try { return normalizeAdminDateRange(datePreset, new Date(), { from: dateFrom, to: dateTo }); } catch { return {}; } }, [datePreset, dateFrom, dateTo]);
   const fetchCustomers = async () => {
     const res = await getCustomers({
       query,
@@ -88,6 +95,8 @@ export default function CustomersPage() {
       limit: 8,
       sortField,
       sortOrder,
+      dateFrom: dateRange.from,
+      dateTo: dateRange.to,
     });
     setCustomers(res.customers);
     setTotalCount(res.total);
@@ -98,7 +107,7 @@ export default function CustomersPage() {
 
   useEffect(() => {
     fetchCustomers();
-  }, [query, divisionFilter, statusFilter, currentPage, sortField, sortOrder]);
+  }, [query, divisionFilter, statusFilter, currentPage, sortField, sortOrder, dateRange]);
 
   useEffect(() => {
     Promise.all([
@@ -253,7 +262,7 @@ export default function CustomersPage() {
     if (exportBusy) return;
     setExportBusy(true);
     try {
-      const rows = await getCustomersForExport({ query, division: divisionFilter, status: statusFilter });
+      const rows = await getCustomersForExport({ query, division: divisionFilter, status: statusFilter, dateFrom: dateRange.from, dateTo: dateRange.to });
       const csv = buildCsv([
         ["Customer Code", "Company", "Contact", "Phone", "Email", "Division", "Status", "Registered"],
         ...rows.map((customer) => [customer.code, customer.companyName, customer.contactPerson, customer.phone, customer.email, customer.businessDivisions.join(" / "), customer.status, customer.createdAt]),
@@ -275,19 +284,19 @@ export default function CustomersPage() {
   };
 
   const stats = useMemo(() => {
+    const newThisMonth = customers.filter((customer) => { const now = new Date(); const created = new Date(customer.createdAt); return created.getFullYear() === now.getFullYear() && created.getMonth() === now.getMonth(); }).length;
     return [
-      { label: "Total Customers", value: String(totalCount) },
-      { label: "Active Clients", value: String(customers.filter((c) => c.status === "ACTIVE").length) },
-      { label: "Both Divisions", value: String(customers.filter((c) => c.businessDivisions.length > 1).length) },
-      { label: "Customer codes", value: "CUS001 (Sequential)" },
+      { label: "Total Customers", value: String(totalCount), description: "Registered customers in your business", tone: "blue" as const, icon: <Users size={22} /> },
+      { label: "Active Customers", value: String(customers.filter((c) => c.status === "ACTIVE").length), description: "Currently engaged and transacting", tone: "green" as const, icon: <CheckCircle2 size={22} /> },
+      { label: "New This Month", value: String(newThisMonth), description: "Recently added customers", tone: "purple" as const, icon: <Plus size={23} /> },
+      { label: "Payment Pending", value: "—", description: "Customers with outstanding invoices", tone: "orange" as const, icon: <Clock3 size={22} /> },
     ];
   }, [totalCount, customers]);
 
   return (
     <AdminModulePage
-      title="Customer Management Directory"
-      description="Client master records, multi-division engagements, GST billing profiles and lifetime accounts."
-      badge="WORKSPACE / CUSTOMERS"
+      title="Customers"
+      description="Manage customer relationships and business accounts."
       primaryActionLabel="Add Customer"
       onPrimaryAction={openCreateModal}
       stats={stats}
@@ -296,44 +305,38 @@ export default function CustomersPage() {
         <AdminFilterToolbar
           search={query}
           onSearchChange={(value) => { setQuery(value); setCurrentPage(1); }}
-          searchPlaceholder="Search customer, code, contact, phone or email…"
+          searchPlaceholder="Search name, customer code, phone or email..."
+          datePreset={datePreset} onDatePresetChange={(value) => { setDatePreset(value); setCurrentPage(1); }} dateFrom={dateFrom} dateTo={dateTo} onDateFromChange={(value) => { setDateFrom(value); setCurrentPage(1); }} onDateToChange={(value) => { setDateTo(value); setCurrentPage(1); }}
           division={divisionFilter}
           onDivisionChange={(value) => { setDivisionFilter(value); setCurrentPage(1); }}
           status={statusFilter}
           statuses={[{ value: "ACTIVE", label: "Active" }, { value: "INACTIVE", label: "Inactive" }, { value: "ARCHIVED", label: "Archived" }]}
           onStatusChange={(value) => { setStatusFilter(value as "ACTIVE" | "INACTIVE" | "ARCHIVED" | "ALL"); setCurrentPage(1); }}
-          onClear={() => { setQuery(""); setDivisionFilter("COMBINED"); setStatusFilter("ALL"); setCurrentPage(1); }}
+          onClear={() => { setQuery(""); setDivisionFilter("COMBINED"); setStatusFilter("ALL"); setDatePreset("ALL"); setDateFrom(""); setDateTo(""); setCurrentPage(1); }}
           onExport={() => void exportFilteredCustomers()}
           exportLabel={exportBusy ? "Preparing CSV…" : "Export CSV"}
         />
 
         {/* Customer Directory Table */}
-        <div className="overflow-x-auto bg-white rounded-xl border border-slate-200 shadow-2xs">
-          <table className="w-full text-xs text-left">
+        <div className="overflow-x-auto rounded-[18px] border border-[#e0e5f0] bg-white shadow-[0_8px_22px_rgba(38,56,104,.04)]">
+          <table className="w-full min-w-[980px] text-left text-[13px]">
             <thead>
-              <tr className="text-[11px] font-semibold text-slate-400 border-b border-slate-100 bg-slate-50/50">
-                <th className="py-2.5 px-3">Customer Code</th>
-                <th className="py-2.5 px-3">Company Name</th>
-                <th className="py-2.5 px-3">Contact Person</th>
-                <th className="py-2.5 px-3">Division</th>
-                <th className="py-2.5 px-3">Phone &amp; Email</th>
-                <th className="py-2.5 px-3">GSTIN</th>
-                <th className="py-2.5 px-3">Status</th>
-                <th className="py-2.5 px-3 text-right">Actions</th>
+              <tr className="border-b border-[#e7ebf3] bg-[#f6f8fd] text-[12px] font-bold text-[#273453]">
+                <th className="px-5 py-4">Customer</th><th className="px-4 py-4">Contact</th><th className="px-4 py-4">Division</th><th className="px-4 py-4">Status</th><th className="px-5 py-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {customers.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center space-y-3">
-                    <p className="text-slate-500">No customers found matching the search criteria.</p>
+                  <td colSpan={5} className="space-y-3 py-12 text-center">
+                    <p className="text-[#526182]">{query || divisionFilter !== "COMBINED" || statusFilter !== "ALL" ? "No customers match your filters." : "No customers yet."}</p>
                     <div>
                       <button
                         type="button"
-                        onClick={() => setModalOpen(true)}
-                        className="px-4 py-2 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-sm"
+                        onClick={() => (query || divisionFilter !== "COMBINED" || statusFilter !== "ALL") ? (setQuery(""), setDivisionFilter("COMBINED"), setStatusFilter("ALL"), setCurrentPage(1)) : setModalOpen(true)}
+                        className="rounded-[10px] bg-[#155dfc] px-4 py-2 text-xs font-bold text-white shadow-sm"
                       >
-                        + Add First Customer
+                        {query || divisionFilter !== "COMBINED" || statusFilter !== "ALL" ? "Clear filters" : "+ Add Customer"}
                       </button>
                     </div>
                   </td>
@@ -345,50 +348,15 @@ export default function CustomersPage() {
                     className="hover:bg-slate-50/70 transition-colors group cursor-pointer"
                     onClick={() => window.location.href = `/admin/customers/${c.id}`}
                   >
-                    <td className="py-3 px-3 font-mono font-bold text-[#124BFF]">{c.code}</td>
-                    <td className="py-3 px-3 font-semibold text-slate-900 group-hover:text-[#124BFF] transition-colors">
-                      {c.companyName}
-                    </td>
-                    <td className="py-3 px-3 text-slate-700">{c.contactPerson}</td>
-                    <td className="py-3 px-3">
-                      <div className="flex items-center gap-1">
-                        {c.businessDivisions.map((d) => (
-                          <span
-                            key={d}
-                            className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
-                              d === "WEB_DEV"
-                                ? "bg-blue-50 text-blue-700 border border-blue-100"
-                                : "bg-purple-50 text-purple-700 border border-purple-100"
-                            }`}
-                          >
-                            {d === "WEB_DEV" ? "Web Dev" : "Digital Mkt"}
-                          </span>
-                        ))}
-                      </div>
-                    </td>
-                    <td className="py-3 px-3 text-slate-500">
-                      <div>{c.phone}</div>
-                      <div className="text-[10px] text-slate-400">{c.email}</div>
-                    </td>
-                    <td className="py-3 px-3 font-mono text-[11px] text-slate-500">
-                      {c.gstin || "—"}
-                    </td>
-                    <td className="py-3 px-3">
-                      <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                        c.status === "ACTIVE"
-                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                          : c.status === "INACTIVE"
-                          ? "bg-amber-50 text-amber-700 border border-amber-200"
-                          : "bg-slate-100 text-slate-500 border border-slate-200"
-                      }`}>
-                        {c.status}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3 text-right" onClick={(e) => e.stopPropagation()}>
+                    <td className="px-5 py-4"><div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-full bg-[#dce9ff] text-sm font-extrabold text-[#155dfc]">{c.companyName.slice(0, 1).toUpperCase()}</span><span><span className="block font-bold text-[#172243]">{c.companyName}</span><span className="block text-[12px] text-[#667594]">{c.code}</span></span></div></td>
+                    <td className="px-4 py-4 text-[#273453]"><div className="font-semibold">{c.contactPerson}</div><div className="mt-1 text-[12px] text-[#667594]">{c.phone}{c.email ? ` · ${c.email}` : ""}</div></td>
+                    <td className="px-4 py-4"><div className="flex flex-wrap gap-1.5">{c.businessDivisions.map((d) => <span key={d} className={`rounded-full px-3 py-1 text-[11px] font-bold ${d === "WEB_DEV" ? "bg-blue-50 text-blue-700" : "bg-purple-50 text-purple-700"}`}>{d === "WEB_DEV" ? "Web Development" : "Digital Marketing"}</span>)}</div></td>
+                    <td className="px-4 py-4"><span className={`inline-flex items-center rounded-full px-3 py-1 text-[11px] font-bold ${c.status === "ACTIVE" ? "bg-emerald-50 text-emerald-700" : c.status === "INACTIVE" ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-500"}`}>{c.status === "ACTIVE" ? "Active" : c.status === "ARCHIVED" ? "Archived" : "Inactive"}</span></td>
+                    <td className="px-5 py-4 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="inline-flex items-center gap-1">
                         <Link
                           href={`/admin/customers/${c.id}`}
-                          className="p-1 rounded text-slate-500 hover:text-[#124BFF] hover:bg-blue-50 transition-colors"
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] border border-[#dbe2f0] text-slate-500 transition hover:border-[#155dfc] hover:text-[#155dfc]"
                           title="View Customer Profile"
                         >
                           <Eye size={13} />
@@ -396,7 +364,7 @@ export default function CustomersPage() {
                         <button
                           type="button"
                           onClick={(e) => openEditModal(c, e)}
-                          className="p-1 rounded text-slate-500 hover:text-[#124BFF] hover:bg-blue-50 transition-colors"
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] border border-[#dbe2f0] text-slate-500 transition hover:border-[#155dfc] hover:text-[#155dfc]"
                           title="Edit Customer"
                         >
                           <Edit2 size={13} />
@@ -404,7 +372,7 @@ export default function CustomersPage() {
                         <button
                           type="button"
                           onClick={(e) => handleToggleArchive(c, e)}
-                          className="p-1 rounded text-slate-500 hover:text-amber-600 hover:bg-amber-50 transition-colors"
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] border border-[#dbe2f0] text-slate-500 transition hover:border-amber-400 hover:text-amber-600"
                           title={c.status === "ACTIVE" ? "Archive Customer" : "Restore Customer"}
                         >
                           {c.status === "ACTIVE" ? <Archive size={13} /> : <RefreshCw size={13} />}

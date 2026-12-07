@@ -109,6 +109,7 @@ const NAV_SECTIONS: NavSection[] = [
 
 export function AdminSidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile }: SidebarProps) {
   const pathname = usePathname();
+  const darkWorkspace = pathname.startsWith("/admin/projects") || pathname.startsWith("/admin/customers");
 
   return (
     <>
@@ -123,23 +124,23 @@ export function AdminSidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseM
 
       {/* Sidebar Container */}
       <aside
-        className={`fixed top-0 bottom-0 left-0 z-50 flex flex-col overflow-hidden bg-[#fbfcff] border-r border-[#e4e8f1] transition-all duration-200 ease-in-out ${
+        className={`fixed top-0 bottom-0 left-0 z-50 flex flex-col overflow-hidden border-r transition-all duration-200 ease-in-out ${darkWorkspace ? "border-[#1d3768] bg-[#081631]" : "border-[#e4e8f1] bg-[#fbfcff]"} ${
           collapsed ? "w-20" : "w-[220px]"
         } ${mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}
       >
         {/* Brand Header */}
-        <div className="h-[68px] flex items-center justify-between px-4 border-b border-[#edf0f6] flex-shrink-0 relative z-10">
+        <div className={`h-[78px] flex items-center justify-between px-4 border-b flex-shrink-0 relative z-10 ${darkWorkspace ? "border-white/10" : "border-[#edf0f6]"}`}>
           <Link href="/admin" className="flex items-center gap-3 overflow-hidden">
             {/* Cenexa Logo Icon */}
-            <div className="w-8 h-8 rounded-[10px] bg-[#155DFC] flex items-center justify-center text-white font-extrabold text-base shadow-[0_6px_14px_rgba(21,93,252,.22)] flex-shrink-0">
+            <div className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-[12px] bg-[#155DFC] text-lg font-extrabold text-white shadow-[0_6px_14px_rgba(21,93,252,.22)]">
               <span className="font-black">C</span>
             </div>
             {!collapsed && (
               <div className="flex flex-col min-w-0">
-                <span className="font-extrabold text-[#0B1F40] tracking-tight text-sm leading-tight">
+                <span className={`font-extrabold tracking-tight text-[17px] leading-tight ${darkWorkspace ? "text-white" : "text-[#0B1F40]"}`}>
                   CENEXA
                 </span>
-                <span className="text-[10px] font-semibold text-slate-400 tracking-wider">
+                <span className={`text-[10px] font-semibold tracking-wider ${darkWorkspace ? "text-[#a8b7d5]" : "text-slate-400"}`}>
                   SYSTEMS
                 </span>
               </div>
@@ -150,7 +151,7 @@ export function AdminSidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseM
           <button
             type="button"
             onClick={onToggleCollapse}
-            className="hidden lg:flex items-center justify-center w-7 h-7 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
+            className={`hidden lg:flex items-center justify-center w-7 h-7 rounded-lg transition-colors ${darkWorkspace ? "text-[#a8b7d5] hover:bg-white/10 hover:text-white" : "text-slate-400 hover:text-slate-600 hover:bg-slate-100"}`}
             title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           >
             {collapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
@@ -162,7 +163,7 @@ export function AdminSidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseM
           {NAV_SECTIONS.map((section) => (
             <div key={section.title} className="space-y-1">
               {!collapsed && (
-                <p className="px-3 text-[10px] font-bold tracking-wider text-slate-400 uppercase mb-2">
+                <p className={`px-3 text-[10px] font-bold tracking-wider uppercase mb-2 ${darkWorkspace ? "text-[#91a4c9]" : "text-slate-400"}`}>
                   {section.title}
                 </p>
               )}
@@ -182,13 +183,13 @@ export function AdminSidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseM
                 className={`flex items-center gap-3 px-3 py-[7px] rounded-[8px] text-[11px] font-medium transition-all group ${
                       isActive
                         ? "bg-[#155DFC] text-white font-semibold shadow-[0_5px_12px_rgba(21,93,252,.2)]"
-                        : "text-[#344054] hover:bg-[#eef3ff] hover:text-[#155DFC]"
+                        : darkWorkspace ? "text-[#f1f5ff] hover:bg-white/10 hover:text-white" : "text-[#344054] hover:bg-[#eef3ff] hover:text-[#155DFC]"
                     } ${collapsed ? "justify-center" : ""}`}
                     title={collapsed ? item.label : undefined}
                   >
                     <Icon
                       size={14}
-                      className={isActive ? "text-white" : "text-[#718096] group-hover:text-[#155DFC]"}
+                      className={isActive ? "text-white" : darkWorkspace ? "text-[#a8b7d5] group-hover:text-white" : "text-[#718096] group-hover:text-[#155DFC]"}
                     />
                     {!collapsed && <span className="truncate flex-1">{item.label}</span>}
                     {!collapsed && item.badge && (
@@ -217,10 +218,10 @@ export function AdminSidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseM
         </div>
 
         {/* User Footer / Log out */}
-        <div className="p-3 border-t border-[#edf0f6] flex-shrink-0 relative z-10">
+        <div className={`p-3 border-t flex-shrink-0 relative z-10 ${darkWorkspace ? "border-white/10" : "border-[#edf0f6]"}`}>
           <Link
             href="/admin/login"
-            className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-medium text-slate-500 hover:text-red-600 hover:bg-red-50/60 transition-colors ${
+            className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-medium transition-colors ${darkWorkspace ? "text-[#a8b7d5] hover:bg-white/10 hover:text-white" : "text-slate-500 hover:text-red-600 hover:bg-red-50/60"} ${
               collapsed ? "justify-center" : ""
             }`}
             title="Log out"

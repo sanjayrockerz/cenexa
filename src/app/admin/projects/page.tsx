@@ -17,6 +17,7 @@ import {
 import { getCustomers } from "@/lib/data/customers";
 import { getServices } from "@/lib/data/services";
 import { getWorkers } from "@/lib/data/workers";
+import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
 import {
   FolderGit2,
   Plus,
@@ -31,6 +32,10 @@ import {
   Users,
   ChevronRight,
   TrendingUp,
+  MoreHorizontal,
+  CalendarDays,
+  UserRound,
+  LoaderCircle,
 } from "lucide-react";
 
 export default function ProjectsPage() {
@@ -39,6 +44,9 @@ export default function ProjectsPage() {
   const [query, setQuery] = useState("");
   const [divisionFilter, setDivisionFilter] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "PLANNED" | "IN_PROGRESS" | "ON_HOLD" | "COMPLETED">("ALL");
+  const [datePreset, setDatePreset] = useState<AdminDatePreset>("ALL");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
 
   // Selection Lookups for Modal
   const [customers, setCustomers] = useState<CustomerEntity[]>([]);
@@ -93,11 +101,14 @@ export default function ProjectsPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
 
+  const dateRange = useMemo(() => { try { return normalizeAdminDateRange(datePreset, new Date(), { from: dateFrom, to: dateTo }); } catch { return {}; } }, [datePreset, dateFrom, dateTo]);
   const fetchProjects = async () => {
     const list = await getProjects({
       query,
       division: divisionFilter,
       status: statusFilter,
+      dateFrom: dateRange.from,
+      dateTo: dateRange.to,
     });
     setProjects(list);
   };
@@ -106,7 +117,7 @@ export default function ProjectsPage() {
 
   useEffect(() => {
     fetchProjects();
-  }, [query, divisionFilter, statusFilter]);
+  }, [query, divisionFilter, statusFilter, dateRange]);
 
   useEffect(() => {
     async function loadLookups() {
@@ -228,13 +239,15 @@ export default function ProjectsPage() {
 
   const stats = useMemo(() => {
     const total = projects.length;
-    const active = projects.filter((p) => p.status === "IN_PROGRESS" || p.status === "PLANNED").length;
-    const totalAgreed = projects.reduce((sum, p) => sum + p.agreedValuePaise, 0);
+    const active = projects.filter((p) => p.status === "IN_PROGRESS").length;
+    const completed = projects.filter((p) => p.status === "COMPLETED").length;
+    const today = new Date().toISOString().slice(0, 10);
+    const overdue = projects.filter((p) => p.status !== "COMPLETED" && p.status !== "CANCELLED" && p.expectedCompletionDate < today).length;
     return [
-      { label: "Total Projects", value: String(total) },
-      { label: "Active Pipeline", value: String(active) },
-      { label: "Agreed Value", value: formatPaise(totalAgreed) },
-      { label: "Revenues Recognized", value: "Phase 4 Gate" },
+      { label: "Total Projects", value: String(total), description: "All registered projects", tone: "blue" as const, icon: <FolderGit2 size={22} /> },
+      { label: "In Progress", value: String(active), description: "Currently being worked on", tone: "purple" as const, icon: <LoaderCircle size={22} /> },
+      { label: "Completed", value: String(completed), description: "Successfully delivered", tone: "green" as const, icon: <CheckCircle2 size={22} /> },
+      { label: "Overdue", value: String(overdue), description: "Past the delivery deadline", tone: "orange" as const, icon: <Clock size={22} /> },
     ];
   }, [projects]);
 
@@ -249,7 +262,6 @@ export default function ProjectsPage() {
     <AdminModulePage
       title="Agency Projects & Delivery Tracking"
       description="Manage contract deliverables, snapshot service rates, assigned engineers, and milestone handoffs."
-      badge="WORKSPACE / PROJECTS"
       primaryActionLabel="New Project"
       onPrimaryAction={openCreateModal}
       stats={stats}
@@ -258,13 +270,14 @@ export default function ProjectsPage() {
         <AdminFilterToolbar
           search={query}
           onSearchChange={setQuery}
-          searchPlaceholder="Search project, customer, service or worker…"
+          searchPlaceholder="Search project, customer or assigned worker..."
+          datePreset={datePreset} onDatePresetChange={setDatePreset} dateFrom={dateFrom} dateTo={dateTo} onDateFromChange={setDateFrom} onDateToChange={setDateTo}
           division={divisionFilter}
           onDivisionChange={setDivisionFilter}
           status={statusFilter}
           statuses={[{ value: "PLANNED", label: "Planned" }, { value: "IN_PROGRESS", label: "In progress" }, { value: "ON_HOLD", label: "On hold" }, { value: "COMPLETED", label: "Completed" }, { value: "CANCELLED", label: "Cancelled" }, { value: "ALL", label: "All statuses" }]}
           onStatusChange={(value) => setStatusFilter(value as typeof statusFilter)}
-          onClear={() => { setQuery(""); setDivisionFilter("COMBINED"); setStatusFilter("ALL"); }}
+          onClear={() => { setQuery(""); setDivisionFilter("COMBINED"); setStatusFilter("ALL"); setDatePreset("ALL"); setDateFrom(""); setDateTo(""); }}
           onExport={() => downloadCsv("cenexa-projects.csv", [["Project code", "Project", "Customer", "Division", "Services", "Assigned team", "Status", "Start date", "Target date", "Agreed value (₹)"], ...projects.map((project) => [project.code, project.name, project.customerName, project.businessDivision, project.services.map((service) => service.serviceName).join("; "), project.assignedWorkers.map((worker) => worker.workerName).join("; "), project.status, project.startDate, project.expectedCompletionDate, project.agreedValuePaise / 100])])}
         >
           <div className="flex items-center justify-end">
@@ -295,32 +308,29 @@ export default function ProjectsPage() {
 
         {/* View Mode 1: Table View */}
         {viewMode === "TABLE" && (
-          <div className="overflow-x-auto bg-white rounded-xl border border-slate-200 shadow-2xs">
-            <table className="w-full text-xs text-left">
+          <div className="overflow-x-auto rounded-[18px] border border-[#e0e5f0] bg-white shadow-[0_8px_22px_rgba(38,56,104,.04)]">
+            <table className="w-full min-w-[920px] text-left text-[13px]">
               <thead>
-                <tr className="text-[11px] font-semibold text-slate-400 border-b border-slate-100 bg-slate-50/50">
-                  <th className="py-2.5 px-3">Project Code</th>
-                  <th className="py-2.5 px-3">Project &amp; Client</th>
-                  <th className="py-2.5 px-3">Division</th>
-                  <th className="py-2.5 px-3 text-right">Agreed Value</th>
-                  <th className="py-2.5 px-3">Timeline</th>
-                  <th className="py-2.5 px-3">Assigned Team</th>
-                  <th className="py-2.5 px-3">Status</th>
-                  <th className="py-2.5 px-3 text-right">Action</th>
+                <tr className="border-b border-[#e7ebf3] bg-[#f6f8fd] text-[12px] font-bold text-[#273453]">
+                  <th className="px-5 py-4">Project</th>
+                  <th className="px-4 py-4">Assigned to</th>
+                  <th className="px-4 py-4">Due date</th>
+                  <th className="px-4 py-4">Status</th>
+                  <th className="px-5 py-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {projects.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="py-10 text-center space-y-3">
-                      <p className="text-slate-500">No projects found matching the active filters.</p>
+                    <td colSpan={5} className="space-y-3 py-12 text-center">
+                      <p className="text-[#526182]">{query || divisionFilter !== "COMBINED" || statusFilter !== "ALL" ? "No projects match your filters." : "No projects yet."}</p>
                       <div>
                         <button
                           type="button"
-                          onClick={() => setModalOpen(true)}
-                          className="px-4 py-2 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-sm"
+                          onClick={() => (query || divisionFilter !== "COMBINED" || statusFilter !== "ALL") ? (setQuery(""), setDivisionFilter("COMBINED"), setStatusFilter("ALL")) : setModalOpen(true)}
+                          className="rounded-[10px] bg-[#155dfc] px-4 py-2 text-xs font-bold text-white shadow-sm"
                         >
-                          + Create First Project
+                          {query || divisionFilter !== "COMBINED" || statusFilter !== "ALL" ? "Clear filters" : "+ New Project"}
                         </button>
                       </div>
                     </td>
@@ -332,44 +342,17 @@ export default function ProjectsPage() {
                       className="hover:bg-slate-50/70 transition-colors group cursor-pointer"
                       onClick={() => window.location.href = `/admin/projects/${p.id}`}
                     >
-                      <td className="py-3 px-3 font-mono font-bold text-[#124BFF]">{p.code}</td>
-                      <td className="py-3 px-3">
-                        <div className="font-semibold text-slate-900 group-hover:text-[#124BFF] transition-colors">
-                          {p.name}
-                        </div>
-                        <span className="text-[11px] text-slate-500">{p.customerName}</span>
+                      <td className="px-5 py-4">
+                        <div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-[11px] bg-[#e7f0ff] text-[#155dfc]"><FolderGit2 size={19} /></span><span><span className="block font-bold text-[#172243]">{p.name}</span><span className="block text-[12px] text-[#667594]">{p.code} · {p.customerName}</span></span></div>
                       </td>
-                      <td className="py-3 px-3">
-                        <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                          p.businessDivision === "WEB_DEV"
-                            ? "bg-blue-50 text-blue-700 border border-blue-100"
-                            : "bg-purple-50 text-purple-700 border border-purple-100"
-                        }`}>
-                          {p.businessDivision === "WEB_DEV" ? "Web Dev" : "Digital Mkt"}
-                        </span>
-                      </td>
-                      <td className="py-3 px-3 text-right font-bold text-[#0B1F40] tabular-nums">
-                        {formatPaise(p.agreedValuePaise)}
-                      </td>
-                      <td className="py-3 px-3 text-slate-500">
-                        <div>Target: {p.expectedCompletionDate}</div>
-                        <div className="text-[10px] text-slate-400">Start: {p.startDate}</div>
-                      </td>
-                      <td className="py-3 px-3">
-                        <div className="flex items-center gap-1">
-                          {p.assignedWorkers.map((w) => (
-                            <span key={w.workerId} className="text-[10px] font-medium bg-slate-100 px-1.5 py-0.5 rounded text-slate-700">
-                              {w.workerName}
-                            </span>
-                          ))}
-                        </div>
-                      </td>
-                      <td className="py-3 px-3">
+                      <td className="px-4 py-4"><div className="flex items-center gap-2 text-[#273453]"><span className="grid h-8 w-8 place-items-center rounded-full bg-[#e7edff] text-[11px] font-bold text-[#155dfc]">{p.assignedWorkers[0]?.workerName?.slice(0, 1).toUpperCase() || "—"}</span>{p.assignedWorkers[0]?.workerName || "Unassigned"}</div></td>
+                      <td className="px-4 py-4 text-[#526182]"><span className="inline-flex items-center gap-1.5"><CalendarDays size={15} />{new Date(p.expectedCompletionDate).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</span></td>
+                      <td className="px-4 py-4">
                         <select
                           value={p.status}
                           onClick={(e) => e.stopPropagation()}
                           onChange={(e) => handleStatusChange(p.id, e.target.value as ProjectEntity["status"])}
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full border focus:outline-none cursor-pointer ${
+                          className={`cursor-pointer rounded-full border px-3 py-1 text-[11px] font-bold focus:outline-none ${
                             p.status === "COMPLETED"
                               ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                               : p.status === "IN_PROGRESS"
@@ -379,20 +362,11 @@ export default function ProjectsPage() {
                               : "bg-slate-100 text-slate-600 border-slate-200"
                           }`}
                         >
-                          <option value="PLANNED">PLANNED</option>
-                          <option value="IN_PROGRESS">IN PROGRESS</option>
-                          <option value="ON_HOLD">ON HOLD</option>
-                          <option value="COMPLETED">COMPLETED</option>
-                          <option value="CANCELLED">CANCELLED</option>
+                          <option value="PLANNED">Planned</option><option value="IN_PROGRESS">In Progress</option><option value="ON_HOLD">On Hold</option><option value="COMPLETED">Completed</option><option value="CANCELLED">Cancelled</option>
                         </select>
                       </td>
-                      <td className="py-3 px-3 text-right" onClick={(e) => e.stopPropagation()}>
-                        <Link
-                          href={`/admin/projects/${p.id}`}
-                          className="inline-flex items-center gap-1 text-[11px] font-bold text-[#124BFF] hover:underline"
-                        >
-                          View <ChevronRight size={12} />
-                        </Link>
+                      <td className="px-5 py-4 text-right" onClick={(e) => e.stopPropagation()}>
+                        <Link href={`/admin/projects/${p.id}`} className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] border border-[#dbe2f0] text-[#526182] transition hover:border-[#155dfc] hover:text-[#155dfc]" aria-label={`View ${p.name}`}><MoreHorizontal size={18} /></Link>
                       </td>
                     </tr>
                   ))
