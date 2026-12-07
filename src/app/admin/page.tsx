@@ -1,551 +1,87 @@
 "use client";
 
-import { useState, useMemo, useEffect, useCallback } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import {
-  Plus,
-  CreditCard,
-  UserPlus,
-  Receipt,
-  Calendar,
-  MessageSquare,
-  Search,
-  Users,
-  FolderGit2,
-  TrendingUp,
-  UserCheck,
-  AlertCircle,
-  ChevronDown,
-  ChevronUp,
-} from "lucide-react";
-import { BusinessLine, Transaction, ProjectEntity, formatPaise } from "@/types/admin";
+import { Activity, ArrowDownLeft, ArrowUpRight, BarChart3, Bell, BriefcaseBusiness, CalendarDays, ChevronDown, CircleDollarSign, Clock3, CreditCard, Menu, RefreshCw, WalletCards, WalletMinimal } from "lucide-react";
+import type { BusinessLine, InvoiceEntity, ProjectEntity, RefundEntity } from "@/types/admin";
+import { formatPaise } from "@/types/admin";
 import { getDashboardOverviewData } from "@/lib/data/dashboard-metrics";
 import { getProjects } from "@/lib/data/projects";
-import { KpiCard } from "@/components/admin/dashboard/kpi-card";
-import { TransactionDrawer } from "@/components/admin/dashboard/transaction-drawer";
-import {
-  QuickActionModals,
-  ModalType,
-} from "@/components/admin/dashboard/quick-action-modals";
+import { getExpenses, type ExtendedExpenseEntity } from "@/lib/data/expenses";
+import { getRefunds } from "@/lib/data/refunds";
+import { getInvoices } from "@/lib/data/invoices";
+import { getSystemAlerts } from "@/lib/data/alerts";
+import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
 
 type OverviewData = Awaited<ReturnType<typeof getDashboardOverviewData>>;
+const divisionLabels: Record<BusinessLine, string> = { COMBINED: "Combined", WEB_DEV: "Web Development", DIGITAL_MKT: "Digital Marketing" };
+const formatDate = (value?: string) => { if (!value) return "—"; const date = new Date(value); return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }); };
+
+function Wave({ tone }: { tone: "blue" | "mint" | "peach" | "lavender" }) {
+  const fills = { blue: "#cfe0ff", mint: "#c9f0dd", peach: "#f9dfc8", lavender: "#dfd2fb" };
+  return <svg aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-[62%] w-full opacity-80" viewBox="0 0 320 120" preserveAspectRatio="none"><path fill={fills[tone]} d="M0 85c47-24 68-17 99-4 41 18 73 15 107-9 43-30 62-26 114-9v57H0Z" /><path fill="none" stroke="rgba(255,255,255,.64)" strokeWidth="2" d="M0 90c47-24 68-17 99-4 41 18 73 15 107-9 43-30 62-26 114-9" /></svg>;
+}
+
+function MetricCard({ title, value, note, tone, icon, trend }: { title: string; value: string; note: string; tone: "blue" | "mint" | "peach" | "lavender"; icon: React.ReactNode; trend?: { value: string; direction: "up" | "down" } }) {
+  return <article className={`relative min-h-[124px] overflow-hidden rounded-[14px] border border-white/70 bg-gradient-to-br p-4 shadow-[0_8px_24px_rgba(38,58,103,.05)] ${tone === "blue" ? "from-[#f1f6ff] to-[#dce7fc]" : tone === "mint" ? "from-[#f0fcf6] to-[#d7f5e8]" : tone === "peach" ? "from-[#fff8f1] to-[#fce7d5]" : "from-[#f6f2ff] to-[#e8dffc]"}`}><Wave tone={tone} /><div className="relative z-10 flex items-start justify-between"><div className={`grid h-8 w-8 place-items-center rounded-[9px] ${tone === "blue" ? "bg-[#d5e4ff] text-[#155DFC]" : tone === "mint" ? "bg-[#d5f3e3] text-[#16A34A]" : tone === "peach" ? "bg-[#ffe8d4] text-[#F97316]" : "bg-[#e9ddff] text-[#7C3AED]"}`}>{icon}</div>{trend && <span className={`text-[10px] font-bold ${trend.direction === "up" ? "text-[#15803D]" : "text-[#B91C1C]"}`}>{trend.direction === "up" ? "↑" : "↓"} {trend.value}</span>}</div><p className="relative z-10 mt-2 text-[11px] font-semibold text-[#344054]">{title}</p><p className="relative z-10 mt-0.5 text-[22px] font-extrabold tracking-[-.045em] text-[#101828] tabular-nums">{value}</p><p className="relative z-10 mt-0.5 text-[9px] font-medium text-[#667085]">{note}</p></article>;
+}
+
+function Panel({ title, subtitle, children, action }: { title: string; subtitle: string; children: React.ReactNode; action?: React.ReactNode }) {
+  return <section className="rounded-[14px] border border-[#e4e8f1] bg-white p-4 shadow-[0_7px_22px_rgba(38,58,103,.04)]"><div className="mb-3 flex items-start justify-between gap-3"><div><h2 className="flex items-center gap-2 text-[13px] font-extrabold text-[#101828]"><span className="h-4 w-1 rounded-full bg-[#155DFC]" />{title}</h2><p className="mt-0.5 pl-3 text-[9px] text-[#98a2b3]">{subtitle}</p></div>{action}</div>{children}</section>;
+}
+
+function FundsMovement({ financial }: { financial: OverviewData["financialMetrics"] }) {
+  const cells = [{ label: "Bank Transfer / UPI", icon: <CreditCard size={15} />, net: financial.bankNetMovementPaise, in: financial.bankInflowPaise, out: financial.bankOutflowPaise, tone: "blue" }, { label: "Cash", icon: <WalletMinimal size={15} />, net: financial.cashNetMovementPaise, in: financial.cashInflowPaise, out: financial.cashOutflowPaise, tone: "mint" }];
+  return <Panel title="Funds Movement" subtitle="Money in and out by payment mode" action={<span className="rounded-full bg-[#f4f6fb] px-2.5 py-1 text-[9px] font-semibold text-[#667085]">Recorded movement</span>}><div className="grid grid-cols-1 gap-2 sm:grid-cols-3"><div className="space-y-2 sm:col-span-2 sm:grid sm:grid-cols-2 sm:space-y-0 sm:gap-2">{cells.map((cell) => <div key={cell.label} className="rounded-[10px] bg-[#f8faff] p-3"><div className="flex items-center gap-2 text-[10px] font-bold text-[#344054]"><span className={cell.tone === "blue" ? "text-[#155DFC]" : "text-[#16A34A]"}>{cell.icon}</span>{cell.label}</div><p className="mt-1 text-[18px] font-extrabold text-[#101828] tabular-nums">{formatPaise(cell.net)}</p><div className="mt-1 flex justify-between text-[9px] font-semibold"><span className="text-[#15803D]">↑ Received {formatPaise(cell.in)}</span><span className="text-[#B91C1C]">↓ Paid {formatPaise(cell.out)}</span></div></div>)}</div><div className="relative overflow-hidden rounded-[10px] bg-gradient-to-br from-[#eef5ff] to-[#dce9ff] p-3"><BarChart3 className="absolute right-2 top-2 text-[#9bbcff]" size={22} /><p className="text-[10px] font-bold text-[#344054]">Net Movement</p><p className="mt-1 text-[20px] font-extrabold text-[#101828] tabular-nums">{formatPaise(financial.combinedNetMovementPaise)}</p><p className="mt-1 text-[9px] text-[#667085]">Net recorded cash movement</p></div></div></Panel>;
+}
+
+function ProjectActivity({ projects }: { projects: ProjectEntity[] }) {
+  const today = new Date().toISOString().slice(0, 10); const counts = projects.reduce((acc, project) => { const overdue = project.status !== "COMPLETED" && (project.milestones || []).some((milestone) => milestone.status !== "COMPLETED" && milestone.targetDate < today); const key = project.status === "COMPLETED" ? "Completed" : overdue ? "Overdue" : "In Progress"; acc[key] = (acc[key] || 0) + 1; return acc; }, {} as Record<string, number>);
+  const rows = [{ label: "In Progress", value: counts["In Progress"] || 0, color: "#16A34A" }, { label: "Completed", value: counts.Completed || 0, color: "#155DFC" }, { label: "Overdue", value: counts.Overdue || 0, color: "#F97316" }]; const total = rows.reduce((sum, row) => sum + row.value, 0); const segments = total ? rows.map((row, index) => `${row.color} ${rows.slice(0, index).reduce((s, r) => s + r.value, 0) / total * 100}% ${rows.slice(0, index + 1).reduce((s, r) => s + r.value, 0) / total * 100}%`).join(", ") : "#e9eef7 0 100%";
+  return <Panel title="Project Activity" subtitle="Current project status" action={<Link className="text-[9px] font-bold text-[#155DFC]" href="/admin/projects">View All →</Link>}><div className="flex items-center justify-center gap-5 py-1"><div className="relative grid h-[104px] w-[104px] place-items-center rounded-full" style={{ background: `conic-gradient(${segments})` }}><div className="grid h-[72px] w-[72px] place-items-center rounded-full bg-white text-center"><span className="text-[24px] font-extrabold text-[#101828]">{total}</span><span className="text-[9px] text-[#667085]">Projects</span></div></div><div className="min-w-[115px] space-y-2">{rows.map((row) => <div key={row.label} className="flex items-center justify-between gap-4 text-[10px] font-semibold text-[#344054]"><span className="flex items-center gap-1.5"><i className="h-2 w-2 rounded-full" style={{ backgroundColor: row.color }} />{row.label}</span><b>{row.value}</b></div>)}</div></div></Panel>;
+}
+
+function IncomeExpenditure({ invoices, expenses }: { invoices: InvoiceEntity[]; expenses: ExtendedExpenseEntity[] }) {
+  const bars = useMemo(() => {
+    const now = new Date();
+    const months = Array.from({ length: 6 }, (_, index) => {
+      const date = new Date(now.getFullYear(), now.getMonth() - (5 - index), 1);
+      return { month: date.toLocaleDateString("en-IN", { month: "short" }), year: date.getFullYear(), monthIndex: date.getMonth(), revenue: 0, expense: 0 };
+    });
+    for (const invoice of invoices) {
+      const date = new Date(invoice.issueDate);
+      const month = months.find((item) => item.year === date.getFullYear() && item.monthIndex === date.getMonth());
+      if (month && invoice.status !== "CANCELLED") month.revenue += invoice.totalPaise;
+    }
+    for (const expense of expenses) {
+      const date = new Date(expense.expenseDate);
+      const month = months.find((item) => item.year === date.getFullYear() && item.monthIndex === date.getMonth());
+      if (month && expense.paymentStatus !== "REVERSED") month.expense += expense.amountPaise;
+    }
+    return months;
+  }, [expenses, invoices]);
+  const max = Math.max(1, ...bars.flatMap((bar) => [bar.revenue, bar.expense]));
+  return <Panel title="Income & Expenditure" subtitle="Invoice-basis revenue vs. incurred expenses · Last 6 Months" action={<div className="flex items-center gap-3 text-[9px] font-semibold text-[#667085]"><span><i className="mr-1 inline-block h-2 w-2 rounded-sm bg-[#155DFC]" />Revenue</span><span><i className="mr-1 inline-block h-2 w-2 rounded-sm bg-[#c9d8ef]" />Expenses</span></div>}><div className="relative h-[118px] pt-2"><div className="absolute inset-x-0 top-2 bottom-5 flex flex-col justify-between"><i className="border-t border-dashed border-[#edf0f6]" /><i className="border-t border-dashed border-[#edf0f6]" /><i className="border-t border-dashed border-[#edf0f6]" /><i className="border-t border-[#edf0f6]" /></div><div className="relative z-10 flex h-full items-end justify-between gap-2 px-2">{bars.map((bar) => <div key={`${bar.year}-${bar.monthIndex}`} className="relative flex h-full flex-1 items-end justify-center gap-1"><div className="w-3 rounded-t-[3px] bg-[#155DFC]" style={{ height: `${Math.max(bar.revenue ? 4 : 0, bar.revenue / max * 100)}%` }} /><div className="w-3 rounded-t-[3px] bg-[#c9d8ef]" style={{ height: `${Math.max(bar.expense ? 4 : 0, bar.expense / max * 100)}%` }} /><span className="absolute bottom-0 text-[8px] text-[#98a2b3]">{bar.month}</span></div>)}</div></div></Panel>;
+}
+
+function PaymentObligations({ financial }: { financial: OverviewData["financialMetrics"] }) {
+  const rows = [{ label: "Customer Receivables", value: financial.totalOutstandingPaise, icon: <CircleDollarSign size={14} />, tone: "text-[#16A34A]", href: "/admin/finance/invoices" }, { label: "Contractor Payable", value: financial.outstandingWorkerLiabilityPaise, icon: <BriefcaseBusiness size={14} />, tone: "text-[#155DFC]", href: "/admin/finance/payroll" }, { label: "Referral Payable", value: financial.totalReferralAccruedPaise, icon: <Activity size={14} />, tone: "text-[#7C3AED]", href: "/admin/management/referrals" }, { label: "Expense Payable", value: financial.totalExpensesPaise, icon: <WalletCards size={14} />, tone: "text-[#F97316]", href: "/admin/finance/expenses" }];
+  return <Panel title="Payment Obligations" subtitle="Amounts requiring attention"><div className="divide-y divide-[#edf0f6]">{rows.map((row) => <Link key={row.label} href={row.href} className="flex items-center justify-between py-2 text-[10px] font-semibold text-[#344054] first:pt-0 last:pb-0 hover:text-[#155DFC]"><span className="flex items-center gap-2"><span className={row.tone}>{row.icon}</span>{row.label}</span><b className="text-[11px] text-[#101828] tabular-nums">{formatPaise(row.value)}</b></Link>)}</div></Panel>;
+}
+
+function DashboardActivity({ overview, expenses, refunds }: { overview: OverviewData; expenses: ExtendedExpenseEntity[]; refunds: RefundEntity[] }) {
+  const rows = [...overview.recentTransactions.map((transaction) => ({ id: transaction.id, title: `${transaction.customerName || "Customer"} — Customer payment`, meta: `${transaction.paymentMode === "CASH" ? "Cash" : "Bank Transfer / UPI"} · ${formatDate(transaction.paymentDate)}`, amount: transaction.amountPaise, direction: "in" as const, href: "/admin/finance/payments" })), ...expenses.filter((expense) => expense.paidPaise > 0).slice(0, 2).map((expense) => ({ id: expense.id, title: `${expense.vendorName} — Expense settlement`, meta: `${expense.paymentMode === "CASH" ? "Cash" : "Bank Transfer / UPI"} · ${formatDate(expense.expenseDate)}`, amount: expense.paidPaise, direction: "out" as const, href: "/admin/finance/expenses" })), ...refunds.slice(0, 1).map((refund) => ({ id: refund.id, title: `${refund.customerName} — Customer refund`, meta: `${refund.refundMode === "CASH" ? "Cash" : "Bank Transfer / UPI"} · ${formatDate(refund.processedAt)}`, amount: refund.refundAmountPaise, direction: "out" as const, href: "/admin/finance/refunds" }))].slice(0, 4);
+  return <Panel title="Recent Transactions" subtitle="Latest financial activity" action={<Link className="text-[9px] font-bold text-[#155DFC]" href="/admin/finance/payments">View Ledger →</Link>}><div className="divide-y divide-[#edf0f6]">{rows.length ? rows.map((row) => <Link key={row.id} href={row.href} className="flex items-center gap-2.5 py-2 first:pt-0 last:pb-0"><span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full ${row.direction === "in" ? "bg-[#e7f8ef] text-[#16A34A]" : "bg-[#fff0f0] text-[#ef4444]"}`}>{row.direction === "in" ? <ArrowDownLeft size={13} /> : <ArrowUpRight size={13} />}</span><span className="min-w-0 flex-1"><span className="block truncate text-[10px] font-bold text-[#344054]">{row.title}</span><span className="block text-[8px] text-[#98a2b3]">{row.meta}</span></span><b className={`text-[11px] tabular-nums ${row.direction === "in" ? "text-[#15803D]" : "text-[#B91C1C]"}`}>{row.direction === "in" ? "+" : "−"}{formatPaise(row.amount)}</b></Link>) : <p className="py-5 text-center text-[10px] text-[#98a2b3]">No recorded transactions.</p>}</div></Panel>;
+}
+
+function RecentInquiries({ overview }: { overview: OverviewData }) {
+  return <Panel title="Recent Inquiries" subtitle="Latest service inquiries" action={<Link className="text-[9px] font-bold text-[#155DFC]" href="/admin/inquiries">View All →</Link>}><div className="divide-y divide-[#edf0f6]">{overview.recentInquiries.length ? overview.recentInquiries.slice(0, 3).map((inquiry) => { const name = inquiry.name || inquiry.email || "New inquiry"; return <Link key={inquiry.id} href="/admin/inquiries" className="flex items-center gap-2.5 py-2 first:pt-0 last:pb-0"><span className="grid h-6 w-6 place-items-center rounded-full bg-[#e9f0ff] text-[10px] font-bold text-[#155DFC]">{name.slice(0, 1).toUpperCase()}</span><span className="min-w-0 flex-1"><span className="block truncate text-[10px] font-bold text-[#344054]">{name}</span><span className="block truncate text-[8px] text-[#98a2b3]">{inquiry.services.join(", ") || "General inquiry"}</span></span><span className="rounded-full bg-[#edf3ff] px-2 py-0.5 text-[8px] font-bold text-[#155DFC]">{inquiry.status.replaceAll("_", " ")}</span><span className="text-[8px] text-[#98a2b3]">{formatDate(inquiry.createdAt)}</span></Link>; }) : <p className="py-5 text-center text-[10px] text-[#98a2b3]">No recent inquiries.</p>}</div></Panel>;
+}
 
 export default function AdminDashboardPage() {
-  const [businessLine, setBusinessLine] = useState<BusinessLine>("COMBINED");
-  const [selectedTxn, setSelectedTxn] = useState<Transaction | null>(null);
-  const [activeModal, setActiveModal] = useState<ModalType>(null);
-  const [txnSearch, setTxnSearch] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [overview, setOverview] = useState<OverviewData | null>(null);
-  const [realProjects, setRealProjects] = useState<ProjectEntity[]>([]);
-  const [openBreakdown, setOpenBreakdown] = useState<"ADVANCE" | "CREDIT" | "EMI" | null>(null);
-
-  const loadDashboard = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [ov, prjs] = await Promise.all([
-        getDashboardOverviewData(businessLine),
-        getProjects({ division: businessLine }),
-      ]);
-      setOverview(ov);
-      setRealProjects(prjs);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load dashboard data from Supabase.");
-    } finally {
-      setLoading(false);
-    }
-  }, [businessLine]);
-
-  useEffect(() => {
-    loadDashboard();
-  }, [loadDashboard]);
-
-  const fin = overview?.financialMetrics;
-  const master = overview?.masterMetrics;
-
-  const filteredTransactions = useMemo(() => {
-    const list = overview?.recentTransactions || [];
-    if (!txnSearch.trim()) return list;
-    const q = txnSearch.toLowerCase();
-    return list.filter(
-      (t) =>
-        (t.customerName || "").toLowerCase().includes(q) ||
-        t.paymentNumber.toLowerCase().includes(q) ||
-        (t.invoiceNumber || "").toLowerCase().includes(q)
-    );
-  }, [overview, txnSearch]);
-
-  return (
-    <div className="space-y-6 pb-10">
-      {/* Top Action & Filter Bar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-extrabold text-[#0B1F40] tracking-tight">
-            Executive Overview
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Live agency operations, billing, and collections from Supabase PostgreSQL
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl bg-white border border-slate-200 p-1 text-xs font-bold">
-            {(["COMBINED", "WEB_DEV", "DIGITAL_MKT"] as BusinessLine[]).map((line) => (
-              <button
-                key={line}
-                type="button"
-                onClick={() => setBusinessLine(line)}
-                className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
-                  businessLine === line
-                    ? "bg-[#124BFF] text-white"
-                    : "text-slate-600 hover:bg-slate-50"
-                }`}
-              >
-                {line === "COMBINED"
-                  ? "Combined"
-                  : line === "WEB_DEV"
-                  ? "Web Dev"
-                  : "Digital Mkt"}
-              </button>
-            ))}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setActiveModal("CUSTOMER")}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer"
-          >
-            <UserPlus size={14} /> Customer
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveModal("INVOICE")}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#124BFF] hover:bg-blue-700 text-xs font-bold text-white cursor-pointer"
-          >
-            <Plus size={14} /> New Invoice
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveModal("PAYMENT")}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-xs font-bold text-white cursor-pointer"
-          >
-            <CreditCard size={14} /> Collect Payment
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveModal("EXPENSE")}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer"
-          >
-            <Receipt size={14} /> Expense
-          </button>
-        </div>
-      </div>
-
-      {error && (
-        <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
-          <AlertCircle size={16} className="shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
-
-      {/* Financial KPIs */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <KpiCard
-          title="Total Invoiced"
-          value={fin ? formatPaise(fin.totalInvoicedPaise) : "₹0"}
-          subtext={`${fin?.overdueInvoicesCount || 0} overdue invoices`}
-          subtextTone={(fin?.overdueInvoicesCount || 0) > 0 ? "danger" : "default"}
-        />
-        <KpiCard
-          title="Total Collections"
-          value={fin ? formatPaise(fin.totalCollectedPaise) : "₹0"}
-          subtext="Verified payment receipts"
-          subtextTone="success"
-        />
-        <KpiCard
-          title="Outstanding Receivables"
-          value={fin ? formatPaise(fin.totalOutstandingPaise) : "₹0"}
-          subtext="Unpaid invoice balance"
-          subtextTone="warning"
-        />
-        <KpiCard
-          title="Net Position"
-          value={fin ? formatPaise(fin.netProfitPaise) : "₹0"}
-          subtext={`Expenses: ${fin ? formatPaise(fin.totalExpensesPaise) : "₹0"}`}
-        />
-      </div>
-
-      {/* Operational Master Data KPIs */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Link
-          href="/admin/customers"
-          className="p-4 rounded-2xl bg-white border border-slate-200 hover:border-[#124BFF]/40 transition-colors flex items-center justify-between"
-        >
-          <div>
-            <p className="text-[11px] font-bold uppercase text-slate-400">Active Customers</p>
-            <p className="text-2xl font-black text-[#0B1F40] mt-1">
-              {loading ? "—" : master?.activeCustomers ?? 0}
-            </p>
-          </div>
-          <Users size={20} className="text-[#124BFF]" />
-        </Link>
-
-        <Link
-          href="/admin/projects"
-          className="p-4 rounded-2xl bg-white border border-slate-200 hover:border-[#124BFF]/40 transition-colors flex items-center justify-between"
-        >
-          <div>
-            <p className="text-[11px] font-bold uppercase text-slate-400">Active Projects</p>
-            <p className="text-2xl font-black text-[#0B1F40] mt-1">
-              {loading ? "—" : master?.activeProjects ?? 0}
-            </p>
-          </div>
-          <FolderGit2 size={20} className="text-emerald-600" />
-        </Link>
-
-        <Link
-          href="/admin/management/workers"
-          className="p-4 rounded-2xl bg-white border border-slate-200 hover:border-[#124BFF]/40 transition-colors flex items-center justify-between"
-        >
-          <div>
-            <p className="text-[11px] font-bold uppercase text-slate-400">Active Workers</p>
-            <p className="text-2xl font-black text-[#0B1F40] mt-1">
-              {loading ? "—" : master?.activeWorkers ?? 0}
-            </p>
-          </div>
-          <UserCheck size={20} className="text-violet-600" />
-        </Link>
-      </div>
-
-      {/* Section 4.3 / 5.2 / 8.1: Interactive Advance, Credit & EMI Breakdown Dropdowns + Payment Modes */}
-      {overview && (
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {/* Advance Breakdown Card */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
-              <button
-                type="button"
-                onClick={() => setOpenBreakdown(openBreakdown === "ADVANCE" ? null : "ADVANCE")}
-                className="w-full flex items-center justify-between text-left"
-              >
-                <div>
-                  <p className="text-[11px] font-bold uppercase text-slate-400">
-                    Active Advance Orders ({overview.obligationBreakdowns.advances.activeCount})
-                  </p>
-                  <p className="text-lg font-black text-[#0B1F40] mt-0.5 tabular-nums">
-                    {formatPaise(overview.obligationBreakdowns.advances.activeRemainingPaise)} due
-                  </p>
-                  <p className="text-[11px] text-slate-500">
-                    Historical Collected: {formatPaise(overview.obligationBreakdowns.advances.historicalReceivedPaise)}
-                  </p>
-                </div>
-                {openBreakdown === "ADVANCE" ? <ChevronUp size={18} className="text-slate-500" /> : <ChevronDown size={18} className="text-slate-500" />}
-              </button>
-            </div>
-
-            {/* Credit / Receivables Breakdown Card */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
-              <button
-                type="button"
-                onClick={() => setOpenBreakdown(openBreakdown === "CREDIT" ? null : "CREDIT")}
-                className="w-full flex items-center justify-between text-left"
-              >
-                <div>
-                  <p className="text-[11px] font-bold uppercase text-slate-400">
-                    Active Credit &amp; Receivables ({overview.obligationBreakdowns.credits.activeCount})
-                  </p>
-                  <p className="text-lg font-black text-[#0B1F40] mt-0.5 tabular-nums">
-                    {formatPaise(overview.obligationBreakdowns.credits.activeRemainingPaise)} due
-                  </p>
-                  <p className="text-[11px] text-slate-500">
-                    Credit Collected: {formatPaise(overview.obligationBreakdowns.credits.historicalCollectedPaise)}
-                  </p>
-                </div>
-                {openBreakdown === "CREDIT" ? <ChevronUp size={18} className="text-slate-500" /> : <ChevronDown size={18} className="text-slate-500" />}
-              </button>
-            </div>
-
-            {/* EMI Breakdown Card */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
-              <button
-                type="button"
-                onClick={() => setOpenBreakdown(openBreakdown === "EMI" ? null : "EMI")}
-                className="w-full flex items-center justify-between text-left"
-              >
-                <div>
-                  <p className="text-[11px] font-bold uppercase text-slate-400">
-                    Active EMI Plans ({overview.obligationBreakdowns.emis.activeCount})
-                  </p>
-                  <p className="text-lg font-black text-[#0B1F40] mt-0.5 tabular-nums">
-                    {formatPaise(overview.obligationBreakdowns.emis.activeRemainingPaise)} due
-                  </p>
-                  <p className="text-[11px] text-slate-500">
-                    EMI Collected: {formatPaise(overview.obligationBreakdowns.emis.historicalCollectedPaise)}
-                  </p>
-                </div>
-                {openBreakdown === "EMI" ? <ChevronUp size={18} className="text-slate-500" /> : <ChevronDown size={18} className="text-slate-500" />}
-              </button>
-            </div>
-          </div>
-
-          {openBreakdown && (
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3 text-xs">
-              <div className="flex items-center justify-between">
-                <h3 className="font-extrabold text-sm text-[#0B1F40]">
-                  {openBreakdown === "ADVANCE"
-                    ? "Active Advance Orders Breakdown"
-                    : openBreakdown === "CREDIT"
-                    ? "Active Credit & Outstanding Invoices Breakdown"
-                    : "Active EMI Plans Breakdown"}
-                </h3>
-                <Link
-                  href={
-                    openBreakdown === "ADVANCE"
-                      ? "/admin/finance/advances"
-                      : openBreakdown === "CREDIT"
-                      ? "/admin/finance/invoices"
-                      : "/admin/finance/credit-emi"
-                  }
-                  className="text-[11px] font-bold text-[#124BFF] hover:underline"
-                >
-                  Open Full Register →
-                </Link>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left">
-                  <thead className="border-b border-slate-100 text-[10px] uppercase text-slate-400">
-                    <tr>
-                      <th className="py-2 pr-3">Reference</th>
-                      <th className="py-2 pr-3">Customer</th>
-                      <th className="py-2 pr-3">Timeline / Due</th>
-                      <th className="py-2 pr-3 text-right">Collected</th>
-                      <th className="py-2 pr-3 text-right">Outstanding</th>
-                      <th className="py-2 text-right">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {openBreakdown === "ADVANCE" &&
-                      (overview.obligationBreakdowns.advances.items.length === 0 ? (
-                        <tr><td colSpan={6} className="py-4 text-center text-slate-400">No active unpaid advance orders.</td></tr>
-                      ) : (
-                        overview.obligationBreakdowns.advances.items.map((a) => (
-                          <tr key={a.id}>
-                            <td className="py-2 pr-3 font-mono font-bold text-[#124BFF]">{a.advanceNumber}</td>
-                            <td className="py-2 pr-3 font-semibold text-slate-800">{a.customerName}</td>
-                            <td className="py-2 pr-3 text-slate-500">{a.nextDueDate}</td>
-                            <td className="py-2 pr-3 text-right tabular-nums text-emerald-700">{formatPaise(a.receivedPaise)}</td>
-                            <td className="py-2 pr-3 text-right tabular-nums font-bold text-slate-900">{formatPaise(a.balancePaise)}</td>
-                            <td className="py-2 text-right text-[10px] font-bold text-slate-600">{a.status}</td>
-                          </tr>
-                        ))
-                      ))}
-                    {openBreakdown === "CREDIT" &&
-                      (overview.obligationBreakdowns.credits.items.length === 0 ? (
-                        <tr><td colSpan={6} className="py-4 text-center text-slate-400">No active unpaid credit/receivable invoices.</td></tr>
-                      ) : (
-                        overview.obligationBreakdowns.credits.items.map((i) => (
-                          <tr key={i.id}>
-                            <td className="py-2 pr-3 font-mono font-bold text-[#124BFF]">{i.invoiceNumber}</td>
-                            <td className="py-2 pr-3 font-semibold text-slate-800">{i.customerName}</td>
-                            <td className="py-2 pr-3 text-slate-500">{i.dueDate}</td>
-                            <td className="py-2 pr-3 text-right tabular-nums text-emerald-700">{formatPaise(i.paidPaise)}</td>
-                            <td className="py-2 pr-3 text-right tabular-nums font-bold text-slate-900">{formatPaise(i.balancePaise)}</td>
-                            <td className="py-2 text-right text-[10px] font-bold text-slate-600">{i.status}</td>
-                          </tr>
-                        ))
-                      ))}
-                    {openBreakdown === "EMI" &&
-                      (overview.obligationBreakdowns.emis.items.length === 0 ? (
-                        <tr><td colSpan={6} className="py-4 text-center text-slate-400">No active unpaid EMI plans.</td></tr>
-                      ) : (
-                        overview.obligationBreakdowns.emis.items.map((e) => (
-                          <tr key={e.id}>
-                            <td className="py-2 pr-3 font-mono font-bold text-[#124BFF]">{e.emiNumber}</td>
-                            <td className="py-2 pr-3 font-semibold text-slate-800">{e.customerName}</td>
-                            <td className="py-2 pr-3 text-slate-500">{e.nextDueDate} ({e.paidInstalments}/{e.totalInstalments})</td>
-                            <td className="py-2 pr-3 text-right tabular-nums text-emerald-700">{formatPaise(e.collectedPaise)}</td>
-                            <td className="py-2 pr-3 text-right tabular-nums font-bold text-slate-900">{formatPaise(e.remainingPaise)}</td>
-                            <td className="py-2 text-right text-[10px] font-bold text-slate-600">{e.status}</td>
-                          </tr>
-                        ))
-                      ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {/* Payment-Mode Source Breakdown Bar */}
-          {fin && (
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
-              <span className="font-bold text-[#0B1F40]">Collection Source Breakdown:</span>
-              <div className="flex flex-wrap items-center gap-4 text-slate-600 tabular-nums">
-                <span>UPI / QR: <strong>{formatPaise(fin.paymentMethodsBreakdown.upiPaise)}</strong></span>
-                <span>Bank Transfer: <strong>{formatPaise(fin.paymentMethodsBreakdown.bankPaise)}</strong></span>
-                <span>Cash: <strong>{formatPaise(fin.paymentMethodsBreakdown.cashPaise)}</strong></span>
-                <span>Card: <strong>{formatPaise(fin.paymentMethodsBreakdown.cardPaise)}</strong></span>
-                <span>Cheque: <strong>{formatPaise(fin.paymentMethodsBreakdown.chequePaise)}</strong></span>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Main Content Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Recent Payments / Transactions */}
-        <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-extrabold text-[#0B1F40]">Recent Payment Transactions</h2>
-              <p className="text-[11px] text-slate-400">Actual recorded collections</p>
-            </div>
-            <div className="relative">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={txnSearch}
-                onChange={(e) => setTxnSearch(e.target.value)}
-                placeholder="Search payments..."
-                className="h-8 pl-8 pr-3 rounded-lg border border-slate-200 text-xs"
-              />
-            </div>
-          </div>
-
-          {filteredTransactions.length === 0 ? (
-            <div className="py-10 text-center text-xs text-slate-400">
-              No payment transactions recorded yet.
-            </div>
-          ) : (
-            <div className="divide-y divide-slate-100 text-xs">
-              {filteredTransactions.map((p) => (
-                <div key={p.id} className="py-3 flex items-center justify-between gap-4">
-                  <div>
-                    <p className="font-bold text-[#0B1F40]">
-                      {p.customerName} · <span className="font-mono text-slate-500">{p.paymentNumber}</span>
-                    </p>
-                    <p className="text-[11px] text-slate-400">
-                      {p.paymentDate} · {p.paymentMode} {p.invoiceNumber ? `· ${p.invoiceNumber}` : ""}
-                    </p>
-                  </div>
-                  <span className="font-mono font-bold text-emerald-700">
-                    {formatPaise(p.amountPaise)}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Right Sidebar: Inquiries, Events, Lead Funnel */}
-        <div className="space-y-6">
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-extrabold text-[#0B1F40] flex items-center gap-1.5">
-                <MessageSquare size={15} className="text-[#124BFF]" /> Recent Inquiries
-              </h2>
-              <Link href="/admin/inquiries" className="text-[11px] font-bold text-[#124BFF]">
-                View all
-              </Link>
-            </div>
-            {(overview?.recentInquiries || []).length === 0 ? (
-              <p className="text-xs text-slate-400 py-4 text-center">No website inquiries yet.</p>
-            ) : (
-              <div className="space-y-2.5 text-xs">
-                {overview!.recentInquiries.map((inq) => (
-                  <div key={inq.id} className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-                    <p className="font-bold text-[#0B1F40]">{inq.name}</p>
-                    <p className="text-[11px] text-slate-500 truncate">{inq.services.join(", ") || "Consultation"}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-extrabold text-[#0B1F40] flex items-center gap-1.5">
-                <Calendar size={15} className="text-violet-600" /> Upcoming Events
-              </h2>
-              <Link href="/admin/calendar" className="text-[11px] font-bold text-[#124BFF]">
-                Calendar
-              </Link>
-            </div>
-            {(overview?.upcomingEvents || []).length === 0 ? (
-              <p className="text-xs text-slate-400 py-4 text-center">No scheduled events.</p>
-            ) : (
-              <div className="space-y-2 text-xs">
-                {overview!.upcomingEvents.map((ev) => (
-                  <div key={ev.id} className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-                    <p className="font-bold text-[#0B1F40]">{ev.title}</p>
-                    <p className="text-[11px] text-slate-500">{ev.eventDate}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
-            <h2 className="text-sm font-extrabold text-[#0B1F40] flex items-center gap-1.5">
-              <TrendingUp size={15} className="text-emerald-600" /> Lead Pipeline
-            </h2>
-            <div className="space-y-2 text-xs">
-              {(overview?.leadFunnel || []).map((st) => (
-                <div key={st.stage} className="flex items-center justify-between">
-                  <span className="text-slate-600">{st.stage}</span>
-                  <span className="font-mono font-bold text-[#0B1F40]">{st.count}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Active Projects Summary */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-extrabold text-[#0B1F40]">Projects</h2>
-          <Link href="/admin/projects" className="text-xs font-bold text-[#124BFF]">
-            Manage Projects
-          </Link>
-        </div>
-        {realProjects.length === 0 ? (
-          <p className="text-xs text-slate-400 py-6 text-center">
-            No projects created yet.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-            {realProjects.slice(0, 6).map((p) => (
-              <Link
-                key={p.id}
-                href={`/admin/projects/${p.id}`}
-                className="p-4 rounded-xl border border-slate-200 hover:border-[#124BFF]/40 transition-colors"
-              >
-                <div className="flex items-center justify-between mb-1">
-                  <span className="font-mono text-[11px] text-slate-400">{p.code}</span>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-[#124BFF]">
-                    {p.status}
-                  </span>
-                </div>
-                <p className="font-bold text-[#0B1F40]">{p.name}</p>
-                <p className="text-slate-500 mt-0.5">{p.customerName}</p>
-                <p className="font-mono font-bold text-slate-700 mt-2">
-                  {formatPaise(p.agreedValuePaise)}
-                </p>
-              </Link>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <TransactionDrawer transaction={selectedTxn} onClose={() => setSelectedTxn(null)} />
-      <QuickActionModals
-        activeModal={activeModal}
-        onClose={() => setActiveModal(null)}
-        onSuccess={loadDashboard}
-      />
-    </div>
-  );
+  const [businessLine, setBusinessLine] = useState<BusinessLine>("COMBINED"); const [datePreset, setDatePreset] = useState<AdminDatePreset>("THIS_MONTH"); const [dateFrom, setDateFrom] = useState(""); const [dateTo, setDateTo] = useState(""); const [overview, setOverview] = useState<OverviewData | null>(null); const [projects, setProjects] = useState<ProjectEntity[]>([]); const [invoices, setInvoices] = useState<InvoiceEntity[]>([]); const [expenses, setExpenses] = useState<ExtendedExpenseEntity[]>([]); const [refunds, setRefunds] = useState<RefundEntity[]>([]); const [loading, setLoading] = useState(true); const [refreshing, setRefreshing] = useState(false); const [error, setError] = useState<string | null>(null); const [activeAlerts, setActiveAlerts] = useState(0);
+  const selectedRange = useMemo(() => { try { return normalizeAdminDateRange(datePreset, new Date(), { from: dateFrom, to: dateTo }); } catch { return {}; } }, [datePreset, dateFrom, dateTo]);
+  const loadDashboard = useCallback(async () => { setLoading(true); setError(null); try { const [data, projectRows, invoiceRows, expenseRows, refundRows, alerts] = await Promise.all([getDashboardOverviewData(businessLine, selectedRange), getProjects({ division: businessLine }), getInvoices({ division: businessLine, dateFrom: selectedRange.from, dateTo: selectedRange.to }), getExpenses(businessLine), getRefunds(businessLine), getSystemAlerts()]); setOverview(data); setProjects(projectRows); setInvoices(invoiceRows); setExpenses(expenseRows); setRefunds(refundRows); setActiveAlerts(alerts.totalActiveCount); } catch (err) { setError(err instanceof Error ? err.message : "Failed to load dashboard data."); } finally { setLoading(false); } }, [businessLine, selectedRange]);
+  useEffect(() => { void loadDashboard(); }, [loadDashboard]); const rangeError = useMemo(() => { try { normalizeAdminDateRange(datePreset, new Date(), { from: dateFrom, to: dateTo }); return ""; } catch (err) { return err instanceof Error ? err.message : "Invalid date range."; } }, [datePreset, dateFrom, dateTo]); const fin = overview?.financialMetrics; const refresh = async () => { if (refreshing) return; setRefreshing(true); try { await loadDashboard(); } finally { setRefreshing(false); } };
+  return <div className="min-h-screen bg-[#f5f6fb] text-[#101828]"><header className="sticky top-0 z-30 flex min-h-[68px] items-center justify-between gap-4 border-b border-[#e4e8f1] bg-[#fbfcff]/95 px-4 backdrop-blur sm:px-6 lg:px-7"><div className="flex min-w-0 items-center gap-3"><button type="button" className="rounded-lg p-2 text-[#667085] hover:bg-[#edf3ff] lg:hidden" aria-label="Open dashboard menu"><Menu size={18} /></button><div><h1 className="text-[22px] font-extrabold tracking-[-.05em] text-[#101828]">Dashboard</h1><p className="text-[10px] text-[#667085]">Your business at a glance</p></div></div><div className="flex flex-wrap items-center justify-end gap-2"><div className="hidden rounded-[9px] border border-[#e4e8f1] bg-white p-0.5 text-[9px] font-bold shadow-sm sm:flex">{(["COMBINED", "WEB_DEV", "DIGITAL_MKT"] as BusinessLine[]).map((line) => <button key={line} type="button" onClick={() => setBusinessLine(line)} className={`rounded-[7px] px-2.5 py-1.5 ${businessLine === line ? "bg-[#155DFC] text-white" : "text-[#475467] hover:bg-[#f5f7fb]"}`}>{divisionLabels[line]}</button>)}</div><label className="relative"><span className="sr-only">Date range</span><CalendarDays size={12} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[#667085]" /><select value={datePreset} onChange={(event) => setDatePreset(event.target.value as AdminDatePreset)} className="h-8 appearance-none rounded-[9px] border border-[#e4e8f1] bg-white pl-7 pr-7 text-[9px] font-bold text-[#344054] outline-none focus:border-[#155DFC]"><option value="ALL">All Time</option><option value="TODAY">Today</option><option value="THIS_WEEK">This Week</option><option value="THIS_MONTH">This Month</option><option value="CUSTOM">Custom Range</option></select><ChevronDown size={12} className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[#667085]" /></label><button type="button" onClick={() => void refresh()} disabled={refreshing} className="rounded-lg p-2 text-[#667085] hover:bg-[#edf3ff] hover:text-[#155DFC]" aria-label="Refresh dashboard"><RefreshCw size={15} className={refreshing ? "animate-spin" : ""} /></button><Link href="/admin/system/notifications" className="relative rounded-lg p-2 text-[#667085] hover:bg-[#edf3ff] hover:text-[#155DFC]" aria-label={`Notifications${activeAlerts ? `, ${activeAlerts} active` : ""}`}><Bell size={15} />{activeAlerts > 0 && <span className="absolute right-0.5 top-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-[#ef4444] px-0.5 text-[8px] font-bold text-white">{activeAlerts}</span>}</Link><span className="grid h-8 w-8 place-items-center rounded-full bg-[#155DFC] text-[11px] font-extrabold text-white">C</span></div></header><main className="mx-auto max-w-[1480px] space-y-3.5 px-4 py-4 sm:px-6 sm:py-5 lg:px-7"><div className="flex min-h-4 items-center justify-between">{rangeError ? <p role="alert" className="text-[10px] font-semibold text-[#b42318]">{rangeError}</p> : <span className="text-[9px] font-medium text-[#98a2b3]">{datePreset === "THIS_MONTH" ? "Current month" : datePreset === "ALL" ? "All recorded data" : "Selected period"} · {divisionLabels[businessLine]}</span>}{error && <p role="alert" className="text-[10px] font-semibold text-[#b42318]">{error}</p>}</div>{datePreset === "CUSTOM" && <div className="flex flex-wrap gap-2 rounded-[10px] border border-[#e4e8f1] bg-white p-2"><label className="text-[9px] font-semibold text-[#667085]">From<input type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} className="ml-1 rounded border border-[#e4e8f1] px-2 py-1 text-[10px] text-[#344054]" /></label><label className="text-[9px] font-semibold text-[#667085]">To<input type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} className="ml-1 rounded border border-[#e4e8f1] px-2 py-1 text-[10px] text-[#344054]" /></label></div>}<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">{fin && !loading ? <><MetricCard title="Recognized Revenue" value={formatPaise(fin.recognizedRevenuePaise)} note="Invoice-basis value" tone="blue" icon={<BarChart3 size={16} />} trend={{ value: "Verified", direction: "up" }} /><MetricCard title="Customer Collections" value={formatPaise(fin.actualGrossCollectionsPaise)} note="Actual money received" tone="mint" icon={<WalletMinimal size={16} />} trend={{ value: "Recorded", direction: "up" }} /><MetricCard title="Outstanding Receivables" value={formatPaise(fin.totalOutstandingPaise)} note="Yet to be collected" tone="peach" icon={<Clock3 size={16} />} /><MetricCard title="Net Profit" value={formatPaise(fin.netProfitPaise)} note="After accrued costs & expenses" tone="lavender" icon={<WalletCards size={16} />} trend={{ value: fin.netProfitPaise >= 0 ? "Positive" : "Loss", direction: fin.netProfitPaise >= 0 ? "up" : "down" }} /></> : Array.from({ length: 4 }, (_, index) => <div key={index} className="h-[124px] animate-pulse rounded-[14px] bg-white" />)}</div>{overview && fin && <div className="grid grid-cols-1 gap-3 xl:grid-cols-[1.45fr_1fr]"><FundsMovement financial={fin} /><ProjectActivity projects={projects} /></div>}{overview && fin && <div className="grid grid-cols-1 gap-3 xl:grid-cols-[1.35fr_1fr]"><IncomeExpenditure invoices={invoices} expenses={expenses} /><PaymentObligations financial={fin} /></div>}{overview && <div className="grid grid-cols-1 gap-3 xl:grid-cols-2"><DashboardActivity overview={overview} expenses={expenses} refunds={refunds} /><RecentInquiries overview={overview} /></div>}{!overview && !loading && <div className="rounded-[14px] border border-[#e4e8f1] bg-white p-10 text-center text-sm text-[#667085]">No dashboard data is available.</div>}</main></div>;
 }

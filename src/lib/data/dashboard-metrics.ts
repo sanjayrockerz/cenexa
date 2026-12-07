@@ -17,6 +17,13 @@ import { getWorkerPayrollLedger, getWorkerPayrollSummaries } from "./payroll";
 import { getReferralPartners, getReferralPayouts } from "./referrals";
 import { formatPaise } from "@/types/admin";
 import { reconcileFinancialMovements } from "./financial-movements";
+import type { AdminDateRange } from "@/lib/admin-controls/date-range";
+
+function inDateRange(value: string | undefined, range: AdminDateRange): boolean {
+  if (!value) return false;
+  const day = value.slice(0, 10);
+  return (!range.from || day >= range.from) && (!range.to || day <= range.to);
+}
 
 export interface MasterDataMetrics {
   totalCustomers: number;
@@ -72,11 +79,12 @@ export interface FinancialOperationalMetrics {
 }
 
 export async function getFinancialOperationalMetrics(
-  division: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT" = "COMBINED"
+  division: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT" = "COMBINED",
+  dateRange: AdminDateRange = {}
 ): Promise<FinancialOperationalMetrics> {
   const [invoices, payments, expenses, refunds, payrollEntries, payrollSummaries, referrals, referralPayouts] =
     await Promise.all([
-      getInvoices({ division }),
+      getInvoices({ division, dateFrom: dateRange.from, dateTo: dateRange.to }),
       getPayments(division),
       getExpenses(division),
       getRefunds(division),
@@ -86,13 +94,19 @@ export async function getFinancialOperationalMetrics(
       getReferralPayouts(),
     ]);
 
+  const periodPayments = payments.filter((payment) => inDateRange(payment.paymentDate, dateRange));
+  const periodExpenses = expenses.filter((expense) => inDateRange(expense.expenseDate, dateRange));
+  const periodRefunds = refunds.filter((refund) => inDateRange(refund.processedAt, dateRange));
+  const periodPayrollEntries = payrollEntries.filter((entry) => inDateRange(entry.entryDate, dateRange));
+  const periodReferralPayouts = referralPayouts.filter((payout) => inDateRange(payout.payoutDate, dateRange));
+
   const activeInvoices = invoices.filter((i) => i.status !== "DRAFT" && i.status !== "CANCELLED");
   const totalInvoicedPaise = activeInvoices.reduce((sum, i) => sum + i.totalPaise, 0);
-  const totalCollectedPaise = payments.reduce((sum, p) => sum + p.amountPaise, 0);
+  const totalCollectedPaise = periodPayments.reduce((sum, p) => sum + p.amountPaise, 0);
   const totalOutstandingPaise = activeInvoices.reduce((sum, i) => sum + i.balancePaise, 0);
 
   // Reconcile shared expenses by configured division percentages without double counting
-  const totalExpensesPaise = expenses
+  const totalExpensesPaise = periodExpenses
     .filter((e) => e.paymentStatus !== "REVERSED")
     .reduce((sum, e) => {
       if (division === "COMBINED" || e.businessDivision !== "SHARED") {
@@ -103,14 +117,14 @@ export async function getFinancialOperationalMetrics(
     }, 0);
 
   // Payroll accruals (never double-counted with payouts)
-  const totalPayrollAccruedPaise = payrollEntries
+  const totalPayrollAccruedPaise = periodPayrollEntries
     .filter((e) =>
       ["SALARY_ACCRUAL", "PROJECT_COMPENSATION", "INCENTIVE_ACCRUAL", "ADJUSTMENT"].includes(
         e.entryType
       )
     )
     .reduce((s, e) => s + e.amountPaise, 0);
-  const totalPayrollPaidPaise = payrollEntries
+  const totalPayrollPaidPaise = periodPayrollEntries
     .filter((e) => e.entryType === "PAYOUT")
     .reduce((s, e) => s + e.amountPaise, 0);
   const outstandingWorkerLiabilityPaise = payrollSummaries.reduce(
@@ -121,14 +135,14 @@ export async function getFinancialOperationalMetrics(
   const totalReferralAccruedPaise =
     division === "COMBINED" ? referrals.reduce((s, r) => s + r.earnedPaise, 0) : 0;
 
-  const totalRefundsPaise = refunds.reduce((sum, r) => sum + r.refundAmountPaise, 0);
+  const totalRefundsPaise = periodRefunds.reduce((sum, r) => sum + r.refundAmountPaise, 0);
 
   const movementTotals = reconcileFinancialMovements([
-    ...payments.map((p) => ({ sourceId: p.id, direction: "INFLOW" as const, amountPaise: p.amountPaise, paymentMethod: p.paymentMode, date: p.paymentDate, businessDivision: p.businessDivision, transactionType: p.allocationType, customerId: p.customerId })),
-    ...refunds.filter((r) => r.refundMode !== "CREDIT_NOTE").map((r) => ({ sourceId: r.id, direction: "OUTFLOW" as const, amountPaise: r.refundAmountPaise, paymentMethod: r.refundMode, date: r.processedAt, businessDivision: r.businessDivision, transactionType: "CUSTOMER_REFUND", customerId: r.customerId })),
-    ...expenses.filter((e) => e.paymentStatus !== "INCURRED_UNPAID" && e.paymentStatus !== "REVERSED" && e.paidPaise > 0).map((e) => ({ sourceId: e.id, direction: "OUTFLOW" as const, amountPaise: e.paidPaise, paymentMethod: e.paymentMode, date: e.expenseDate, businessDivision: e.businessDivision, transactionType: "EXPENSE_SETTLEMENT", customerId: e.customerId })),
-    ...payrollEntries.filter((e) => e.entryType === "PAYOUT" && e.paymentMethod).map((e) => ({ sourceId: e.id, direction: "OUTFLOW" as const, amountPaise: e.amountPaise, paymentMethod: e.paymentMethod, date: e.entryDate, businessDivision: e.businessDivision, transactionType: "SALARY_PAYOUT" })),
-    ...referralPayouts.map((p) => ({ sourceId: p.id, direction: "OUTFLOW" as const, amountPaise: p.amountPaise, paymentMethod: p.paymentMode, date: p.payoutDate, transactionType: "REFERRAL_PAYOUT" })),
+    ...periodPayments.map((p) => ({ sourceId: p.id, direction: "INFLOW" as const, amountPaise: p.amountPaise, paymentMethod: p.paymentMode, date: p.paymentDate, businessDivision: p.businessDivision, transactionType: p.allocationType, customerId: p.customerId })),
+    ...periodRefunds.filter((r) => r.refundMode !== "CREDIT_NOTE").map((r) => ({ sourceId: r.id, direction: "OUTFLOW" as const, amountPaise: r.refundAmountPaise, paymentMethod: r.refundMode, date: r.processedAt, businessDivision: r.businessDivision, transactionType: "CUSTOMER_REFUND", customerId: r.customerId })),
+    ...periodExpenses.filter((e) => e.paymentStatus !== "INCURRED_UNPAID" && e.paymentStatus !== "REVERSED" && e.paidPaise > 0).map((e) => ({ sourceId: e.id, direction: "OUTFLOW" as const, amountPaise: e.paidPaise, paymentMethod: e.paymentMode, date: e.expenseDate, businessDivision: e.businessDivision, transactionType: "EXPENSE_SETTLEMENT", customerId: e.customerId })),
+    ...periodPayrollEntries.filter((e) => e.entryType === "PAYOUT" && e.paymentMethod).map((e) => ({ sourceId: e.id, direction: "OUTFLOW" as const, amountPaise: e.amountPaise, paymentMethod: e.paymentMethod, date: e.entryDate, businessDivision: e.businessDivision, transactionType: "SALARY_PAYOUT" })),
+    ...periodReferralPayouts.map((p) => ({ sourceId: p.id, direction: "OUTFLOW" as const, amountPaise: p.amountPaise, paymentMethod: p.paymentMode, date: p.payoutDate, transactionType: "REFERRAL_PAYOUT" })),
   ]);
   const actualOutflowsPaise = movementTotals.bankOutflowPaise + movementTotals.cashOutflowPaise + movementTotals.historicalOtherOutflowPaise;
 
@@ -140,11 +154,11 @@ export async function getFinancialOperationalMetrics(
   const overdueInvoicesCount = activeInvoices.filter((i) => i.status === "OVERDUE").length;
 
   const paymentMethodsBreakdown = {
-    upiPaise: payments.filter((p) => p.paymentMode === "UPI_QR" || p.paymentMode === "UPI").reduce((s, p) => s + p.amountPaise, 0),
-    bankPaise: payments.filter((p) => p.paymentMode === "BANK_TRANSFER").reduce((s, p) => s + p.amountPaise, 0),
-    cashPaise: payments.filter((p) => p.paymentMode === "CASH").reduce((s, p) => s + p.amountPaise, 0),
-    cardPaise: payments.filter((p) => p.paymentMode === "CARD").reduce((s, p) => s + p.amountPaise, 0),
-    chequePaise: payments.filter((p) => p.paymentMode === "CHEQUE").reduce((s, p) => s + p.amountPaise, 0),
+    upiPaise: periodPayments.filter((p) => p.paymentMode === "UPI_QR" || p.paymentMode === "UPI").reduce((s, p) => s + p.amountPaise, 0),
+    bankPaise: periodPayments.filter((p) => p.paymentMode === "BANK_TRANSFER").reduce((s, p) => s + p.amountPaise, 0),
+    cashPaise: periodPayments.filter((p) => p.paymentMode === "CASH").reduce((s, p) => s + p.amountPaise, 0),
+    cardPaise: periodPayments.filter((p) => p.paymentMode === "CARD").reduce((s, p) => s + p.amountPaise, 0),
+    chequePaise: periodPayments.filter((p) => p.paymentMode === "CHEQUE").reduce((s, p) => s + p.amountPaise, 0),
   };
 
   return {
@@ -228,7 +242,8 @@ export async function getMasterDataOperationalMetrics(division: "COMBINED" | "WE
 }
 
 export async function getDashboardOverviewData(
-  division: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT" = "COMBINED"
+  division: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT" = "COMBINED",
+  dateRange: AdminDateRange = {}
 ) {
   const [
     financialMetrics,
@@ -243,7 +258,7 @@ export async function getDashboardOverviewData(
     invoices,
     emis,
   ] = await Promise.all([
-    getFinancialOperationalMetrics(division),
+    getFinancialOperationalMetrics(division, dateRange),
     getMasterDataOperationalMetrics(division),
     getPayments(division),
     getInquiries(),
@@ -252,7 +267,7 @@ export async function getDashboardOverviewData(
     getWorkers({ division: division === "COMBINED" ? "ALL" : division, status: "ALL" }),
     getAuditLogs(10),
     getAdvanceOrders(division),
-    getInvoices({ division }),
+    getInvoices({ division, dateFrom: dateRange.from, dateTo: dateRange.to }),
     getEmiPlans(division),
   ]);
 
