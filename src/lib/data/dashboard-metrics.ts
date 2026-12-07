@@ -387,12 +387,6 @@ export async function getFinancialReportsData(
   division: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT" = "COMBINED",
   dateRange: AdminDateRange = {}
 ) {
-  const { requireMfaStepUpIfEnrolled } = await import("@/lib/auth/mfa");
-  const mfaCheck = await requireMfaStepUpIfEnrolled();
-  if (!mfaCheck.allowed) {
-    throw new Error("MFA_STEP_UP_REQUIRED");
-  }
-
   const [financial, webDev, digitalMkt] = await Promise.all([
     getFinancialOperationalMetrics(division, dateRange),
     getFinancialOperationalMetrics("WEB_DEV", dateRange),
