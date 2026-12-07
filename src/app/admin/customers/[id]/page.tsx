@@ -22,14 +22,15 @@ import { getAgreements, getCustomerResponsibilityHistory } from "@/lib/data/agre
 import { getEmiPlans } from "@/lib/data/credit-emi";
 import { getRefunds } from "@/lib/data/refunds";
 import { getExpenses, type ExtendedExpenseEntity } from "@/lib/data/expenses";
-import { getClientSpends, type ExtendedClientSpendEntity } from "@/lib/data/client-spend";
 import { getCalendarEvents } from "@/lib/data/calendar";
 import { getReferralPartners, type ExtendedReferralPartnerEntity } from "@/lib/data/referrals";
 import { getAuditLogs } from "@/lib/data/audit";
+import { displayLabel, divisionLabel, paymentMethodLabel } from "@/lib/admin-controls/display-labels";
 import {
   ArrowLeft,
   AlertCircle,
   Download,
+  ChevronDown,
 } from "lucide-react";
 
 type TabKey =
@@ -44,6 +45,7 @@ type TabKey =
   | "MEETINGS"
   | "ACTIVITY";
 
+
 export default function CustomerDetailPage() {
   const params = useParams();
   const customerId = params?.id as string;
@@ -57,12 +59,12 @@ export default function CustomerDetailPage() {
   const [emiPlans, setEmiPlans] = useState<Awaited<ReturnType<typeof getEmiPlans>>>([]);
   const [refunds, setRefunds] = useState<Awaited<ReturnType<typeof getRefunds>>>([]);
   const [expenses, setExpenses] = useState<ExtendedExpenseEntity[]>([]);
-  const [clientSpends, setClientSpends] = useState<ExtendedClientSpendEntity[]>([]);
   const [meetings, setMeetings] = useState<CalendarEventEntity[]>([]);
   const [referrals, setReferrals] = useState<ExtendedReferralPartnerEntity[]>([]);
   const [ownershipHistory, setOwnershipHistory] = useState<Record<string, unknown>[]>([]);
   const [auditLogs, setAuditLogs] = useState<Array<Record<string, unknown>>>([]);
   const [activeTab, setActiveTab] = useState<TabKey>("OVERVIEW");
+  const [showMoreActions, setShowMoreActions] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -79,7 +81,7 @@ export default function CustomerDetailPage() {
 
         // The profile is the first useful view; fetch histories after it is visible.
         const projectsPromise = getProjects({ customerId: c.id });
-        const [prjs, invs, pays, advs, ags, emis, refs, exps, spends, evts, refPartners, ownHist, logs] = await Promise.all([
+        const [prjs, invs, pays, advs, ags, emis, refs, exps, evts, refPartners, ownHist, logs] = await Promise.all([
           projectsPromise,
           getInvoices({ customerId: c.id }),
           getPayments(undefined, c.id),
@@ -88,7 +90,6 @@ export default function CustomerDetailPage() {
           getEmiPlans("COMBINED", c.id).catch(() => []),
           getRefunds("COMBINED", c.id).catch(() => []),
           projectsPromise.then((customerProjects) => getExpenses("COMBINED", c.id, customerProjects.map((project) => project.id))).catch(() => []),
-          getClientSpends(c.id).catch(() => []),
           getCalendarEvents(c.id).catch(() => []),
           getReferralPartners(c.id).catch(() => []),
           getCustomerResponsibilityHistory(c.id).catch(() => []),
@@ -103,7 +104,6 @@ export default function CustomerDetailPage() {
         setEmiPlans(emis.filter((e) => e.customerId === c.id));
         setRefunds(refs.filter((r) => r.customerId === c.id));
         setExpenses(exps.filter((e) => e.customerId === c.id || (e.projectId && projectIds.has(e.projectId))));
-        setClientSpends(spends.filter((s) => s.customerId === c.id));
         setMeetings(evts.filter((e) => e.customerId === c.id));
         setReferrals(refPartners.filter((rp) => rp.referredCustomerId === c.id));
         setOwnershipHistory(ownHist as Record<string, unknown>[]);
@@ -159,7 +159,7 @@ export default function CustomerDetailPage() {
   );
 
   return (
-    <div className="space-y-6">
+      <div className="min-w-0 space-y-5 bg-[#f7f8fc] px-4 py-5 text-[#101b3d] sm:px-6 sm:py-6 lg:px-8">
       {/* Back button & Breadcrumb */}
       <div className="flex items-center justify-between">
         <Link
@@ -174,7 +174,7 @@ export default function CustomerDetailPage() {
       </div>
 
       {/* Profile Header Card */}
-      <div className="p-6 bg-white rounded-2xl border border-slate-200/80 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="rounded-[18px] border border-[#e0e5f0] bg-white p-5 shadow-[0_8px_22px_rgba(38,56,104,.04)] sm:p-6">
         <div className="flex items-start gap-4">
           <div className="w-14 h-14 rounded-2xl bg-[#EAF2FF] text-[#124BFF] font-extrabold text-2xl flex items-center justify-center flex-shrink-0">
             {customer.companyName.charAt(0)}
@@ -184,18 +184,16 @@ export default function CustomerDetailPage() {
               <h1 className="text-xl sm:text-2xl font-extrabold text-[#0B1F40]">
                 {customer.companyName}
               </h1>
-              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+              <span className={`rounded-full px-3 py-1 text-[11px] font-bold ${
                 customer.status === "ACTIVE"
                   ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                   : "bg-slate-100 text-slate-500 border border-slate-200"
               }`}>
-                {customer.status}
+                {customer.status === "ACTIVE" ? "Active customer" : displayLabel(customer.status)}
               </span>
             </div>
-            <p className="text-xs text-slate-500 flex items-center gap-3">
-              <span>Contact: <strong>{customer.contactPerson}</strong></span>
-              <span>•</span>
-              <span className="font-mono">GSTIN: {customer.gstin || "Unregistered"}</span>
+            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+              <span>Contact: <strong>{customer.contactPerson}</strong></span><span>{customer.phone}</span><span>{customer.email || "Email not provided"}</span>
             </p>
           </div>
         </div>
@@ -211,7 +209,7 @@ export default function CustomerDetailPage() {
                   : "bg-purple-50 text-purple-700 border border-purple-100"
               }`}
             >
-              {d === "WEB_DEV" ? "Web Development" : "Digital Marketing"}
+              {divisionLabel(d)}
             </span>
           ))}
         </div>
@@ -219,30 +217,16 @@ export default function CustomerDetailPage() {
 
       {/* Customer 360 Quick Actions (Section 4) */}
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        <Link href={`/admin/projects?customerId=${customer.id}`} className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-semibold hover:bg-slate-800">
-          + Create Project
-        </Link>
-        <Link href={`/admin/finance/invoices/new?customerId=${customer.id}`} className="px-3 py-1.5 rounded-lg bg-[#124BFF] text-white font-semibold hover:bg-blue-700">
+        <Link href={`/admin/finance/invoices/new?customerId=${customer.id}`} className="rounded-[11px] bg-[#155dfc] px-4 py-2.5 font-bold text-white shadow-sm hover:bg-blue-700">
           + Create Invoice
         </Link>
-        <Link href={`/admin/finance/payments?customerId=${customer.id}`} className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50">
+        <Link href={`/admin/finance/payments?customerId=${customer.id}`} className="rounded-[11px] border border-[#dbe2f0] bg-white px-4 py-2.5 font-bold text-[#273453] hover:bg-[#f5f8ff]">
           Record Payment
         </Link>
-        <Link href={`/admin/finance/advances?customerId=${customer.id}`} className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50">
-          + Create Advance Order
+        <Link href={`/admin/projects?customerId=${customer.id}`} className="rounded-[11px] border border-[#dbe2f0] bg-white px-4 py-2.5 font-bold text-[#273453] hover:bg-[#f5f8ff]">
+          + Create Project
         </Link>
-        <Link href={`/admin/finance/invoices/new?invoiceType=CREDIT&customerId=${customer.id}&returnTo=credit-emi`} className="px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 font-semibold text-[#124BFF] hover:bg-blue-100">
-          + Create Credit Invoice
-        </Link>
-        <Link href={`/admin/finance/credit-emi?tab=EMI&customerId=${customer.id}`} className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50">
-          + Create EMI Plan
-        </Link>
-        <Link href={`/admin/calendar?customerId=${customer.id}`} className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50">
-          Schedule Meeting
-        </Link>
-        <Link href={`/admin/system/notifications?customerId=${customer.id}`} className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50">
-          Add Follow-up
-        </Link>
+        <div className="relative"><button type="button" onClick={() => setShowMoreActions((open) => !open)} className="inline-flex items-center gap-2 rounded-[11px] border border-[#dbe2f0] bg-white px-4 py-2.5 font-bold text-[#273453] hover:bg-[#f5f8ff]">More Actions <ChevronDown size={14} /></button>{showMoreActions && <div className="absolute left-0 top-full z-20 mt-2 w-56 rounded-[12px] border border-[#dbe2f0] bg-white p-1.5 shadow-xl"><Link onClick={() => setShowMoreActions(false)} href={`/admin/finance/advances?customerId=${customer.id}`} className="block rounded-lg px-3 py-2 text-xs font-semibold hover:bg-[#f5f8ff]">Create Advance Order</Link><Link onClick={() => setShowMoreActions(false)} href={`/admin/finance/invoices/new?invoiceType=CREDIT&customerId=${customer.id}&returnTo=credit-emi`} className="block rounded-lg px-3 py-2 text-xs font-semibold hover:bg-[#f5f8ff]">Create Credit Invoice</Link><Link onClick={() => setShowMoreActions(false)} href={`/admin/finance/credit-emi?tab=EMI&customerId=${customer.id}`} className="block rounded-lg px-3 py-2 text-xs font-semibold hover:bg-[#f5f8ff]">Create EMI Plan</Link><Link onClick={() => setShowMoreActions(false)} href={`/admin/calendar?customerId=${customer.id}`} className="block rounded-lg px-3 py-2 text-xs font-semibold hover:bg-[#f5f8ff]">Schedule Meeting</Link></div>}</div>
       </div>
 
       <div className="flex items-center gap-1 border-b border-slate-200 overflow-x-auto text-xs font-semibold pb-px">
@@ -254,7 +238,7 @@ export default function CustomerDetailPage() {
           { key: "PAYMENTS", label: `Payments (${payments.length})` },
           { key: "ADVANCES", label: `Advances & EMI (${advances.length + emiPlans.length})` },
           { key: "REFUNDS", label: `Refunds (${refunds.length})` },
-          { key: "EXPENSES", label: `Expenses & Legacy Funds (${expenses.length + clientSpends.length})` },
+          { key: "EXPENSES", label: `Expenses (${expenses.length})` },
           { key: "MEETINGS", label: `Meetings (${meetings.length})` },
           { key: "ACTIVITY", label: `Activity (${customerAuditHistory.length})` },
         ].map((tab) => (
@@ -306,7 +290,7 @@ export default function CustomerDetailPage() {
                   </div>
                   <div>
                     <span className="text-slate-400 block text-[11px]">Acquisition Source</span>
-                    <span className="font-semibold text-slate-800">{customer.acquisitionSource || "Not recorded"}</span>
+                    <span className="font-semibold text-slate-800">{displayLabel(customer.acquisitionSource)}</span>
                   </div>
                   <div>
                     <span className="text-slate-400 block text-[11px]">Referral Relationship</span>
@@ -444,7 +428,7 @@ export default function CustomerDetailPage() {
                       <td className="py-3 px-3 font-mono font-bold text-[#124BFF]">{inv.invoiceNumber}</td>
                       <td className="py-3 px-3">
                         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
-                          {inv.invoiceType.replace("_", " ")}
+                          {displayLabel(inv.invoiceType)}
                         </span>
                       </td>
                       <td className="py-3 px-3 text-slate-500">{inv.issueDate}</td>
@@ -506,10 +490,10 @@ export default function CustomerDetailPage() {
                       <td className="py-3 px-3 text-slate-500">{pay.paymentDate}</td>
                       <td className="py-3 px-3">
                         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700">
-                          {pay.paymentMode.replace("_", " ")}
+                          {paymentMethodLabel(pay.paymentMode)}
                         </span>
                       </td>
-                      <td className="py-3 px-3 text-slate-600">{pay.allocationType.replace("_", " ")}</td>
+                      <td className="py-3 px-3 text-slate-600">{displayLabel(pay.allocationType)}</td>
                       <td className="py-3 px-3 font-mono text-slate-500">{pay.referenceNote || "Direct Collection"}</td>
                       <td className="py-3 px-3 text-right font-mono font-bold text-emerald-600 tabular-nums">
                         {formatPaise(pay.amountPaise)}
@@ -620,7 +604,7 @@ export default function CustomerDetailPage() {
               refunds.map((r) => (
                 <div key={r.id} className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between">
                   <div>
-                    <p className="font-mono font-bold text-rose-600">{r.refundNumber} · {r.refundMode}</p>
+                    <p className="font-bold text-rose-600">{r.refundNumber} · {r.refundMode === "CASH" ? "Cash" : r.refundMode === "CREDIT_NOTE" ? "Credit note" : "Bank Transfer / UPI"}</p>
                     <p className="text-[11px] text-slate-600">{r.reason} ({r.processedAt.slice(0, 10)})</p>
                   </div>
                   <div className="flex items-center gap-3">
@@ -645,45 +629,8 @@ export default function CustomerDetailPage() {
               ) : (
                 expenses.map((e) => (
                   <div key={e.id} className="p-2.5 rounded-lg bg-slate-50 border border-slate-100 flex justify-between">
-                    <span><strong className="font-mono">{e.expenseNumber}</strong> · {e.vendorName} ({e.category}) — {e.paymentStatus}</span>
+                    <span><strong>{e.expenseNumber}</strong> · {e.vendorName} ({displayLabel(e.category)}) — {displayLabel(e.paymentStatus)}</span>
                     <span className="font-mono font-bold">{formatPaise(e.amountPaise)}</span>
-                  </div>
-                ))
-              )}
-            </div>
-            <div className="p-5 bg-white rounded-xl border border-slate-200 space-y-3 text-xs">
-              <h3 className="font-bold uppercase tracking-wider text-[#0B1F40]">Historical Client Funds &amp; Recoveries (read only) ({clientSpends.length})</h3>
-              {clientSpends.length === 0 ? (
-                <p className="text-slate-400">No client advertising fund entries recorded.</p>
-              ) : (
-                clientSpends.map((s) => (
-                  <div key={s.id} className="p-2.5 rounded-lg bg-slate-50 border border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span><strong className="font-mono">{s.spendCode}</strong> · {s.platformVendor} ({s.fundingType} · {s.status})</span>
-                      {s.receiptRef && (
-                        <span className="text-[10px] font-mono text-slate-500 bg-white px-1.5 py-0.5 rounded border border-slate-200">
-                          Ref: {s.receiptRef}
-                        </span>
-                      )}
-                      {s.receiptPath && (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const res = await fetch(`/api/admin/client-spend/receipt?path=${encodeURIComponent(s.receiptPath!)}`);
-                            const json = (await res.json()) as { signedUrl?: string };
-                            if (res.ok && json.signedUrl) window.open(json.signedUrl, "_blank", "noopener,noreferrer");
-                          }}
-                          className="text-[10px] font-semibold text-[#124BFF] hover:underline"
-                        >
-                          View Receipt
-                        </button>
-                      )}
-                    </div>
-                    <span className="font-mono font-bold">
-                      {s.fundingType === "PASS_THROUGH_FUND"
-                        ? `Dep ${formatPaise(s.budgetDepositedPaise || 0)} / Spend ${formatPaise(s.amountPaise || 0)}`
-                        : `Spend ${formatPaise(s.amountPaise || 0)} / Recov ${formatPaise(s.recoveredPaise || 0)}`}
-                    </span>
                   </div>
                 ))
               )}

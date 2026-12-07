@@ -13,6 +13,8 @@ import {
   X,
 } from "lucide-react";
 import { getSystemAlerts, SystemAlert, NotificationPrefs } from "@/lib/data/alerts";
+import { getCustomerById } from "@/lib/data/customers";
+import { getProjectById } from "@/lib/data/projects";
 
 interface TopbarProps {
   onOpenMobile: () => void;
@@ -28,6 +30,7 @@ export function AdminTopbar({ onOpenMobile }: TopbarProps) {
   const [prefs, setPrefs] = useState<NotificationPrefs | null>(null);
   const [dismissedPopups, setDismissedPopups] = useState<Set<string>>(new Set());
   const [alertError, setAlertError] = useState<string | null>(null);
+  const [entityLabel, setEntityLabel] = useState<string | null>(null);
   const chimePlayedRef = useRef<string>("");
 
   const playChime = () => {
@@ -73,7 +76,6 @@ export function AdminTopbar({ onOpenMobile }: TopbarProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Compute breadcrumbs from pathname
   const segments = pathname.split("/").filter(Boolean);
   const breadcrumbSection =
     segments.length <= 1
@@ -86,12 +88,38 @@ export function AdminTopbar({ onOpenMobile }: TopbarProps) {
       ? "System"
       : "Workspace";
 
-  const breadcrumbPage =
-    segments.length <= 1
-      ? "Overview"
-      : segments[segments.length - 1]
-          .replace(/-/g, " ")
-          .replace(/\b\w/g, (c) => c.toUpperCase());
+  const routeLabels: Record<string, string> = {
+    admin: "Dashboard", customers: "Customers", projects: "Projects", services: "Services & Rates", leads: "Leads & CRM",
+    calendar: "Calendar", inquiries: "Inquiries", finance: "Finance", invoices: "Billing & Invoices", payments: "Payments",
+    advances: "Advances", "credit-emi": "Credit & EMI", refunds: "Refunds", expenses: "Expenses", payroll: "Payroll",
+    management: "Management", workers: "Workers & Payroll", ownership: "Ownership", referrals: "Referrals", internships: "Internships",
+    system: "System", notifications: "Notifications", settings: "Settings", "audit-logs": "Audit Logs", security: "Security",
+    reports: "Analytics & Reports",
+  };
+  const routeKey = segments[segments.length - 1] || "admin";
+  const isCustomerDetail = segments[1] === "customers" && segments.length > 2;
+  const isProjectDetail = segments[1] === "projects" && segments.length > 2;
+  const detailId = segments[2] || "";
+  const breadcrumbPage = entityLabel || (isCustomerDetail ? "Customer Details" : isProjectDetail ? "Project Details" : routeLabels[routeKey] || "Record Details");
+
+  useEffect(() => {
+    let cancelled = false;
+    setEntityLabel(null);
+    const id = detailId;
+    if (!id || (!isCustomerDetail && !isProjectDetail)) return () => { cancelled = true; };
+    const loadEntityLabel = async () => {
+      try {
+        const entity = isCustomerDetail ? await getCustomerById(id) : await getProjectById(id);
+        if (!cancelled && entity) {
+          setEntityLabel(isCustomerDetail && "companyName" in entity ? `${entity.companyName} · ${entity.code}` : "name" in entity ? `${entity.name} · ${entity.code}` : "Record Details");
+        }
+      } catch {
+        // Keep the safe business-facing fallback; never expose the route id.
+      }
+    };
+    void loadEntityLabel();
+    return () => { cancelled = true; };
+  }, [pathname, isCustomerDetail, isProjectDetail, detailId]);
 
   const handleRefresh = async () => {
     if (isRefreshing) return;

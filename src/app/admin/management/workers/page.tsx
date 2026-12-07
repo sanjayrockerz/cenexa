@@ -286,8 +286,8 @@ export default function WorkersPage() {
     return [
       { label: "Active Workers", value: String(active), change: `${fullTime} Full-time` },
       { label: "Total Roster", value: String(total) },
-      { label: "Compensation Access", value: compensationUnlocked ? "UNLOCKED (15m)" : "LOCKED (MFA Required)" },
-      { label: "Disbursement Gate", value: "Phase 4" },
+      { label: "Compensation Access", value: compensationUnlocked ? "Unlocked" : "Locked" },
+      { label: "Payroll Records", value: "Protected" },
     ];
   }, [workers, compensationUnlocked]);
 

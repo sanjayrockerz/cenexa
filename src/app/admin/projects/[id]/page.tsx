@@ -26,6 +26,8 @@ import {
   AlertCircle,
   Layers,
 } from "lucide-react";
+import { displayLabel } from "@/lib/admin-controls/display-labels";
+
 
 export default function ProjectDetailPage() {
   const params = useParams();
@@ -216,7 +218,7 @@ export default function ProjectDetailPage() {
                 ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                 : "bg-blue-50 text-[#124BFF] border border-blue-200"
             }`}>
-              {project.status}
+              {displayLabel(project.status)}
             </span>
           </div>
           <p className="text-xs text-slate-500 flex items-center gap-3">
@@ -255,7 +257,7 @@ export default function ProjectDetailPage() {
                   <div>
                     <p className="font-semibold text-slate-800">{s.serviceName}</p>
                     <span className="text-[11px] text-slate-400 capitalize">
-                      Timeline: {s.billingTimeline.replace("_", " ").toLowerCase()} • Qty: {s.quantity}
+                      Timeline: {displayLabel(s.billingTimeline)} • Qty: {s.quantity}
                     </span>
                   </div>
                   <div className="text-right">

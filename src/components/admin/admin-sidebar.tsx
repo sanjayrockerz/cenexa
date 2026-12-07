@@ -109,7 +109,9 @@ const NAV_SECTIONS: NavSection[] = [
 
 export function AdminSidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile }: SidebarProps) {
   const pathname = usePathname();
-  const darkWorkspace = pathname.startsWith("/admin/projects") || pathname.startsWith("/admin/customers");
+  // The Dashboard reference defines the single shared administrator shell.
+  // Route-specific pages must not switch the navigation into a separate theme.
+  const darkWorkspace = false;
 
   return (
     <>
