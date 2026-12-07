@@ -32,6 +32,7 @@ import {
   ChevronRight,
   LogOut,
 } from "lucide-react";
+import { Logo } from "@/components/ui";
 
 interface SidebarProps {
   collapsed: boolean;
@@ -133,20 +134,7 @@ export function AdminSidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseM
         {/* Brand Header */}
         <div className={`h-[78px] flex items-center justify-between px-4 border-b flex-shrink-0 relative z-10 ${darkWorkspace ? "border-white/10" : "border-[#edf0f6]"}`}>
           <Link href="/admin" className="flex items-center gap-3 overflow-hidden">
-            {/* Cenexa Logo Icon */}
-            <div className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-[12px] bg-[#155DFC] text-lg font-extrabold text-white shadow-[0_6px_14px_rgba(21,93,252,.22)]">
-              <span className="font-black">C</span>
-            </div>
-            {!collapsed && (
-              <div className="flex flex-col min-w-0">
-                <span className={`font-extrabold tracking-tight text-[17px] leading-tight ${darkWorkspace ? "text-white" : "text-[#0B1F40]"}`}>
-                  CENEXA
-                </span>
-                <span className={`text-[10px] font-semibold tracking-wider ${darkWorkspace ? "text-[#a8b7d5]" : "text-slate-400"}`}>
-                  SYSTEMS
-                </span>
-              </div>
-            )}
+            {collapsed ? <div className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-[12px] bg-[#155DFC] text-lg font-extrabold text-white shadow-[0_6px_14px_rgba(21,93,252,.22)]">C</div> : <Logo />}
           </Link>
 
           {/* Desktop Collapse Toggle */}
