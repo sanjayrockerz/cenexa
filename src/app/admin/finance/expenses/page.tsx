@@ -53,7 +53,7 @@ export default function ExpensesPage() {
   const [expDivision, setExpDivision] = useState<"WEB_DEV" | "DIGITAL_MKT" | "SHARED">("SHARED");
   const [vendorName, setVendorName] = useState("");
   const [amountRupees, setAmountRupees] = useState(5000);
-  const [paymentMode, setPaymentMode] = useState<"BANK_TRANSFER" | "UPI_QR" | "CASH" | "CARD" | "CHEQUE">("CARD");
+  const [paymentMode, setPaymentMode] = useState<"BANK_TRANSFER" | "CASH">("BANK_TRANSFER");
   const [paymentStatus, setPaymentStatus] = useState<"PAID" | "INCURRED_UNPAID">("PAID");
   const [customerId, setCustomerId] = useState("");
   const [projectId, setProjectId] = useState("");

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { X, Check, AlertCircle, Loader2 } from "lucide-react";
 import { NumericInput } from "@/components/ui/numeric-input";
-import { PAYMENT_METHOD_OPTIONS } from "@/lib/admin-controls/payment-methods";
+import { PAYMENT_METHOD_OPTIONS, type NewPaymentMethod } from "@/lib/admin-controls/payment-methods";
 import type { CustomerEntity, InvoiceEntity } from "@/types/admin";
 import { getCustomers, createCustomer } from "@/lib/data/customers";
 import { getInvoices, createInvoice } from "@/lib/data/invoices";
@@ -45,7 +45,7 @@ export function QuickActionModals({
 
   // Payment fields
   const [selectedInvoiceId, setSelectedInvoiceId] = useState("");
-  const [paymentMode, setPaymentMode] = useState<"UPI_QR" | "BANK_TRANSFER" | "CASH" | "CARD" | "CHEQUE">("UPI_QR");
+  const [paymentMode, setPaymentMode] = useState<NewPaymentMethod>("BANK_TRANSFER");
 
   // Expense fields
   const [vendorName, setVendorName] = useState("");
@@ -392,7 +392,7 @@ export function QuickActionModals({
                       onChange={(e) => setPaymentMode(e.target.value as typeof paymentMode)}
                       className="w-full h-9 rounded-lg border border-slate-200 px-3 bg-white"
                     >
-                      {PAYMENT_METHOD_OPTIONS.filter((option) => option.value !== "CHEQUE").map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                      {PAYMENT_METHOD_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                     </select>
                   </div>
                 </div>

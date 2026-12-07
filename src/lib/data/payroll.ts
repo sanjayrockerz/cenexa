@@ -16,7 +16,7 @@ export interface WorkerCompConfigEntity {
   fixedIncentivePaise: number;
   percentageIncentive: number;
   approvedTerms?: string;
-  payoutMethod: "BANK_TRANSFER" | "UPI" | "CHEQUE" | "CASH";
+  payoutMethod: "BANK_TRANSFER" | "CASH";
   bankAccountHolder?: string;
   bankName?: string;
   accountNumber?: string;
@@ -78,7 +78,7 @@ const compConfigSchema = z.object({
   fixedIncentivePaise: z.number().int().min(0).default(0),
   percentageIncentive: z.number().min(0).max(100).default(0),
   approvedTerms: z.string().optional(),
-  payoutMethod: z.enum(["BANK_TRANSFER", "UPI", "CHEQUE", "CASH"]).default("BANK_TRANSFER"),
+  payoutMethod: z.enum(["BANK_TRANSFER", "CASH"]).default("BANK_TRANSFER"),
   bankAccountHolder: z.string().optional(),
   bankName: z.string().optional(),
   accountNumber: z.string().optional(),
@@ -101,7 +101,7 @@ const ledgerEntrySchema = z.object({
   ]),
   periodMonth: z.string().optional(),
   amountPaise: z.number().int().positive("Amount must be greater than zero"),
-  paymentMethod: z.enum(["BANK_TRANSFER", "UPI", "CHEQUE", "CASH", "INTERNAL_RECOVERY"]).optional(),
+  paymentMethod: z.enum(["BANK_TRANSFER", "CASH", "INTERNAL_RECOVERY"]).optional(),
   referenceNote: z.string().optional(),
   notes: z.string().optional(),
   entryDate: z.string().optional(),

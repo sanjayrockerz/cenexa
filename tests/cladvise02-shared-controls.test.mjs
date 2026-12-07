@@ -32,9 +32,22 @@ assert.deepEqual(toBusinessTimestampBounds({ from: '2024-02-29', to: '2024-02-29
 assert.throws(() => normalizeAdminDateRange('CUSTOM', sundayIst, { from: '2026-12-07', to: '2026-12-06' }), /on or before/);
 assert.throws(() => toBusinessTimestampBounds({ from: '2025-02-29' }), /valid calendar date/);
 
-assert.deepEqual(PAYMENT_METHOD_OPTIONS.slice(0, 3).map((method) => method.value), ['BANK_TRANSFER', 'UPI_QR', 'CASH']);
+assert.deepEqual(PAYMENT_METHOD_OPTIONS.map((method) => method.value), ['BANK_TRANSFER', 'CASH']);
 assert.equal(paymentMethodLabel('CARD'), 'Card');
 assert.equal(paymentMethodLabel('CHEQUE'), 'Cheque');
+const { reconcileFinancialMovements } = require(path.resolve('src/lib/data/financial-movements.ts'));
+assert.deepEqual(reconcileFinancialMovements([
+  { sourceId: 'p1', direction: 'INFLOW', amountPaise: 4500000, paymentMethod: 'BANK_TRANSFER', date: '2026-12-01', transactionType: 'DIRECT_INVOICE' },
+  { sourceId: 'p2', direction: 'INFLOW', amountPaise: 500000, paymentMethod: 'CASH', date: '2026-12-01', transactionType: 'DIRECT_INVOICE' },
+  { sourceId: 'r1', direction: 'OUTFLOW', amountPaise: 300000, paymentMethod: 'BANK_TRANSFER', date: '2026-12-02', transactionType: 'CUSTOMER_REFUND' },
+  { sourceId: 'e1', direction: 'OUTFLOW', amountPaise: 500000, paymentMethod: 'BANK_TRANSFER', date: '2026-12-02', transactionType: 'EXPENSE_SETTLEMENT' },
+  { sourceId: 'c1', direction: 'OUTFLOW', amountPaise: 500000, paymentMethod: 'CASH', date: '2026-12-02', transactionType: 'CONTRACTOR_PAYOUT' },
+  { sourceId: 'legacy', direction: 'INFLOW', amountPaise: 100000, paymentMethod: 'CARD', date: '2026-12-02', transactionType: 'HISTORICAL' },
+]), {
+  bankInflowPaise: 4500000, cashInflowPaise: 500000, historicalOtherInflowPaise: 100000,
+  bankOutflowPaise: 800000, cashOutflowPaise: 500000, historicalOtherOutflowPaise: 0,
+  bankNetMovementPaise: 3700000, cashNetMovementPaise: 0, combinedNetMovementPaise: 3800000,
+});
 assert.equal(csvCell('=HYPERLINK("https://example.invalid")'), '"\'=HYPERLINK(""https://example.invalid"")"');
 assert.equal(buildCsv([['a', 'b'], ['x,y', 'line\nnext']]), '"a","b"\r\n"x,y","line\nnext"');
 

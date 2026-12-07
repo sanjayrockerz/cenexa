@@ -2,7 +2,7 @@ export type BusinessLine = "COMBINED" | "WEB_DEV" | "DIGITAL_MKT";
 
 export type DateRangePreset = "THIS_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "QUARTER" | "YEAR" | "CUSTOM";
 
-export type PaymentMethod = "UPI" | "BANK_TRANSFER" | "CASH" | "CARD" | "CHEQUE";
+export type PaymentMethod = "UPI" | "BANK_TRANSFER" | "CASH" | "CARD" | "CHEQUE" | "UPI_QR";
 
 export type InvoiceStatus = "PAID" | "PENDING" | "OVERDUE" | "CREDIT" | "REFUNDED" | "CANCELLED";
 
@@ -441,7 +441,7 @@ export function formatPaise(paise: number): string {
 // ------------------------------------------------------------------------------
 
 export interface SplitPaymentDetail {
-  mode: "CASH" | "CARD" | "UPI_QR" | "BANK_TRANSFER" | "CHEQUE";
+  mode: PaymentMethod;
   amountPaise: number;
   paymentDate?: string;
   reference?: string;
@@ -495,7 +495,7 @@ export interface InvoiceEntity {
   agreementId?: string;
   companySnapshot?: Record<string, unknown>;
   customerSnapshot?: Record<string, unknown>;
-  paymentMode?: "CASH" | "CARD" | "UPI_QR" | "BANK_TRANSFER" | "CHEQUE" | "CREDIT" | "SPLIT";
+  paymentMode?: PaymentMethod | "CREDIT" | "SPLIT";
   splitDetails?: SplitPaymentDetail[];
   items: InvoiceItemEntity[];
   notes?: string;
@@ -514,7 +514,7 @@ export interface PaymentEntity {
   customerName?: string;
   businessDivision: "WEB_DEV" | "DIGITAL_MKT";
   amountPaise: number;
-  paymentMode: "CASH" | "CARD" | "UPI_QR" | "BANK_TRANSFER" | "CHEQUE";
+  paymentMode: PaymentMethod;
   paymentDate: string;
   referenceNote?: string;
   allocationType: "DIRECT_INVOICE" | "ADVANCE_DEPOSIT" | "ADVANCE_SETTLEMENT" | "CREDIT_INSTALLMENT" | "EMI_INSTALLMENT";
@@ -596,7 +596,7 @@ export interface RefundEntity {
   customerName: string;
   businessDivision: "WEB_DEV" | "DIGITAL_MKT";
   refundAmountPaise: number;
-  refundMode: "CASH" | "BANK_TRANSFER" | "UPI" | "CARD" | "CREDIT_NOTE";
+  refundMode: "CASH" | "BANK_TRANSFER" | "UPI" | "UPI_QR" | "CARD" | "CHEQUE" | "CREDIT_NOTE";
   reason: string;
   status: "PROCESSED" | "CANCELLED";
   processedAt: string;
@@ -610,7 +610,7 @@ export interface CompanyExpenseEntity {
   businessDivision: "WEB_DEV" | "DIGITAL_MKT" | "SHARED";
   vendorName: string;
   amountPaise: number;
-  paymentMode: "CASH" | "CARD" | "UPI_QR" | "BANK_TRANSFER" | "CHEQUE";
+  paymentMode: PaymentMethod;
   expenseDate: string;
   isRecurring: boolean;
   recurringFrequency?: "MONTHLY" | "YEARLY";

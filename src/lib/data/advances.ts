@@ -26,7 +26,7 @@ const createAdvanceOrderSchema = z.object({
   totalOrderValuePaise: z.number().int().positive(),
   initialAdvancePaise: z.number().int().nonnegative().default(0),
   paymentMode: z
-    .enum(["CASH", "CARD", "UPI_QR", "BANK_TRANSFER", "CHEQUE"])
+    .enum(["CASH", "BANK_TRANSFER"])
     .default("BANK_TRANSFER"),
   initialReceiptReference: z.string().max(200).optional(),
   instalments: z.array(advanceInstalmentInputSchema).min(1),
@@ -187,7 +187,7 @@ export async function createAdvanceOrder(
 export async function markAdvanceInstalmentPaid(
   advanceId: string,
   instalmentId: string,
-  paymentMode: "CASH" | "CARD" | "UPI_QR" | "BANK_TRANSFER" | "CHEQUE",
+  paymentMode: "CASH" | "BANK_TRANSFER",
   paymentDate?: string
 ): Promise<AdvanceOrderEntity> {
   const effectiveDate = paymentDate || new Date().toISOString().split("T")[0];
@@ -221,7 +221,7 @@ export async function correctDuplicateAdvanceReceipt(input: {
 async function settleAdvanceInstalment(
   advanceId: string,
   instalmentId: string,
-  paymentMode: "CASH" | "CARD" | "UPI_QR" | "BANK_TRANSFER" | "CHEQUE",
+  paymentMode: "CASH" | "BANK_TRANSFER",
   paymentDate?: string
 ): Promise<string> {
   const { supabase } = await requireAdminSession();

@@ -14,7 +14,7 @@ const workerCompensationSchema = z.object({
   projectRatePaise: z.number().int().min(0).optional(),
   projectRateRupees: z.number().min(0).optional(),
   incentivePercentage: z.number().min(0).max(100),
-  payoutMethod: z.enum(["BANK_TRANSFER", "UPI", "CASH", "CHEQUE"]).optional(),
+  payoutMethod: z.enum(["BANK_TRANSFER", "CASH"]).optional(),
 });
 
 const workerSchema = z.object({
@@ -60,8 +60,7 @@ function mapWorkerRow(
           incentivePercentage: Number(compRow.incentive_percentage || 0),
           payoutMethod: (compRow.payout_method || "BANK_TRANSFER") as
             | "BANK_TRANSFER"
-            | "UPI"
-            | "CHEQUE",
+            | "CASH",
         }
       : undefined,
     notes: row.notes ? String(row.notes) : undefined,

@@ -15,19 +15,13 @@ import { getInvoices } from "@/lib/data/invoices";
 import { getPayments } from "@/lib/data/payments";
 import { getAdvanceOrders } from "@/lib/data/advances";
 import { NumericInput } from "@/components/ui/numeric-input";
-import { orderPaymentMethods } from "@/lib/admin-controls/payment-methods";
+import { PAYMENT_METHOD_OPTIONS, type NewPaymentMethod } from "@/lib/admin-controls/payment-methods";
 import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
 import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
 import { buildCsv } from "@/lib/admin-controls/csv";
 import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
 
-const REFUND_METHOD_OPTIONS = orderPaymentMethods([
-  { value: "BANK_TRANSFER", label: "Bank Transfer / NEFT" },
-  { value: "UPI", label: "UPI" },
-  { value: "CASH", label: "Cash" },
-  { value: "CARD", label: "Card" },
-  { value: "CREDIT_NOTE", label: "Credit Note" },
-]);
+const REFUND_METHOD_OPTIONS = [...PAYMENT_METHOD_OPTIONS, { value: "CREDIT_NOTE", label: "Credit Note" }];
 
 export default function RefundsPage() {
   const [refunds, setRefunds] = useState<RefundEntity[]>([]);
@@ -51,7 +45,7 @@ export default function RefundsPage() {
   const [selectedPaymentId, setSelectedPaymentId] = useState("");
   const [selectedAdvanceId, setSelectedAdvanceId] = useState("");
   const [refundRupees, setRefundRupees] = useState(5000);
-  const [refundMode, setRefundMode] = useState<"CREDIT_NOTE" | "BANK_TRANSFER" | "UPI" | "CASH" | "CARD">("CREDIT_NOTE");
+  const [refundMode, setRefundMode] = useState<"CREDIT_NOTE" | NewPaymentMethod>("CREDIT_NOTE");
   const [reason, setReason] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);

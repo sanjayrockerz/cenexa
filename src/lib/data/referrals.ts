@@ -25,6 +25,25 @@ export interface ReferralCommissionEvent {
   createdAt: string;
 }
 
+export interface ReferralPayoutRecord {
+  id: string;
+  partnerId: string;
+  amountPaise: number;
+  paymentMode: string;
+  payoutDate: string;
+  referenceNote?: string;
+}
+
+export async function getReferralPayouts(): Promise<ReferralPayoutRecord[]> {
+  const { supabase } = await requireAdminSession();
+  const { data, error } = await supabase.from("referral_payouts").select("id, partner_id, amount_paise, payment_mode, payout_date, reference_note").order("payout_date", { ascending: false });
+  if (error) throw new Error(`Failed to fetch referral payouts: ${error.message}`);
+  return ((data || []) as Record<string, unknown>[]).map((row) => ({
+    id: String(row.id), partnerId: String(row.partner_id), amountPaise: Number(row.amount_paise || 0),
+    paymentMode: String(row.payment_mode), payoutDate: String(row.payout_date), referenceNote: row.reference_note ? String(row.reference_note) : undefined,
+  }));
+}
+
 export async function getReferralPartners(referredCustomerId?: string): Promise<ExtendedReferralPartnerEntity[]> {
   const { supabase } = await requireAdminSession();
 

@@ -11,7 +11,7 @@ const createRefundSchema = z
     paymentId: z.string().optional(),
     amountPaise: z.number().int().positive("Refund amount must be positive").optional(),
     refundAmountPaise: z.number().int().positive("Refund amount must be positive").optional(),
-    refundMode: z.enum(["CASH", "BANK_TRANSFER", "UPI", "CARD", "CREDIT_NOTE"]),
+    refundMode: z.enum(["CASH", "BANK_TRANSFER", "CREDIT_NOTE"]),
     reason: z.string().min(3, "Refund reason is required"),
     refundDate: z.string().optional(),
   })
@@ -96,7 +96,7 @@ export async function createRefund(input: CreateRefundInput): Promise<RefundEnti
 export async function createAdvanceRefund(input: {
   advanceOrderId: string;
   refundAmountPaise: number;
-  refundMode: "CASH" | "BANK_TRANSFER" | "UPI" | "CARD" | "CREDIT_NOTE";
+  refundMode: "CASH" | "BANK_TRANSFER" | "CREDIT_NOTE";
   reason: string;
 }): Promise<RefundEntity> {
   const { supabase } = await requireAdminSession();

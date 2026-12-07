@@ -38,7 +38,7 @@ export default function PayrollPage() {
   const [entryDivision, setEntryDivision] = useState<"WEB_DEV" | "DIGITAL_MKT" | "SHARED">("WEB_DEV");
   const [projectId, setProjectId] = useState("");
   const [amountRupees, setAmountRupees] = useState(20000);
-  const [paymentMethod, setPaymentMethod] = useState<"BANK_TRANSFER" | "UPI" | "CHEQUE" | "CASH" | "INTERNAL_RECOVERY">("BANK_TRANSFER");
+  const [paymentMethod, setPaymentMethod] = useState<"BANK_TRANSFER" | "CASH" | "INTERNAL_RECOVERY">("BANK_TRANSFER");
   const [referenceNote, setReferenceNote] = useState("");
   const [notes, setNotes] = useState("");
 
@@ -52,7 +52,7 @@ export default function PayrollPage() {
   const [fixedIncRupees, setFixedIncRupees] = useState(2000);
   const [pctIncentive, setPctIncentive] = useState(0);
   const [effectiveFrom, setEffectiveFrom] = useState(new Date().toISOString().split("T")[0]);
-  const [payoutMethod, setPayoutMethod] = useState<"BANK_TRANSFER" | "UPI" | "CHEQUE" | "CASH">("BANK_TRANSFER");
+  const [payoutMethod, setPayoutMethod] = useState<"BANK_TRANSFER" | "CASH">("BANK_TRANSFER");
   const [bankHolder, setBankHolder] = useState("");
   const [bankName, setBankName] = useState("");
   const [accountNumber, setAccountNumber] = useState("");
@@ -423,7 +423,7 @@ export default function PayrollPage() {
                     onChange={(e) => setPaymentMethod(e.target.value as typeof paymentMethod)}
                     className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white"
                   >
-                    {orderPaymentMethods([{ value: "BANK_TRANSFER", label: "Bank Transfer / NEFT" }, { value: "UPI", label: "UPI" }, { value: "CASH", label: "Cash" }, { value: "CHEQUE", label: "Cheque" }]).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                    {orderPaymentMethods([{ value: "BANK_TRANSFER", label: "Bank Transfer / UPI" }, { value: "CASH", label: "Cash" }]).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                     <option value="INTERNAL_RECOVERY">Internal Recovery</option>
                   </select>
                 </div>

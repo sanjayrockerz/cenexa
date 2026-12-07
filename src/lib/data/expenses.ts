@@ -35,7 +35,7 @@ const createExpenseSchema = z
     businessDivision: z.enum(["WEB_DEV", "DIGITAL_MKT", "SHARED"]),
     vendorName: z.string().min(1, "Vendor or payee name is required"),
     amountPaise: z.number().int().positive("Amount must be positive"),
-    paymentMode: z.enum(["CASH", "CARD", "UPI_QR", "BANK_TRANSFER", "CHEQUE"]),
+    paymentMode: z.enum(["CASH", "BANK_TRANSFER"]),
     paymentStatus: z.enum(["INCURRED_UNPAID", "PART_PAID", "PAID"]).default("PAID"),
     paidPaise: z.number().int().nonnegative().optional(),
     expenseDate: z.string().min(1),

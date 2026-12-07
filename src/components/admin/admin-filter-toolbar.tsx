@@ -2,7 +2,6 @@
 
 import { Download, Search, X } from "lucide-react";
 import type { AdminDatePreset } from "@/lib/admin-controls/date-range";
-import { CustomerSelector } from "@/components/admin/customer-selector";
 
 export interface AdminFilterToolbarProps {
   search?: string;
@@ -36,7 +35,7 @@ const controlClass = "h-9 w-full rounded-lg border border-slate-200 bg-white px-
 export function AdminFilterToolbar(props: AdminFilterToolbarProps) {
   const {
     search, onSearchChange, searchPlaceholder = "Search records…", datePreset, onDatePresetChange,
-    dateFrom, dateTo, onDateFromChange, onDateToChange, customers, customerId, onCustomerChange,
+    dateFrom, dateTo, onDateFromChange, onDateToChange, customerId,
     division, onDivisionChange, status, statuses, onStatusChange, paymentMethod, paymentMethods,
     onPaymentMethodChange, onClear, onExport, exportLabel = "Export CSV", children,
   } = props;
@@ -54,7 +53,7 @@ export function AdminFilterToolbar(props: AdminFilterToolbarProps) {
         {onDatePresetChange && <label><span className="sr-only">Date range</span><select className={controlClass} value={datePreset || "ALL"} onChange={(event) => onDatePresetChange(event.target.value as AdminDatePreset)}>
           <option value="ALL">All Time</option><option value="TODAY">Today</option><option value="THIS_WEEK">This Week</option><option value="THIS_MONTH">This Month</option><option value="CUSTOM">Custom Range</option>
         </select></label>}
-        {onCustomerChange && <CustomerSelector value={customerId || ""} onChange={onCustomerChange} initialCustomers={customers} />}
+        {/* Customer remains searchable through the universal search field. Customer-specific workspace scope is preserved by the page, not a competing toolbar control. */}
         {onDivisionChange && <label><span className="sr-only">Business division</span><select className={controlClass} value={division || "COMBINED"} onChange={(event) => onDivisionChange(event.target.value as "COMBINED" | "WEB_DEV" | "DIGITAL_MKT")}>
           <option value="COMBINED">Combined</option><option value="WEB_DEV">Web Development</option><option value="DIGITAL_MKT">Digital Marketing</option>
         </select></label>}

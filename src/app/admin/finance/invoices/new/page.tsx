@@ -15,7 +15,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { CustomerEntity, ServiceEntity, ProjectEntity } from "@/types/admin";
-import { PAYMENT_METHOD_OPTIONS } from "@/lib/admin-controls/payment-methods";
+import { PAYMENT_METHOD_OPTIONS, type NewPaymentMethod } from "@/lib/admin-controls/payment-methods";
 import { getCustomers } from "@/lib/data/customers";
 import { getServices } from "@/lib/data/services";
 import { getProjects } from "@/lib/data/projects";
@@ -84,7 +84,7 @@ export default function NewInvoiceWorkspacePage() {
   // Inline Split Payments (P1.3 — only recorded on ISSUED when explicitly confirmed)
   const [confirmSplitPayments, setConfirmSplitPayments] = useState(false);
   const [splitRows, setSplitRows] = useState<
-    { id: string; mode: "CASH" | "CARD" | "UPI_QR" | "BANK_TRANSFER" | "CHEQUE"; amountRupees: number; paymentDate: string; reference: string }[]
+    { id: string; mode: NewPaymentMethod; amountRupees: number; paymentDate: string; reference: string }[]
   >([]);
 
   // Discounts & Tax

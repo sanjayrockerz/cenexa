@@ -40,7 +40,7 @@ export default function ReferralsPage() {
   const [isPayoutOpen, setIsPayoutOpen] = useState(false);
   const [selectedPartnerId, setSelectedPartnerId] = useState("");
   const [payoutRupees, setPayoutRupees] = useState(5000);
-  const [payoutMode, setPayoutMode] = useState<"UPI" | "BANK_TRANSFER" | "CASH">("UPI");
+  const [payoutMode, setPayoutMode] = useState<"BANK_TRANSFER" | "CASH">("BANK_TRANSFER");
   const [payoutNote, setPayoutNote] = useState("");
   const payoutRequestKey = useRef<string | null>(null);
   const partnerRequestKey = useRef<string | null>(null);
@@ -508,10 +508,10 @@ export default function ReferralsPage() {
                   <label className="block text-slate-600 font-semibold mb-1">Payment Mode</label>
                   <select
                     value={payoutMode}
-                    onChange={(e) => setPayoutMode(e.target.value as "UPI" | "BANK_TRANSFER" | "CASH")}
+                    onChange={(e) => setPayoutMode(e.target.value as "BANK_TRANSFER" | "CASH")}
                     className="w-full h-9 rounded-lg border border-slate-200 px-2.5 bg-white"
                   >
-                    {orderPaymentMethods([{ value: "BANK_TRANSFER", label: "Bank Transfer / NEFT" }, { value: "UPI", label: "UPI" }, { value: "CASH", label: "Cash" }]).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                    {orderPaymentMethods([{ value: "BANK_TRANSFER", label: "Bank Transfer / UPI" }, { value: "CASH", label: "Cash" }]).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                   </select>
                 </div>
               </div>

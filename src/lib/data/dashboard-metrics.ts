@@ -14,8 +14,9 @@ import { getAuditLogs } from "./audit";
 import { getAdvanceOrders } from "./advances";
 import { getCreditAgingReport, getEmiPlans } from "./credit-emi";
 import { getWorkerPayrollLedger, getWorkerPayrollSummaries } from "./payroll";
-import { getReferralPartners } from "./referrals";
+import { getReferralPartners, getReferralPayouts } from "./referrals";
 import { formatPaise } from "@/types/admin";
+import { reconcileFinancialMovements } from "./financial-movements";
 
 export interface MasterDataMetrics {
   totalCustomers: number;
@@ -49,6 +50,17 @@ export interface FinancialOperationalMetrics {
   totalReferralAccruedPaise: number;
   totalRefundsPaise: number;
   netProfitPaise: number;
+  recognizedRevenuePaise: number;
+  actualGrossCollectionsPaise: number;
+  netCustomerCollectionsPaise: number;
+  actualOutflowsPaise: number;
+  bankNetMovementPaise: number;
+  cashNetMovementPaise: number;
+  combinedNetMovementPaise: number;
+  bankInflowPaise: number;
+  cashInflowPaise: number;
+  bankOutflowPaise: number;
+  cashOutflowPaise: number;
   overdueInvoicesCount: number;
   paymentMethodsBreakdown: {
     upiPaise: number;
@@ -62,7 +74,7 @@ export interface FinancialOperationalMetrics {
 export async function getFinancialOperationalMetrics(
   division: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT" = "COMBINED"
 ): Promise<FinancialOperationalMetrics> {
-  const [invoices, payments, expenses, refunds, payrollEntries, payrollSummaries, referrals] =
+  const [invoices, payments, expenses, refunds, payrollEntries, payrollSummaries, referrals, referralPayouts] =
     await Promise.all([
       getInvoices({ division }),
       getPayments(division),
@@ -71,6 +83,7 @@ export async function getFinancialOperationalMetrics(
       getWorkerPayrollLedger({ division }),
       getWorkerPayrollSummaries(division),
       getReferralPartners(),
+      getReferralPayouts(),
     ]);
 
   const activeInvoices = invoices.filter((i) => i.status !== "DRAFT" && i.status !== "CANCELLED");
@@ -110,17 +123,24 @@ export async function getFinancialOperationalMetrics(
 
   const totalRefundsPaise = refunds.reduce((sum, r) => sum + r.refundAmountPaise, 0);
 
-  // Net Profit = (Collections - Refunds) - (Operating Expenses + Payroll Accruals + Referral Commissions)
-  // Negative profit (loss) is NEVER clamped to zero.
+  const movementTotals = reconcileFinancialMovements([
+    ...payments.map((p) => ({ sourceId: p.id, direction: "INFLOW" as const, amountPaise: p.amountPaise, paymentMethod: p.paymentMode, date: p.paymentDate, businessDivision: p.businessDivision, transactionType: p.allocationType, customerId: p.customerId })),
+    ...refunds.filter((r) => r.refundMode !== "CREDIT_NOTE").map((r) => ({ sourceId: r.id, direction: "OUTFLOW" as const, amountPaise: r.refundAmountPaise, paymentMethod: r.refundMode, date: r.processedAt, businessDivision: r.businessDivision, transactionType: "CUSTOMER_REFUND", customerId: r.customerId })),
+    ...expenses.filter((e) => e.paymentStatus !== "INCURRED_UNPAID" && e.paymentStatus !== "REVERSED" && e.paidPaise > 0).map((e) => ({ sourceId: e.id, direction: "OUTFLOW" as const, amountPaise: e.paidPaise, paymentMethod: e.paymentMode, date: e.expenseDate, businessDivision: e.businessDivision, transactionType: "EXPENSE_SETTLEMENT", customerId: e.customerId })),
+    ...payrollEntries.filter((e) => e.entryType === "PAYOUT" && e.paymentMethod).map((e) => ({ sourceId: e.id, direction: "OUTFLOW" as const, amountPaise: e.amountPaise, paymentMethod: e.paymentMethod, date: e.entryDate, businessDivision: e.businessDivision, transactionType: "SALARY_PAYOUT" })),
+    ...referralPayouts.map((p) => ({ sourceId: p.id, direction: "OUTFLOW" as const, amountPaise: p.amountPaise, paymentMethod: p.paymentMode, date: p.payoutDate, transactionType: "REFERRAL_PAYOUT" })),
+  ]);
+  const actualOutflowsPaise = movementTotals.bankOutflowPaise + movementTotals.cashOutflowPaise + movementTotals.historicalOtherOutflowPaise;
+
+  // Operational contribution uses invoice-basis revenue and accrued costs. Collections and
+  // actual movement remain separate so a receipt or payout is never counted as revenue/cost twice.
   const netProfitPaise =
-    totalCollectedPaise -
-    totalRefundsPaise -
-    (totalExpensesPaise + totalPayrollAccruedPaise + totalReferralAccruedPaise);
+    totalInvoicedPaise - (totalExpensesPaise + totalPayrollAccruedPaise + totalReferralAccruedPaise);
 
   const overdueInvoicesCount = activeInvoices.filter((i) => i.status === "OVERDUE").length;
 
   const paymentMethodsBreakdown = {
-    upiPaise: payments.filter((p) => p.paymentMode === "UPI_QR").reduce((s, p) => s + p.amountPaise, 0),
+    upiPaise: payments.filter((p) => p.paymentMode === "UPI_QR" || p.paymentMode === "UPI").reduce((s, p) => s + p.amountPaise, 0),
     bankPaise: payments.filter((p) => p.paymentMode === "BANK_TRANSFER").reduce((s, p) => s + p.amountPaise, 0),
     cashPaise: payments.filter((p) => p.paymentMode === "CASH").reduce((s, p) => s + p.amountPaise, 0),
     cardPaise: payments.filter((p) => p.paymentMode === "CARD").reduce((s, p) => s + p.amountPaise, 0),
@@ -138,6 +158,17 @@ export async function getFinancialOperationalMetrics(
     totalReferralAccruedPaise,
     totalRefundsPaise,
     netProfitPaise,
+    recognizedRevenuePaise: totalInvoicedPaise,
+    actualGrossCollectionsPaise: totalCollectedPaise,
+    netCustomerCollectionsPaise: totalCollectedPaise - totalRefundsPaise,
+    actualOutflowsPaise,
+    bankNetMovementPaise: movementTotals.bankNetMovementPaise,
+    cashNetMovementPaise: movementTotals.cashNetMovementPaise,
+    combinedNetMovementPaise: movementTotals.combinedNetMovementPaise,
+    bankInflowPaise: movementTotals.bankInflowPaise,
+    cashInflowPaise: movementTotals.cashInflowPaise,
+    bankOutflowPaise: movementTotals.bankOutflowPaise,
+    cashOutflowPaise: movementTotals.cashOutflowPaise,
     overdueInvoicesCount,
     paymentMethodsBreakdown,
   };

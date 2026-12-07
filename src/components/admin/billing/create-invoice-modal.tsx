@@ -5,7 +5,7 @@ import { X, Plus, Trash2, Check, AlertCircle } from "lucide-react";
 import { CustomerEntity, ServiceEntity, InvoiceItemEntity, SplitPaymentDetail, AdvanceOrderEntity, formatPaise, rupeesToPaise } from "@/types/admin";
 import { CreateInvoiceInput } from "@/lib/data/invoices";
 import { NumericInput } from "@/components/ui/numeric-input";
-import { PAYMENT_METHOD_OPTIONS } from "@/lib/admin-controls/payment-methods";
+import { PAYMENT_METHOD_OPTIONS, type NewPaymentMethod } from "@/lib/admin-controls/payment-methods";
 
 interface CreateInvoiceModalProps {
   isOpen: boolean;
@@ -64,11 +64,11 @@ export function CreateInvoiceModal({
   const [gstRatePercent, setGstRatePercent] = useState(18);
 
   const [paymentMode, setPaymentMode] = useState<
-    "BANK_TRANSFER" | "UPI_QR" | "CASH" | "CARD" | "CHEQUE" | "CREDIT" | "SPLIT"
+    NewPaymentMethod | "CREDIT" | "SPLIT"
   >("BANK_TRANSFER");
 
   const [splitItems, setSplitItems] = useState<
-    { mode: "CASH" | "CARD" | "UPI_QR" | "BANK_TRANSFER" | "CHEQUE"; amountRupees: number; reference: string; paymentDate: string }[]
+    { mode: NewPaymentMethod; amountRupees: number; reference: string; paymentDate: string }[]
   >([{ mode: "BANK_TRANSFER", amountRupees: 0, reference: "", paymentDate: new Date().toISOString().slice(0, 10) }]);
 
   const [notes, setNotes] = useState("");
@@ -589,11 +589,7 @@ export function CreateInvoiceModal({
             </label>
             <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2">
               {[
-                { id: "BANK_TRANSFER" as const, label: "Bank NEFT" },
-                { id: "UPI_QR" as const, label: "UPI / QR" },
-                { id: "CASH" as const, label: "Cash" },
-                { id: "CARD" as const, label: "Card" },
-                { id: "CHEQUE" as const, label: "Cheque" },
+                ...PAYMENT_METHOD_OPTIONS.map((option) => ({ id: option.value, label: option.label })),
                 { id: "CREDIT" as const, label: "Credit" },
                 { id: "SPLIT" as const, label: "Split" },
               ].map((m) => (
@@ -625,7 +621,7 @@ export function CreateInvoiceModal({
                       value={s.mode}
                       onChange={(e) => {
                         const next = [...splitItems];
-                        next[idx].mode = e.target.value as SplitPaymentDetail["mode"];
+                        next[idx].mode = e.target.value as NewPaymentMethod;
                         setSplitItems(next);
                       }}
                       className="text-xs px-2 py-1.5 rounded-lg border border-slate-200 bg-white"

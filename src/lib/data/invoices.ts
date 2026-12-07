@@ -25,7 +25,7 @@ const invoiceItemSchema = z
   );
 
 const splitPaymentSchema = z.object({
-  mode: z.enum(["CASH", "CARD", "UPI_QR", "BANK_TRANSFER", "CHEQUE"]),
+  mode: z.enum(["CASH", "BANK_TRANSFER"]),
   amountPaise: z.number().int().positive(),
   paymentDate: z.string().optional(),
   reference: z.string().optional(),
@@ -49,7 +49,7 @@ const createInvoiceSchema = z.object({
   paymentTerms: z.string().optional(),
   termsAndConditions: z.string().optional(),
   paymentMode: z
-    .enum(["CASH", "CARD", "UPI_QR", "BANK_TRANSFER", "CHEQUE", "CREDIT", "SPLIT"])
+    .enum(["CASH", "BANK_TRANSFER", "CREDIT", "SPLIT"])
     .optional(),
   splitDetails: z.array(splitPaymentSchema).optional(),
   confirmSplitPayments: z.boolean().optional().default(false),
@@ -131,6 +131,21 @@ export async function getInvoices(filters?: InvoiceFilters): Promise<InvoiceEnti
   }
   const { supabase } = await requireAdminSession();
 
+  const searchTerm = filters?.search?.trim().toLocaleLowerCase();
+  let matchingCustomerIds: string[] = [];
+  let matchingItemInvoiceIds: string[] = [];
+  if (searchTerm) {
+    const safeSearch = searchTerm.replace(/[%,]/g, " ");
+    const [{ data: matchingCustomers, error: customerSearchError }, { data: matchingItems, error: itemSearchError }] = await Promise.all([
+      supabase.from("customers").select("id").or(`company_name.ilike.%${safeSearch}%,code.ilike.%${safeSearch}%`).limit(5000),
+      supabase.from("invoice_items").select("invoice_id").ilike("description", `%${safeSearch}%`).limit(5000),
+    ]);
+    if (customerSearchError) throw new Error(`Failed to search invoice customers: ${customerSearchError.message}`);
+    if (itemSearchError) throw new Error(`Failed to search invoice items: ${itemSearchError.message}`);
+    matchingCustomerIds = ((matchingCustomers || []) as { id: string }[]).map((customer) => customer.id);
+    matchingItemInvoiceIds = ((matchingItems || []) as { invoice_id: string }[]).map((item) => item.invoice_id);
+  }
+
   let query = supabase
     .from("invoices")
     .select("*")
@@ -164,6 +179,13 @@ export async function getInvoices(filters?: InvoiceFilters): Promise<InvoiceEnti
   }
   if (filters?.maxAmountPaise !== undefined && filters.maxAmountPaise >= 0) {
     query = query.lte("total_paise", filters.maxAmountPaise);
+  }
+  if (searchTerm) {
+    const safeSearch = searchTerm.replace(/[%,]/g, " ");
+    const searchClauses = [`invoice_number.ilike.%${safeSearch}%`];
+    if (matchingCustomerIds.length) searchClauses.push(`customer_id.in.(${matchingCustomerIds.join(",")})`);
+    if (matchingItemInvoiceIds.length) searchClauses.push(`id.in.(${matchingItemInvoiceIds.join(",")})`);
+    query = query.or(searchClauses.join(","));
   }
 
   const [{ data: rows, error }, { data: payRows }] = await Promise.all([
@@ -234,8 +256,8 @@ export async function getInvoices(filters?: InvoiceFilters): Promise<InvoiceEnti
     );
   }
 
-  if (filters?.search && filters.search.trim() !== "") {
-    const q = filters.search.toLocaleLowerCase().trim();
+  if (searchTerm) {
+    const q = searchTerm;
     list = list.filter(
       (i) =>
         i.invoiceNumber.toLocaleLowerCase().includes(q) ||

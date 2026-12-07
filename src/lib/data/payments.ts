@@ -10,7 +10,7 @@ const recordPaymentSchema = z.object({
   customerId: z.string().optional(),
   businessDivision: z.enum(["WEB_DEV", "DIGITAL_MKT"]).optional(),
   amountPaise: z.number().int().positive("Payment amount must be greater than zero"),
-  paymentMode: z.enum(["CASH", "CARD", "UPI_QR", "BANK_TRANSFER", "CHEQUE"]),
+  paymentMode: z.enum(["CASH", "BANK_TRANSFER"]),
   paymentDate: z.string().min(1),
   referenceNote: z.string().optional(),
   allocationType: z.string().optional(),

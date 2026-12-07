@@ -238,7 +238,7 @@ export async function generateEmiInstalmentInvoice(
 export async function recordEmiInstalmentCollection(input: {
   emiId: string;
   instalmentId: string;
-  paymentMode: "BANK_TRANSFER" | "UPI_QR" | "CASH" | "CARD" | "CHEQUE";
+  paymentMode: "BANK_TRANSFER" | "CASH";
   paymentDate?: string;
   referenceNote?: string;
 }): Promise<void> {
@@ -347,7 +347,7 @@ export async function amendEmiSchedule(input: {
 
 export async function settleEmiEarly(input: {
   emiId: string;
-  paymentMode: "BANK_TRANSFER" | "UPI_QR" | "CASH" | "CARD" | "CHEQUE";
+  paymentMode: "BANK_TRANSFER" | "CASH";
   paymentDate?: string;
   referenceNote?: string;
 }): Promise<number> {

@@ -59,7 +59,7 @@ import {
   PaymentFollowupRecord,
 } from "@/lib/data/alerts";
 
-type PaymentMode = "BANK_TRANSFER" | "UPI_QR" | "CASH" | "CARD" | "CHEQUE";
+type PaymentMode = "BANK_TRANSFER" | "CASH";
 
 function sanitizeCsvCell(val: unknown): string {
   const s = String(val ?? "");
@@ -114,7 +114,7 @@ export default function CreditEmiPage() {
   const [selectedInvoice, setSelectedInvoice] = useState<InvoiceEntity | null>(null);
   const [payRupees, setPayRupees] = useState<number>(0);
   const [payDate, setPayDate] = useState<string>(todayStr);
-  const [payMode, setPayMode] = useState<PaymentMode>("UPI_QR");
+  const [payMode, setPayMode] = useState<PaymentMode>("BANK_TRANSFER");
   const [payReference, setPayReference] = useState("");
   const [payNotes, setPayNotes] = useState("");
   const [payIdempotencyKey, setPayIdempotencyKey] = useState("");
@@ -297,7 +297,7 @@ export default function CreditEmiPage() {
     setSelectedInvoice(target);
     setPayRupees(target ? target.balancePaise / 100 : 0);
     setPayDate(todayStr);
-    setPayMode("UPI_QR");
+    setPayMode("BANK_TRANSFER");
     setPayReference("");
     setPayNotes("");
     setPayIdempotencyKey(`cr-pay-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);

@@ -33,7 +33,7 @@ export default function PaymentsPage() {
   const [invoiceId, setInvoiceId] = useState("");
   const [payDivision, setPayDivision] = useState<"WEB_DEV" | "DIGITAL_MKT">("WEB_DEV");
   const [amountRupees, setAmountRupees] = useState(25000);
-  const [payMode, setPayMode] = useState<"BANK_TRANSFER" | "UPI_QR" | "CASH" | "CARD" | "CHEQUE">("UPI_QR");
+  const [payMode, setPayMode] = useState<"BANK_TRANSFER" | "CASH">("BANK_TRANSFER");
   const [allocationType, setAllocationType] = useState<
     "DIRECT_INVOICE" | "ADVANCE_DEPOSIT" | "ADVANCE_SETTLEMENT" | "CREDIT_INSTALLMENT" | "EMI_INSTALLMENT"
   >("DIRECT_INVOICE");
@@ -361,7 +361,7 @@ export default function PaymentsPage() {
                   <label className="block text-xs font-medium text-slate-600 mb-1">Payment Mode</label>
                   <select
                     value={payMode}
-                    onChange={(e) => setPayMode(e.target.value as PaymentEntity["paymentMode"])}
+                    onChange={(e) => setPayMode(e.target.value as "BANK_TRANSFER" | "CASH")}
                     className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white"
                   >
                     {PAYMENT_METHOD_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}

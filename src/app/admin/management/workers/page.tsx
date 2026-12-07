@@ -65,7 +65,7 @@ export default function WorkersPage() {
   const [projectCompensationRupees, setProjectCompensationRupees] = useState(0);
   const [compensationArrangement, setCompensationArrangement] = useState<"PRESERVE" | "SALARIED" | "PROJECT" | "HYBRID" | "INCENTIVE">("SALARIED");
   const [incentivePercent, setIncentivePercent] = useState(5);
-  const [payoutMethod, setPayoutMethod] = useState<"BANK_TRANSFER" | "UPI" | "CASH" | "CHEQUE">("BANK_TRANSFER");
+  const [payoutMethod, setPayoutMethod] = useState<"BANK_TRANSFER" | "CASH">("BANK_TRANSFER");
   const [formError, setFormError] = useState<string | null>(null);
   const [emailTouched, setEmailTouched] = useState(false);
   const [phoneTouched, setPhoneTouched] = useState(false);
@@ -123,7 +123,7 @@ export default function WorkersPage() {
       setSalaryRupees(w.compensation.monthlySalaryPaise / 100);
       setProjectCompensationRupees(w.compensation.projectRatePaise / 100);
       setIncentivePercent(w.compensation.incentivePercentage);
-      setPayoutMethod(w.compensation.payoutMethod || "BANK_TRANSFER");
+      setPayoutMethod(w.compensation.payoutMethod === "CASH" ? "CASH" : "BANK_TRANSFER");
     }
     // The stored compensation table has amounts but no arrangement discriminator.
     // Preserve it on ordinary profile edits rather than guessing and writing zeros.
@@ -632,10 +632,10 @@ export default function WorkersPage() {
                     <label className="block text-slate-600 mb-0.5 text-[11px]">Payout Method</label>
                     <select
                       value={payoutMethod}
-                      onChange={(e) => setPayoutMethod(e.target.value as "BANK_TRANSFER" | "UPI" | "CASH" | "CHEQUE")}
+                      onChange={(e) => setPayoutMethod(e.target.value as "BANK_TRANSFER" | "CASH")}
                       className="w-full h-8 px-2 rounded border border-slate-200 bg-white text-xs"
                     >
-                      {orderPaymentMethods([{ value: "BANK_TRANSFER", label: "Bank Transfer / NEFT" }, { value: "UPI", label: "UPI" }, { value: "CASH", label: "Cash" }, { value: "CHEQUE", label: "Cheque" }]).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                      {orderPaymentMethods([{ value: "BANK_TRANSFER", label: "Bank Transfer / UPI" }, { value: "CASH", label: "Cash" }]).map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                     </select>
                   </div>
                 </div>

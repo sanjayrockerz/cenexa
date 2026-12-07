@@ -45,7 +45,7 @@ export default function AdvancesPage() {
   const [depositDueDate, setDepositDueDate] = useState(new Date().toISOString().split("T")[0]);
   const [depositPaidDate, setDepositPaidDate] = useState(new Date().toISOString().split("T")[0]);
   const [depositReceived, setDepositReceived] = useState(false);
-  const [depositPaymentMode, setDepositPaymentMode] = useState<"CASH" | "CARD" | "UPI_QR" | "BANK_TRANSFER" | "CHEQUE">("UPI_QR");
+  const [depositPaymentMode, setDepositPaymentMode] = useState<"CASH" | "BANK_TRANSFER">("BANK_TRANSFER");
   const [depositReference, setDepositReference] = useState("");
   const [futureInstalments, setFutureInstalments] = useState<{ amountRupees: number; dueDate: string }[]>([]);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -196,7 +196,7 @@ export default function AdvancesPage() {
   };
 
   const handleMarkPaid = async (advanceId: string, instalmentId: string) => {
-    await markAdvanceInstalmentPaid(advanceId, instalmentId, "UPI_QR");
+    await markAdvanceInstalmentPaid(advanceId, instalmentId, "BANK_TRANSFER");
     await loadData();
   };
 
