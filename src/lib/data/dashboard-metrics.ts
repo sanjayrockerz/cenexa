@@ -384,7 +384,8 @@ export async function getDashboardOverviewData(
 }
 
 export async function getFinancialReportsData(
-  division: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT" = "COMBINED"
+  division: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT" = "COMBINED",
+  dateRange: AdminDateRange = {}
 ) {
   const { requireMfaStepUpIfEnrolled } = await import("@/lib/auth/mfa");
   const mfaCheck = await requireMfaStepUpIfEnrolled();
@@ -392,19 +393,28 @@ export async function getFinancialReportsData(
     throw new Error("MFA_STEP_UP_REQUIRED");
   }
 
-  const [financial, aging, webDev, digitalMkt] = await Promise.all([
-    getFinancialOperationalMetrics(division),
-    getCreditAgingReport(division),
-    getFinancialOperationalMetrics("WEB_DEV"),
-    getFinancialOperationalMetrics("DIGITAL_MKT"),
+  const [financial, webDev, digitalMkt] = await Promise.all([
+    getFinancialOperationalMetrics(division, dateRange),
+    getFinancialOperationalMetrics("WEB_DEV", dateRange),
+    getFinancialOperationalMetrics("DIGITAL_MKT", dateRange),
   ]);
 
+  // Keep raw source records on the server. Returning them through a server action
+  // unnecessarily inflates the RSC payload and exposes fields the analytics page
+  // does not need. Aging still uses the authoritative invoice set loaded above.
+  const aging = await getCreditAgingReport(division, financial.sourceData.invoices);
+  const withoutSourceData = (value: FinancialOperationalMetrics) => {
+    const { sourceData, ...summary } = value;
+    void sourceData;
+    return summary;
+  };
+
   return {
-    financial,
+    financial: withoutSourceData(financial),
     aging,
     divisionComparison: {
-      webDev,
-      digitalMkt,
+      webDev: withoutSourceData(webDev),
+      digitalMkt: withoutSourceData(digitalMkt),
     },
   };
 }
