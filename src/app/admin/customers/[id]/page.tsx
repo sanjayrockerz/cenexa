@@ -157,6 +157,23 @@ export default function CustomerDetailPage() {
       String(log.entity_id || "") === customer.id ||
       (log.metadata && (log.metadata as Record<string, string>).code === customer.code)
   );
+  const grossCollectionsPaise = payments.reduce((sum, payment) => sum + payment.amountPaise, 0);
+  const bankCollectionsPaise = payments
+    .filter((payment) => payment.paymentMode === "BANK_TRANSFER")
+    .reduce((sum, payment) => sum + payment.amountPaise, 0);
+  const cashCollectionsPaise = payments
+    .filter((payment) => payment.paymentMode === "CASH")
+    .reduce((sum, payment) => sum + payment.amountPaise, 0);
+  const refundsPaise = refunds.reduce((sum, refund) => sum + refund.refundAmountPaise, 0);
+  const bankRefundsPaise = refunds
+    .filter((refund) => refund.refundMode === "BANK_TRANSFER")
+    .reduce((sum, refund) => sum + refund.refundAmountPaise, 0);
+  const cashRefundsPaise = refunds
+    .filter((refund) => refund.refundMode === "CASH")
+    .reduce((sum, refund) => sum + refund.refundAmountPaise, 0);
+  const outstandingPaise = invoices
+    .filter((invoice) => invoice.status !== "CANCELLED" && invoice.status !== "DRAFT")
+    .reduce((sum, invoice) => sum + invoice.balancePaise, 0);
 
   return (
       <div className="min-w-0 space-y-5 bg-[#f7f8fc] px-4 py-5 text-[#101b3d] sm:px-6 sm:py-6 lg:px-8">
@@ -319,19 +336,31 @@ export default function CustomerDetailPage() {
                 <div className="flex justify-between py-1.5 border-b border-slate-100">
                   <span className="text-slate-500">Gross Collections:</span>
                   <span className="font-bold text-emerald-700 tabular-nums">
-                    {formatPaise(payments.reduce((s, p) => s + p.amountPaise, 0))}
+                    {formatPaise(grossCollectionsPaise)}
                   </span>
+                </div>
+                <div className="rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2 space-y-1.5">
+                  <div className="flex justify-between text-[11px]"><span className="text-slate-500">{paymentMethodLabel("BANK_TRANSFER")} collections</span><span className="font-bold text-blue-700 tabular-nums">{formatPaise(bankCollectionsPaise)}</span></div>
+                  <div className="flex justify-between text-[11px]"><span className="text-slate-500">{paymentMethodLabel("CASH")} collections</span><span className="font-bold text-emerald-700 tabular-nums">{formatPaise(cashCollectionsPaise)}</span></div>
                 </div>
                 <div className="flex justify-between py-1.5 border-b border-slate-100">
                   <span className="text-slate-500">Refunds Issued:</span>
                   <span className="font-bold text-rose-600 tabular-nums">
-                    {formatPaise(refunds.reduce((s, r) => s + r.refundAmountPaise, 0))}
+                    {formatPaise(refundsPaise)}
                   </span>
+                </div>
+                <div className="rounded-lg border border-rose-100 bg-rose-50/50 px-3 py-2 space-y-1.5">
+                  <div className="flex justify-between text-[11px]"><span className="text-slate-500">Bank Transfer / UPI refunds</span><span className="font-bold text-rose-700 tabular-nums">{formatPaise(bankRefundsPaise)}</span></div>
+                  <div className="flex justify-between text-[11px]"><span className="text-slate-500">Cash refunds</span><span className="font-bold text-rose-700 tabular-nums">{formatPaise(cashRefundsPaise)}</span></div>
+                </div>
+                <div className="flex justify-between py-1.5 border-b border-slate-100">
+                  <span className="text-slate-500">Net Collections:</span>
+                  <span className="font-bold text-[#0B1F40] tabular-nums">{formatPaise(grossCollectionsPaise - refundsPaise)}</span>
                 </div>
                 <div className="flex justify-between py-1.5 border-b border-slate-100">
                   <span className="text-slate-500">Outstanding Receivables:</span>
                   <span className="font-bold text-amber-700 tabular-nums">
-                    {formatPaise(invoices.filter((i) => i.status !== "CANCELLED" && i.status !== "DRAFT").reduce((s, i) => s + i.balancePaise, 0))}
+                    {formatPaise(outstandingPaise)}
                   </span>
                 </div>
                 <div className="flex justify-between py-1.5 border-b border-slate-100">

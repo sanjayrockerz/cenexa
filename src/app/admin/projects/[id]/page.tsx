@@ -15,6 +15,10 @@ import {
   removeProjectWorkerAssignment,
 } from "@/lib/data/projects";
 import { getWorkers } from "@/lib/data/workers";
+import { getInvoices } from "@/lib/data/invoices";
+import { getPayments } from "@/lib/data/payments";
+import { getExpenses } from "@/lib/data/expenses";
+import { getWorkerPayrollLedger, type WorkerPayrollEntryEntity } from "@/lib/data/payroll";
 import { getCustomerResponsibilityHistory } from "@/lib/data/agreements";
 import {
   FolderGit2,
@@ -36,6 +40,10 @@ export default function ProjectDetailPage() {
   const [project, setProject] = useState<ProjectEntity | null>(null);
   const [workers, setWorkers] = useState<WorkerEntity[]>([]);
   const [pmHistory, setPmHistory] = useState<Record<string, unknown>[]>([]);
+  const [projectInvoices, setProjectInvoices] = useState<Awaited<ReturnType<typeof getInvoices>>>([]);
+  const [projectPayments, setProjectPayments] = useState<Awaited<ReturnType<typeof getPayments>>>([]);
+  const [projectExpenses, setProjectExpenses] = useState<Awaited<ReturnType<typeof getExpenses>>>([]);
+  const [projectPayroll, setProjectPayroll] = useState<WorkerPayrollEntryEntity[]>([]);
   const [selectedPmId, setSelectedPmId] = useState("");
   const [pmReason, setPmReason] = useState("");
   const [pmSaving, setPmSaving] = useState(false);
@@ -68,6 +76,17 @@ export default function ProjectDetailPage() {
           (h) => String(h.responsibility_type) === "PROJECT_MANAGER"
         )
       );
+      const [invs, pays, exps, payroll] = await Promise.all([
+        getInvoices({ projectId: p.id }),
+        getPayments(undefined, p.customerId),
+        getExpenses(undefined, undefined, [p.id]),
+        getWorkerPayrollLedger({ projectId: p.id }),
+      ]);
+      const invoiceIds = new Set(invs.map((invoice) => invoice.id));
+      setProjectInvoices(invs);
+      setProjectPayments(pays.filter((payment) => Boolean(payment.invoiceId && invoiceIds.has(payment.invoiceId))));
+      setProjectExpenses(exps.filter((expense) => expense.projectId === p.id));
+      setProjectPayroll(payroll);
     }
     setLoading(false);
   };
@@ -193,6 +212,13 @@ export default function ProjectDetailPage() {
     );
   }
 
+  const issuedPaise = projectInvoices.filter((invoice) => invoice.status !== "CANCELLED" && invoice.status !== "DRAFT").reduce((sum, invoice) => sum + invoice.totalPaise, 0);
+  const collectedPaise = projectPayments.reduce((sum, payment) => sum + payment.amountPaise, 0);
+  const receivablePaise = projectInvoices.filter((invoice) => invoice.status !== "CANCELLED" && invoice.status !== "DRAFT").reduce((sum, invoice) => sum + invoice.balancePaise, 0);
+  const earnedCompensationPaise = projectPayroll.filter((entry) => ["PROJECT_COMPENSATION", "INCENTIVE_ACCRUAL", "ADJUSTMENT"].includes(entry.entryType)).reduce((sum, entry) => sum + entry.amountPaise, 0);
+  const paidCompensationPaise = projectPayroll.filter((entry) => entry.entryType === "PAYOUT").reduce((sum, entry) => sum + entry.amountPaise, 0);
+  const directExpensesPaise = projectExpenses.filter((expense) => expense.paymentStatus !== "REVERSED").reduce((sum, expense) => sum + expense.amountPaise, 0);
+
   return (
     <div className="space-y-6">
       {/* Breadcrumb & Navigation */}
@@ -242,6 +268,35 @@ export default function ProjectDetailPage() {
           </Link>
         </div>
       </div>
+
+      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {[
+          ["Issued invoice value", formatPaise(issuedPaise), "bg-[#e7f0ff] text-[#155dfc]"],
+          ["Actual collections", formatPaise(collectedPaise), "bg-[#e5f8ef] text-emerald-700"],
+          ["Outstanding receivables", formatPaise(receivablePaise), "bg-[#fff0e3] text-orange-700"],
+          ["Project contribution", formatPaise(issuedPaise - earnedCompensationPaise - directExpensesPaise), "bg-[#efe8ff] text-violet-700"],
+        ].map(([label, value, tone]) => (
+          <div key={label} className={`rounded-xl border border-white p-4 ${tone}`}>
+            <p className="text-[11px] font-semibold opacity-80">{label}</p>
+            <p className="mt-1 text-lg font-extrabold tabular-nums">{value}</p>
+          </div>
+        ))}
+      </section>
+
+      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-extrabold text-[#0B1F40]">Contractor compensation &amp; payouts</h2>
+            <p className="text-[11px] text-slate-500">Accrued cost is separate from actual cash paid.</p>
+          </div>
+          <Link href={`/admin/finance/payroll?projectId=${encodeURIComponent(project.id)}`} className="text-xs font-bold text-[#124BFF] hover:underline">Open payroll ledger →</Link>
+        </div>
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs">
+          <div className="rounded-lg bg-slate-50 p-3"><span className="text-slate-500">Earned compensation</span><strong className="mt-1 block text-slate-900 tabular-nums">{formatPaise(earnedCompensationPaise)}</strong></div>
+          <div className="rounded-lg bg-emerald-50 p-3"><span className="text-slate-500">Actual payouts</span><strong className="mt-1 block text-emerald-700 tabular-nums">{formatPaise(paidCompensationPaise)}</strong></div>
+          <div className="rounded-lg bg-amber-50 p-3"><span className="text-slate-500">Contractor payable</span><strong className="mt-1 block text-amber-700 tabular-nums">{formatPaise(Math.max(0, earnedCompensationPaise - paidCompensationPaise))}</strong></div>
+        </div>
+      </section>
 
       {/* Main Grid: Services, Milestones, Team */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -357,9 +412,9 @@ export default function ProjectDetailPage() {
                           }
                           className="h-7 px-2 rounded-lg border border-slate-200 bg-white text-[10px] font-bold"
                         >
-                          <option value="PENDING">PENDING</option>
-                          <option value="IN_PROGRESS">IN_PROGRESS</option>
-                          <option value="COMPLETED">COMPLETED</option>
+                          <option value="PENDING">Pending</option>
+                          <option value="IN_PROGRESS">In Progress</option>
+                          <option value="COMPLETED">Completed</option>
                         </select>
                       </div>
                     </div>

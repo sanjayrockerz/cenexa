@@ -189,6 +189,35 @@ export async function getCustomersForExport(options: {
   return [...first.customers, ...pages.flatMap((page) => page.customers)];
 }
 
+export async function getCustomerDirectoryMetrics(division: "WEB_DEV" | "DIGITAL_MKT" | "COMBINED" = "COMBINED") {
+  const { supabase } = await requireAdminSession();
+  const [{ data: customers, error: customerError }, { data: invoices, error: invoiceError }] = await Promise.all([
+    supabase.from("customers").select("id, status, created_at"),
+    supabase.from("invoices").select("customer_id, balance_paise, status").not("status", "in", '("DRAFT","CANCELLED")'),
+  ]);
+  if (customerError) throw new Error(`Failed to load customer metrics: ${customerError.message}`);
+  if (invoiceError) throw new Error(`Failed to load receivable metrics: ${invoiceError.message}`);
+  let allowedIds: Set<string> | undefined;
+  if (division !== "COMBINED") {
+    const { data: rows, error } = await supabase.from("customer_business_divisions").select("customer_id").eq("division_code", division);
+    if (error) throw new Error(`Failed to load customer divisions: ${error.message}`);
+    allowedIds = new Set((rows || []).map((row) => String(row.customer_id)));
+  }
+  const rows = ((customers || []) as { id: string; status: string; created_at: string }[]).filter((row) => !allowedIds || allowedIds.has(String(row.id)));
+  const monthStart = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()).slice(0, 7) + "-01";
+  const pendingIds = new Set(
+    ((invoices || []) as { customer_id: string; balance_paise: number; status: string }[])
+      .filter((invoice) => Number(invoice.balance_paise || 0) > 0 && (!allowedIds || allowedIds.has(String(invoice.customer_id))))
+      .map((invoice) => String(invoice.customer_id))
+  );
+  return {
+    total: rows.length,
+    active: rows.filter((row) => row.status === "ACTIVE").length,
+    newThisMonth: rows.filter((row) => String(row.created_at).slice(0, 10) >= monthStart).length,
+    paymentPending: pendingIds.size,
+  };
+}
+
 export async function checkCustomerDuplicate(
   companyName: string,
   email?: string,

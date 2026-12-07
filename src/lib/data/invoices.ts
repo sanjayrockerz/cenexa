@@ -72,6 +72,7 @@ export interface InvoiceFilters {
   minAmountPaise?: number;
   maxAmountPaise?: number;
   customerId?: string;
+  projectId?: string;
   search?: string;
 }
 
@@ -162,6 +163,9 @@ export async function getInvoices(filters?: InvoiceFilters): Promise<InvoiceEnti
   }
   if (filters?.customerId) {
     query = query.eq("customer_id", filters.customerId);
+  }
+  if (filters?.projectId) {
+    query = query.eq("project_id", filters.projectId);
   }
   if (filters?.gstFilter === "GST") {
     query = query.eq("gst_enabled", true);

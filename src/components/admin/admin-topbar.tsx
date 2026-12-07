@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -67,11 +67,6 @@ export function AdminTopbar({ onOpenMobile }: TopbarProps) {
       setAlertError(e instanceof Error ? e.message : "Failed to load alerts.");
     }
   };
-
-  useEffect(() => {
-    fetchAlerts();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const segments = pathname.split("/").filter(Boolean);
   const breadcrumbSection =

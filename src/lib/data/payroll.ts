@@ -226,6 +226,7 @@ export async function upsertWorkerCompensationConfig(
 
 export async function getWorkerPayrollLedger(options?: {
   workerId?: string;
+  projectId?: string;
   division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT";
 }): Promise<WorkerPayrollEntryEntity[]> {
   const { supabase } = await requireAdminSession();
@@ -238,6 +239,9 @@ export async function getWorkerPayrollLedger(options?: {
 
   if (options?.workerId) {
     query = query.eq("worker_id", options.workerId);
+  }
+  if (options?.projectId) {
+    query = query.eq("project_id", options.projectId);
   }
   if (options?.division && options.division !== "COMBINED") {
     query = query.eq("business_division", options.division);

@@ -15,6 +15,7 @@ import {
   archiveCustomer,
   restoreCustomer,
   getCustomersForExport,
+  getCustomerDirectoryMetrics,
   CustomerInput,
 } from "@/lib/data/customers";
 import { saveCustomFieldValues } from "@/lib/data/custom-fields";
@@ -38,6 +39,7 @@ import {
 export default function CustomersPage() {
   const [customers, setCustomers] = useState<CustomerEntity[]>([]);
   const [totalCount, setTotalCount] = useState(0);
+  const [directoryMetrics, setDirectoryMetrics] = useState({ total: 0, active: 0, newThisMonth: 0, paymentPending: 0 });
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [query, setQuery] = useState("");
@@ -118,6 +120,12 @@ export default function CustomersPage() {
       setReferrerCustomers(directory.customers);
     });
   }, []);
+
+  useEffect(() => {
+    void getCustomerDirectoryMetrics(divisionFilter === "COMBINED" ? "COMBINED" : divisionFilter)
+      .then(setDirectoryMetrics)
+      .catch(() => setDirectoryMetrics({ total: 0, active: 0, newThisMonth: 0, paymentPending: 0 }));
+  }, [divisionFilter]);
 
   const openCreateModal = () => {
     setEditingCustomer(null);
@@ -283,15 +291,12 @@ export default function CustomersPage() {
     }
   };
 
-  const stats = useMemo(() => {
-    const newThisMonth = customers.filter((customer) => { const now = new Date(); const created = new Date(customer.createdAt); return created.getFullYear() === now.getFullYear() && created.getMonth() === now.getMonth(); }).length;
-    return [
-      { label: "Total Customers", value: String(totalCount), description: "Registered customers in your business", tone: "blue" as const, icon: <Users size={22} /> },
-      { label: "Active Customers", value: String(customers.filter((c) => c.status === "ACTIVE").length), description: "Currently engaged and transacting", tone: "green" as const, icon: <CheckCircle2 size={22} /> },
-      { label: "New This Month", value: String(newThisMonth), description: "Recently added customers", tone: "purple" as const, icon: <Plus size={23} /> },
-      { label: "Payment Pending", value: "—", description: "Customers with outstanding invoices", tone: "orange" as const, icon: <Clock3 size={22} /> },
-    ];
-  }, [totalCount, customers]);
+  const stats = useMemo(() => [
+    { label: "Total Customers", value: String(directoryMetrics.total), description: "Registered customers in your business", tone: "blue" as const, icon: <Users size={22} /> },
+    { label: "Active Customers", value: String(directoryMetrics.active), description: "Currently engaged and transacting", tone: "green" as const, icon: <CheckCircle2 size={22} /> },
+    { label: "New This Month", value: String(directoryMetrics.newThisMonth), description: "Recently added customers", tone: "purple" as const, icon: <Plus size={23} /> },
+    { label: "Payment Pending", value: String(directoryMetrics.paymentPending), description: "Customers with outstanding invoices", tone: "orange" as const, icon: <Clock3 size={22} /> },
+  ], [directoryMetrics]);
 
   return (
     <AdminModulePage

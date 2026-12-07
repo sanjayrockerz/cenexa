@@ -69,7 +69,7 @@ export async function getProjects(options?: {
 
   let query = supabase
     .from("projects")
-    .select("*")
+    .select("id, code, name, customer_id, business_division, description, start_date, expected_completion_date, actual_completion_date, status, agreed_value_paise, notes, created_at, updated_at")
     .order("created_at", { ascending: false });
 
   if (options?.status && options.status !== "ALL") {
@@ -84,20 +84,49 @@ export async function getProjects(options?: {
   if (options?.dateFrom) query = query.gte("start_date", options.dateFrom);
   if (options?.dateTo) query = query.lte("start_date", options.dateTo);
 
-  const [{ data: rows, error }, { data: cusRows }, { data: srvRows }, { data: wrkRows }, { data: psRows }, { data: paRows }, { data: pmRows }] =
-    await Promise.all([
-      query,
-      supabase.from("customers").select("id, company_name"),
-      supabase.from("services").select("id, name"),
-      supabase.from("workers").select("id, full_name"),
-      supabase.from("project_services").select("*"),
-      supabase.from("project_assignments").select("*"),
-      supabase.from("project_milestones").select("*"),
+  const searchTerm = (options?.search || options?.query || "").trim();
+  if (searchTerm) {
+    const safeSearch = searchTerm.replace(/[%,]/g, " ");
+    const [{ data: matchingCustomers }, { data: matchingWorkers }] = await Promise.all([
+      supabase.from("customers").select("id").or(`company_name.ilike.%${safeSearch}%,code.ilike.%${safeSearch}%`).limit(5000),
+      supabase.from("workers").select("id").ilike("full_name", `%${safeSearch}%`).limit(5000),
     ]);
+    const customerIds = ((matchingCustomers || []) as { id: string }[]).map((row) => row.id);
+    const workerIds = ((matchingWorkers || []) as { id: string }[]).map((row) => row.id);
+    const [{ data: customerProjects }, { data: workerProjects }] = await Promise.all([
+      customerIds.length ? supabase.from("projects").select("id").in("customer_id", customerIds) : Promise.resolve({ data: [] }),
+      workerIds.length ? supabase.from("project_assignments").select("project_id").in("worker_id", workerIds) : Promise.resolve({ data: [] }),
+    ]);
+    const relationIds = [
+      ...((customerProjects || []) as { id: string }[]).map((row) => row.id),
+      ...((workerProjects || []) as { project_id: string }[]).map((row) => row.project_id),
+    ];
+    const clauses = [`name.ilike.%${safeSearch}%`, `code.ilike.%${safeSearch}%`];
+    if (relationIds.length) clauses.push(`id.in.(${[...new Set(relationIds)].join(",")})`);
+    query = query.or(clauses.join(","));
+  }
+
+  const { data: rows, error } = await query;
 
   if (error) {
     throw new Error(`Failed to fetch projects: ${error.message}`);
   }
+
+  const projectRows = (rows || []) as Record<string, unknown>[];
+  const projectIds = projectRows.map((row) => String(row.id));
+  const customerIds = [...new Set(projectRows.map((row) => String(row.customer_id)))];
+  const [{ data: cusRows }, { data: psRows }, { data: paRows }, { data: pmRows }] = await Promise.all([
+    customerIds.length ? supabase.from("customers").select("id, company_name").in("id", customerIds) : Promise.resolve({ data: [] }),
+    projectIds.length ? supabase.from("project_services").select("*").in("project_id", projectIds) : Promise.resolve({ data: [] }),
+    projectIds.length ? supabase.from("project_assignments").select("*").in("project_id", projectIds) : Promise.resolve({ data: [] }),
+    projectIds.length ? supabase.from("project_milestones").select("*").in("project_id", projectIds) : Promise.resolve({ data: [] }),
+  ]);
+  const serviceIds = [...new Set(((psRows || []) as Record<string, unknown>[]).map((row) => String(row.service_id)))];
+  const workerIds = [...new Set(((paRows || []) as Record<string, unknown>[]).map((row) => String(row.worker_id)))];
+  const [{ data: srvRows }, { data: wrkRows }] = await Promise.all([
+    serviceIds.length ? supabase.from("services").select("id, name").in("id", serviceIds) : Promise.resolve({ data: [] }),
+    workerIds.length ? supabase.from("workers").select("id, full_name").in("id", workerIds) : Promise.resolve({ data: [] }),
+  ]);
 
   const cusMap = new Map<string, string>(
     ((cusRows || []) as { id: string; company_name: string }[]).map((c) => [c.id, c.company_name])
@@ -151,7 +180,7 @@ export async function getProjects(options?: {
     pmMap.set(pid, arr);
   }
 
-  let list: ProjectEntity[] = ((rows || []) as Record<string, unknown>[]).map((r) => {
+  const list: ProjectEntity[] = projectRows.map((r) => {
     const id = String(r.id);
     return {
       id,
@@ -174,17 +203,6 @@ export async function getProjects(options?: {
       updatedAt: String(r.updated_at),
     };
   });
-
-  const searchTerm = options?.search || options?.query;
-  if (searchTerm) {
-    const q = searchTerm.toLowerCase();
-    list = list.filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        p.code.toLowerCase().includes(q) ||
-        p.customerName.toLowerCase().includes(q)
-    );
-  }
 
   return list;
 }
