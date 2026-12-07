@@ -13,8 +13,6 @@ import {
   X,
 } from "lucide-react";
 import { getSystemAlerts, SystemAlert, NotificationPrefs } from "@/lib/data/alerts";
-import { getCustomerById } from "@/lib/data/customers";
-import { getProjectById } from "@/lib/data/projects";
 
 interface TopbarProps {
   onOpenMobile: () => void;
@@ -30,7 +28,6 @@ export function AdminTopbar({ onOpenMobile }: TopbarProps) {
   const [prefs, setPrefs] = useState<NotificationPrefs | null>(null);
   const [dismissedPopups, setDismissedPopups] = useState<Set<string>>(new Set());
   const [alertError, setAlertError] = useState<string | null>(null);
-  const [entityLabel, setEntityLabel] = useState<string | null>(null);
   const chimePlayedRef = useRef<string>("");
 
   const playChime = () => {
@@ -99,27 +96,7 @@ export function AdminTopbar({ onOpenMobile }: TopbarProps) {
   const routeKey = segments[segments.length - 1] || "admin";
   const isCustomerDetail = segments[1] === "customers" && segments.length > 2;
   const isProjectDetail = segments[1] === "projects" && segments.length > 2;
-  const detailId = segments[2] || "";
-  const breadcrumbPage = entityLabel || (isCustomerDetail ? "Customer Details" : isProjectDetail ? "Project Details" : routeLabels[routeKey] || "Record Details");
-
-  useEffect(() => {
-    let cancelled = false;
-    setEntityLabel(null);
-    const id = detailId;
-    if (!id || (!isCustomerDetail && !isProjectDetail)) return () => { cancelled = true; };
-    const loadEntityLabel = async () => {
-      try {
-        const entity = isCustomerDetail ? await getCustomerById(id) : await getProjectById(id);
-        if (!cancelled && entity) {
-          setEntityLabel(isCustomerDetail && "companyName" in entity ? `${entity.companyName} · ${entity.code}` : "name" in entity ? `${entity.name} · ${entity.code}` : "Record Details");
-        }
-      } catch {
-        // Keep the safe business-facing fallback; never expose the route id.
-      }
-    };
-    void loadEntityLabel();
-    return () => { cancelled = true; };
-  }, [pathname, isCustomerDetail, isProjectDetail, detailId]);
+  const breadcrumbPage = isCustomerDetail ? "Customer Details" : isProjectDetail ? "Project Details" : routeLabels[routeKey] || "Record Details";
 
   const handleRefresh = async () => {
     if (isRefreshing) return;
