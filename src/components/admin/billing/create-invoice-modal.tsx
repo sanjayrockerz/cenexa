@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { X, Plus, Trash2, Check, AlertCircle } from "lucide-react";
 import { CustomerEntity, ServiceEntity, InvoiceItemEntity, SplitPaymentDetail, AdvanceOrderEntity, formatPaise, rupeesToPaise } from "@/types/admin";
 import { CreateInvoiceInput } from "@/lib/data/invoices";
@@ -75,6 +75,11 @@ export function CreateInvoiceModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [confirmSplitPayments, setConfirmSplitPayments] = useState(false);
+  const [showAdvancedBilling, setShowAdvancedBilling] = useState(false);
+
+  useEffect(() => {
+    if (!selectedCustomerId && customers[0]?.id) setSelectedCustomerId(customers[0].id);
+  }, [customers, selectedCustomerId]);
 
   if (!isOpen) return null;
 
@@ -223,8 +228,8 @@ export function CreateInvoiceModal({
               ₹
             </div>
             <div>
-              <h2 className="text-base font-bold">Universal Billing Panel</h2>
-              <p className="text-xs text-slate-300">Raise Tax Invoice, Advance Invoice, Credit or EMI schedule</p>
+              <h2 className="text-base font-bold">Create Invoice</h2>
+              <p className="text-xs text-slate-300">Add a customer charge with clear collection and tax details.</p>
             </div>
           </div>
           <button
@@ -381,6 +386,13 @@ export function CreateInvoiceModal({
               >
                 <Plus size={13} /> Add Item
               </button>
+              <button
+                type="button"
+                onClick={() => setShowAdvancedBilling((open) => !open)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                {showAdvancedBilling ? "Hide advanced billing" : "Advanced billing settings"}
+              </button>
             </div>
 
             <div className="space-y-2">
@@ -423,7 +435,7 @@ export function CreateInvoiceModal({
                   </div>
 
                   {/* Timeline */}
-                  <div className="col-span-4 md:col-span-2">
+                  {showAdvancedBilling && <div className="col-span-12 md:col-span-2">
                     <label className="block text-[10px] text-slate-400 font-semibold mb-0.5">Timeline</label>
                     <select
                       value={item.billingTimeline}
@@ -439,7 +451,7 @@ export function CreateInvoiceModal({
                       <option value="MONTHLY">Monthly</option>
                       <option value="YEARLY">Yearly</option>
                     </select>
-                  </div>
+                  </div>}
 
                   {/* Rate */}
                   <div className="col-span-4 md:col-span-1">

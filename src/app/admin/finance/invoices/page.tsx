@@ -15,6 +15,7 @@ import {
   Send,
   Copy,
   Pencil,
+  CircleDollarSign,
 } from "lucide-react";
 import { InvoiceEntity, CustomerEntity, ServiceEntity, AdvanceOrderEntity, formatPaise } from "@/types/admin";
 import {
@@ -33,9 +34,11 @@ import { InvoicePrintModal } from "@/components/admin/billing/invoice-print-moda
 import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
 import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
 import { PAYMENT_METHOD_OPTIONS, paymentMethodLabel } from "@/lib/admin-controls/payment-methods";
+import { displayLabel } from "@/lib/admin-controls/display-labels";
 import { buildCsv } from "@/lib/admin-controls/csv";
 import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
 import { ConfirmActionDialog } from "@/components/admin/confirm-action-dialog";
+import { buildWhatsAppUrl, invoiceWhatsAppMessage } from "@/lib/admin-controls/whatsapp";
 
 export default function InvoicesPage() {
   const [invoices, setInvoices] = useState<InvoiceEntity[]>([]);
@@ -52,7 +55,6 @@ export default function InvoicesPage() {
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [typeFilter, setTypeFilter] = useState("ALL");
   const [paymentModeFilter, setPaymentModeFilter] = useState("ALL");
-  const [customerFilter, setCustomerFilter] = useState("ALL");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [minAmountRupees, setMinAmountRupees] = useState("");
@@ -78,7 +80,6 @@ export default function InvoicesPage() {
           status: statusFilter !== "ALL" ? statusFilter : undefined,
           invoiceType: typeFilter !== "ALL" ? typeFilter : undefined,
           paymentMode: paymentModeFilter !== "ALL" ? paymentModeFilter : undefined,
-          customerId: customerFilter !== "ALL" ? customerFilter : undefined,
           dateFrom: dateFrom || undefined,
           dateTo: dateTo || undefined,
           minAmountPaise: minAmountRupees ? Math.round(Number(minAmountRupees) * 100) : undefined,
@@ -109,7 +110,7 @@ export default function InvoicesPage() {
   useEffect(() => {
     const timer = window.setTimeout(() => { void loadData(); }, searchQuery ? 250 : 0);
     return () => window.clearTimeout(timer);
-  }, [division, gstFilter, statusFilter, typeFilter, paymentModeFilter, customerFilter, dateFrom, dateTo, minAmountRupees, maxAmountRupees, searchQuery]);
+  }, [division, gstFilter, statusFilter, typeFilter, paymentModeFilter, dateFrom, dateTo, minAmountRupees, maxAmountRupees, searchQuery]);
 
   const handleExportCsv = () => {
     const header = ["Invoice No", "Issue Date", "Due Date", "Customer", "Division", "Type", "GST", "Total (INR)", "Paid (INR)", "Balance (INR)", "Status", "Payment Mode"];
@@ -162,21 +163,20 @@ export default function InvoicesPage() {
   const totalBilledPaise = invoices.reduce((acc, curr) => acc + curr.totalPaise, 0);
   const totalPaidPaise = invoices.reduce((acc, curr) => acc + curr.paidPaise, 0);
   const totalBalancePaise = invoices.reduce((acc, curr) => acc + curr.balancePaise, 0);
-  const totalTaxPaise = invoices.reduce((acc, curr) => acc + curr.totalTaxPaise, 0);
+  const overduePaise = invoices.filter((invoice) => invoice.status === "OVERDUE" || (invoice.status !== "PAID" && invoice.status !== "CANCELLED" && invoice.dueDate < new Date().toISOString().slice(0, 10))).reduce((acc, curr) => acc + curr.balancePaise, 0);
+  const customerById = new Map(customers.map((customer) => [customer.id, customer]));
 
   return (
-    <div className="space-y-6">
+      <div className="space-y-5">
       {/* Top Banner & Action */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-100 shadow-sm">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-[18px] border border-[#e4e8f1] bg-white p-5 shadow-[0_8px_24px_rgba(38,58,103,.05)]">
         <div>
-          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-blue-50 text-[#124BFF] text-xs font-bold mb-2">
+          <div className="inline-flex items-center gap-2 rounded-full bg-[#edf3ff] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-[#155dfc] mb-2">
             <Receipt size={13} />
-            <span>FINANCE / BILLING</span>
+            <span>Finance workspace</span>
           </div>
           <h1 className="text-2xl font-black text-[#0B1F40] tracking-tight">Billing &amp; Invoices</h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Tax Invoices, Advance Invoices and Credit schedules with GST breakup and multi-timeline line items.
-          </p>
+          <p className="text-xs text-slate-500 mt-1">Manage invoices, collections and outstanding payments.</p>
         </div>
 
         <Link
@@ -188,27 +188,20 @@ export default function InvoicesPage() {
       </div>
 
       {/* KPI Stats Strip */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
-          <div className="text-[11px] font-semibold text-slate-400">Total Invoiced</div>
-          <div className="text-xl font-bold font-mono text-[#0B1F40] mt-1">{formatPaise(totalBilledPaise)}</div>
-          <div className="text-[10px] text-emerald-600 font-bold mt-1">● Live from repository</div>
-        </div>
-        <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
-          <div className="text-[11px] font-semibold text-slate-400">Total Collections</div>
-          <div className="text-xl font-bold font-mono text-emerald-600 mt-1">{formatPaise(totalPaidPaise)}</div>
-          <div className="text-[10px] text-slate-400 font-medium mt-1">Realized payments</div>
-        </div>
-        <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
-          <div className="text-[11px] font-semibold text-slate-400">Outstanding Receivables</div>
-          <div className="text-xl font-bold font-mono text-rose-600 mt-1">{formatPaise(totalBalancePaise)}</div>
-          <div className="text-[10px] text-rose-500 font-medium mt-1">Pending settlement</div>
-        </div>
-        <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
-          <div className="text-[11px] font-semibold text-slate-400">GST Collected</div>
-          <div className="text-xl font-bold font-mono text-indigo-600 mt-1">{formatPaise(totalTaxPaise)}</div>
-          <div className="text-[10px] text-slate-400 font-medium mt-1">CGST / SGST / IGST</div>
-        </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {[
+          ["Total Invoiced", formatPaise(totalBilledPaise), "Invoices issued", "from-[#f1f6ff] to-[#dce7fc]", "text-[#155dfc]"],
+          ["Total Collected", formatPaise(totalPaidPaise), "Actual payments received", "from-[#f0fcf6] to-[#d7f5e8]", "text-emerald-600"],
+          ["Outstanding", formatPaise(totalBalancePaise), "Yet to be collected", "from-[#fff8f1] to-[#fce7d5]", "text-orange-600"],
+          ["Overdue", formatPaise(overduePaise), "Past payment due date", "from-[#fff2f4] to-[#fbdde3]", "text-rose-600"],
+        ].map(([label, value, note, gradient, iconTone]) => (
+          <article key={label} className={`relative overflow-hidden rounded-[14px] border border-white/70 bg-gradient-to-br ${gradient} p-4 shadow-[0_8px_24px_rgba(38,58,103,.05)]`}>
+            <div className={`grid h-8 w-8 place-items-center rounded-[9px] bg-white/60 ${iconTone}`}><CircleDollarSign size={18} /></div>
+            <p className="mt-2 text-[11px] font-semibold text-[#344054]">{label}</p>
+            <p className="mt-0.5 text-[24px] font-extrabold tracking-[-.04em] text-[#101828] tabular-nums">{value}</p>
+            <p className="mt-0.5 text-[9px] font-medium text-[#667085]">{note}</p>
+          </article>
+        ))}
       </div>
 
       <AdminFilterToolbar
@@ -221,9 +214,6 @@ export default function InvoicesPage() {
         dateTo={dateTo}
         onDateFromChange={(value) => { setDateFrom(value); setDatePreset("CUSTOM"); }}
         onDateToChange={(value) => { setDateTo(value); setDatePreset("CUSTOM"); }}
-        customers={customers.map((customer) => ({ id: customer.id, code: customer.code, name: customer.companyName }))}
-        customerId={customerFilter === "ALL" ? "" : customerFilter}
-        onCustomerChange={(value) => setCustomerFilter(value || "ALL")}
         division={division}
         onDivisionChange={setDivision}
         status={statusFilter}
@@ -232,7 +222,7 @@ export default function InvoicesPage() {
         paymentMethod={paymentModeFilter}
         paymentMethods={[...PAYMENT_METHOD_OPTIONS, { value: "CREDIT", label: "Credit" }]}
         onPaymentMethodChange={setPaymentModeFilter}
-        onClear={() => { setSearchQuery(""); setDatePreset("ALL"); setDateFrom(""); setDateTo(""); setCustomerFilter("ALL"); setDivision("COMBINED"); setStatusFilter("ALL"); setPaymentModeFilter("ALL"); setGstFilter("ALL"); setTypeFilter("ALL"); setMinAmountRupees(""); setMaxAmountRupees(""); }}
+        onClear={() => { setSearchQuery(""); setDatePreset("ALL"); setDateFrom(""); setDateTo(""); setDivision("COMBINED"); setStatusFilter("ALL"); setPaymentModeFilter("ALL"); setGstFilter("ALL"); setTypeFilter("ALL"); setMinAmountRupees(""); setMaxAmountRupees(""); }}
         onExport={handleExportCsv}
       >
         <label className="flex items-center gap-2"><span className="sr-only">Tax regime</span><select value={gstFilter} onChange={(event) => setGstFilter(event.target.value as "ALL" | "GST" | "NON_GST")} className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs"><option value="ALL">All Tax Regimes</option><option value="GST">GST Registered</option><option value="NON_GST">Non-GST Only</option></select></label>
@@ -253,7 +243,6 @@ export default function InvoicesPage() {
                 <th className="py-3 px-3">Invoice No.</th>
                 <th className="py-3 px-3">Customer</th>
                 <th className="py-3 px-3">Type</th>
-                <th className="py-3 px-3">Timeline</th>
                 <th className="py-3 px-3">Issue / Due</th>
                 <th className="py-3 px-3 text-right">Subtotal</th>
                 <th className="py-3 px-3 text-right">GST</th>
@@ -266,7 +255,7 @@ export default function InvoicesPage() {
             <tbody className="divide-y divide-slate-100">
               {invoices.length === 0 ? (
                 <tr>
-                  <td colSpan={12} className="py-10 text-center space-y-3">
+                  <td colSpan={11} className="py-10 text-center space-y-3">
                     <p className="text-slate-500">No invoices found matching current filters.</p>
                     <div>
                       <Link
@@ -302,18 +291,15 @@ export default function InvoicesPage() {
                           <FileText size={13} /> {inv.invoiceNumber}
                         </td>
                         <td className="py-3 px-3">
-                          <div className="font-semibold text-slate-900">{inv.customerName}</div>
+                          <Link href={`/admin/customers/${encodeURIComponent(inv.customerId)}`} className="font-semibold text-slate-900 hover:text-[#155dfc] hover:underline">{inv.customerName}</Link>
                           <div className="text-[10px] text-slate-400 font-mono">
                             {inv.customerGstin || "Non-GST"}
                           </div>
                         </td>
                         <td className="py-3 px-3">
                           <span className="px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-bold text-slate-600">
-                            {inv.invoiceType.replace("_", " ")}
+                            {displayLabel(inv.invoiceType)}
                           </span>
-                        </td>
-                        <td className="py-3 px-3 text-slate-600">
-                          {inv.items[0]?.billingTimeline.replace("_", " ") || "Mixed"}
                         </td>
                         <td className="py-3 px-3 text-slate-500">
                           <div>{inv.issueDate}</div>
@@ -346,7 +332,7 @@ export default function InvoicesPage() {
                                   : "bg-rose-50 text-rose-700 border border-rose-200"
                               }`}
                           >
-                            {inv.status}
+                            {displayLabel(inv.status)}
                           </span>
                         </td>
                         <td className="py-3 px-3 text-center">
@@ -401,6 +387,8 @@ export default function InvoicesPage() {
                             >
                               <Copy size={14} />
                             </button>
+                            {(() => { const customer = customerById.get(inv.customerId); const href = buildWhatsAppUrl(customer?.phone, invoiceWhatsAppMessage({ customerName: inv.customerName || customer?.companyName || "Customer", invoiceNumber: inv.invoiceNumber, amountPaise: inv.totalPaise, balancePaise: inv.balancePaise, status: displayLabel(inv.status), description: inv.items[0]?.description })); return href ? <a href={href} target="_blank" rel="noreferrer" className="rounded-lg px-1.5 py-1 text-[10px] font-bold text-emerald-700 hover:bg-emerald-50" title="Share invoice via WhatsApp">WhatsApp</a> : null; })()}
+                            <Link href={`/admin/finance/payments?invoiceId=${encodeURIComponent(inv.id)}`} className="rounded-lg px-1.5 py-1 text-[10px] font-bold text-[#155dfc] hover:bg-blue-50">Payments</Link>
                             {inv.paidPaise === 0 && inv.status !== "CANCELLED" && (
                               <button
                                 type="button"
@@ -418,7 +406,7 @@ export default function InvoicesPage() {
                       {/* Expanded Line Items Detail Row */}
                       {isExpanded && (
                         <tr key={`${inv.id}-exp`} className="bg-slate-50/70 border-b border-slate-100">
-                          <td colSpan={12} className="p-4 pl-12">
+                          <td colSpan={11} className="p-4 pl-12">
                             <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
                               <div className="text-xs font-bold text-slate-700 flex justify-between">
                                 <span>Line Items Breakup</span>
@@ -431,7 +419,6 @@ export default function InvoicesPage() {
                                 <thead>
                                   <tr className="text-slate-400 border-b border-slate-100 text-[10px] font-semibold">
                                     <th className="py-1 text-left">Description</th>
-                                    <th className="py-1 text-center">Timeline</th>
                                     <th className="py-1 text-right">Rate</th>
                                     <th className="py-1 text-center">Qty</th>
                                     <th className="py-1 text-right">Amount</th>
@@ -441,9 +428,6 @@ export default function InvoicesPage() {
                                   {inv.items.map((itm) => (
                                     <tr key={itm.id}>
                                       <td className="py-2 text-slate-800 font-medium">{itm.description}</td>
-                                      <td className="py-2 text-center text-slate-500">
-                                        {itm.billingTimeline.replace("_", " ")}
-                                      </td>
                                       <td className="py-2 text-right font-mono text-slate-600">
                                         {formatPaise(itm.ratePaise)}
                                       </td>

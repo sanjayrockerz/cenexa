@@ -13,6 +13,7 @@ import { PAYMENT_METHOD_OPTIONS, paymentMethodLabel } from "@/lib/admin-controls
 import { buildCsv } from "@/lib/admin-controls/csv";
 import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
 import { CustomerSelector } from "@/components/admin/customer-selector";
+import { buildWhatsAppUrl, paymentWhatsAppMessage } from "@/lib/admin-controls/whatsapp";
 import Link from "next/link";
 
 export default function PaymentsPage() {
@@ -105,6 +106,7 @@ export default function PaymentsPage() {
   });
 
   const totalCollectedPaise = filtered.reduce((acc, curr) => acc + curr.amountPaise, 0);
+  const customerById = new Map(customers.map((customer) => [customer.id, customer]));
 
   const exportFiltered = () => {
     if (dateRangeResult.error) return;
@@ -166,7 +168,7 @@ export default function PaymentsPage() {
           </div>
           <h1 className="text-2xl font-black text-[#0B1F40] tracking-tight">Payments &amp; Collections Ledger</h1>
           <p className="text-xs text-slate-500 mt-1">
-            Single unified ledger for all cash, card, UPI, bank transfer and cheque collections.
+            Actual customer receipts with invoice and advance traceability.
           </p>
         </div>
 
@@ -180,15 +182,17 @@ export default function PaymentsPage() {
       </div>
 
       {/* KPI & Filters Bar */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="relative overflow-hidden rounded-[14px] border border-white/70 bg-gradient-to-br from-[#f0fcf6] to-[#d7f5e8] p-4 shadow-[0_8px_24px_rgba(38,58,103,.05)]">
           <div className="text-[11px] font-semibold text-slate-400">Total Collections Recorded</div>
           <div className="text-2xl font-bold font-mono text-emerald-600 mt-1">
             {formatPaise(totalCollectedPaise)}
           </div>
           <div className="text-[10px] text-slate-400 mt-1">{filtered.length} transactions in view</div>
         </div>
-
+        <div className="rounded-[14px] border border-[#e4e8f1] bg-white p-4 shadow-[0_8px_24px_rgba(38,58,103,.04)]"><div className="text-[11px] font-semibold text-slate-400">Bank Transfer / UPI</div><div className="mt-1 text-xl font-extrabold tabular-nums text-[#155dfc]">{formatPaise(filtered.filter((p) => p.paymentMode === "BANK_TRANSFER").reduce((s, p) => s + p.amountPaise, 0))}</div><div className="mt-1 text-[10px] text-slate-400">Digital collections in view</div></div>
+        <div className="rounded-[14px] border border-[#e4e8f1] bg-white p-4 shadow-[0_8px_24px_rgba(38,58,103,.04)]"><div className="text-[11px] font-semibold text-slate-400">Cash</div><div className="mt-1 text-xl font-extrabold tabular-nums text-emerald-600">{formatPaise(filtered.filter((p) => p.paymentMode === "CASH").reduce((s, p) => s + p.amountPaise, 0))}</div><div className="mt-1 text-[10px] text-slate-400">Cash collections in view</div></div>
+        <div className="rounded-[14px] border border-[#e4e8f1] bg-white p-4 shadow-[0_8px_24px_rgba(38,58,103,.04)]"><div className="text-[11px] font-semibold text-slate-400">Receipts in view</div><div className="mt-1 text-xl font-extrabold tabular-nums text-[#101828]">{filtered.length}</div><div className="mt-1 text-[10px] text-slate-400">Authorized records</div></div>
       </div>
 
       <AdminFilterToolbar
@@ -282,7 +286,7 @@ export default function PaymentsPage() {
                   <td className="py-3 px-3 text-right font-mono font-bold text-emerald-600">
                     {formatPaise(pay.amountPaise)}
                   </td>
-                  <td className="py-3 px-3 text-right"><a href={`/api/admin/payments/${encodeURIComponent(pay.id)}/receipt`} target="_blank" rel="noreferrer" className="font-semibold text-[#124BFF] hover:underline">Download receipt</a></td>
+                  <td className="py-3 px-3 text-right"><div className="flex items-center justify-end gap-3"><a href={`/api/admin/payments/${encodeURIComponent(pay.id)}/receipt`} target="_blank" rel="noreferrer" className="font-semibold text-[#124BFF] hover:underline">Download receipt</a>{(() => { const customer = customerById.get(pay.customerId); const href = buildWhatsAppUrl(customer?.phone, paymentWhatsAppMessage({ customerName: pay.customerName || customer?.companyName || "Customer", receiptNumber: pay.paymentNumber, amountPaise: pay.amountPaise, paymentMethod: paymentMethodLabel(pay.paymentMode), paymentDate: pay.paymentDate, linkedRecord: pay.invoiceNumber || pay.advanceNumber, })); return href ? <a href={href} target="_blank" rel="noreferrer" className="font-semibold text-emerald-700 hover:underline">WhatsApp</a> : null; })()}</div></td>
                 </tr>
               ))
               )}

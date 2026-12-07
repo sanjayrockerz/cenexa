@@ -19,6 +19,7 @@ import { PAYMENT_METHOD_OPTIONS } from "@/lib/admin-controls/payment-methods";
 import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
 import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
 import { buildCsv } from "@/lib/admin-controls/csv";
+import { displayLabel, divisionLabel } from "@/lib/admin-controls/display-labels";
 import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
 
 export default function AdvancesPage() {
@@ -328,7 +329,7 @@ export default function AdvancesPage() {
                       <span className="font-mono text-xs font-bold text-[#124BFF]">{adv.advanceNumber}</span>
                       <span className="font-bold text-slate-900 text-sm">{adv.customerName}</span>
                       <span className="px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-bold text-slate-600">
-                        {adv.businessDivision.replace("_", " ")}
+                        {divisionLabel(adv.businessDivision)}
                       </span>
                     </div>
                     {adv.nextDueDate && (
@@ -375,7 +376,7 @@ export default function AdvancesPage() {
                         : "bg-blue-50 text-blue-700 border border-blue-200"
                     }`}
                   >
-                    {adv.status === "CANCELLED" ? "CANCELLED · AUDIT RETAINED" : adv.status}
+                    {adv.status === "CANCELLED" ? "Cancelled · Audit retained" : displayLabel(adv.status)}
                   </span>
 
                   <button type="button" className="p-1 rounded text-slate-400">
@@ -419,7 +420,7 @@ export default function AdvancesPage() {
                             >Correct duplicate receipt</button>}
                           </div>
                         ) : inst.status === "REVERSED" || inst.status === "CANCELLED" ? (
-                          <span className="text-xs font-semibold text-slate-400">{inst.status}</span>
+                          <span className="text-xs font-semibold text-slate-400">{displayLabel(inst.status)}</span>
                         ) : (
                           <button
                             type="button"

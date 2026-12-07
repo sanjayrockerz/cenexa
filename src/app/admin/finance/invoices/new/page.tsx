@@ -100,6 +100,7 @@ export default function NewInvoiceWorkspacePage() {
   const invoiceRequestKey = useRef<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [customFields, setCustomFields] = useState<Record<string, string>>({});
+  const [showAdvancedBilling, setShowAdvancedBilling] = useState(false);
 
   useEffect(() => {
     async function loadMasterData() {
@@ -574,14 +575,17 @@ export default function NewInvoiceWorkspacePage() {
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
                 Services and line items
               </h3>
+              <button type="button" onClick={() => setShowAdvancedBilling((open) => !open)} className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50">
+                {showAdvancedBilling ? "Hide advanced billing" : "Advanced billing settings"}
+              </button>
             </div>
 
             <div className="border border-slate-200/90 rounded-xl overflow-hidden">
               <table className="w-full text-xs text-left">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold">
                   <tr>
-                    <th className="py-2.5 px-3">Service &amp; Period / Line Discount</th>
-                    <th className="py-2.5 px-2 w-24">Timeline</th>
+                    <th className="py-2.5 px-3">Service description{showAdvancedBilling ? " / service period" : ""}</th>
+                    {showAdvancedBilling && <th className="py-2.5 px-2 w-24">Billing cycle</th>}
                     <th className="py-2.5 px-2 w-14">Qty</th>
                     <th className="py-2.5 px-2 w-24">Rate (₹)</th>
                     <th className="py-2.5 px-3 w-24 text-right">Net</th>
@@ -601,21 +605,21 @@ export default function NewInvoiceWorkspacePage() {
                           className="w-full h-8 px-2 rounded-lg border border-slate-200 text-xs text-slate-800 font-medium focus:outline-none focus:border-[#124BFF]"
                         />
                         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                          <input
+                          {showAdvancedBilling && <input
                             type="date"
                             aria-label="Line service start date"
                             value={item.startDate || ""}
                             onChange={(e) => handleItemChange(item.id, "startDate", e.target.value)}
                             className="h-7 px-1.5 rounded border border-slate-200 bg-white text-slate-600"
-                          />
-                          <span className="text-slate-400">→</span>
-                          <input
+                          />}
+                          {showAdvancedBilling && <span className="text-slate-400">→</span>}
+                          {showAdvancedBilling && <input
                             type="date"
                             aria-label="Line service end date"
                             value={item.endDate || ""}
                             onChange={(e) => handleItemChange(item.id, "endDate", e.target.value)}
                             className="h-7 px-1.5 rounded border border-slate-200 bg-white text-slate-600"
-                          />
+                          />}
                           <select
                             aria-label="Line discount type"
                             value={item.discountType || "NONE"}
@@ -637,7 +641,7 @@ export default function NewInvoiceWorkspacePage() {
                           )}
                         </div>
                       </td>
-                      <td className="p-2">
+                      {showAdvancedBilling && <td className="p-2">
                         <select
                           value={item.timeline}
                           onChange={(e) =>
@@ -650,7 +654,7 @@ export default function NewInvoiceWorkspacePage() {
                           <option>Monthly</option>
                           <option>Yearly</option>
                         </select>
-                      </td>
+                      </td>}
                       <td className="p-2">
                         <NumericInput
                           min="1"
