@@ -200,7 +200,7 @@ export function AdminSidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseM
           ))}
         </div>
 
-        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-7 z-0 h-24 overflow-hidden opacity-90">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 z-0 h-16 overflow-hidden opacity-70">
           <svg viewBox="0 0 240 100" preserveAspectRatio="none" className="h-full w-full">
             <path fill="#dbe8ff" d="M0 56c38-21 69-18 104-4 42 17 72 10 136-27v75H0Z" />
             <path fill="#eef4ff" d="M0 70c42-20 75-17 112-5 45 14 79 5 128-24v59H0Z" />

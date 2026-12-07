@@ -30,7 +30,7 @@ export interface AdminFilterToolbarProps {
   children?: React.ReactNode;
 }
 
-const controlClass = "h-11 w-full rounded-[11px] border border-[#dbe2f0] bg-white px-3 text-[13px] font-medium text-[#263456] outline-none transition focus:border-[#155dfc] focus:ring-2 focus:ring-[#dce8ff]";
+const controlClass = "h-9 w-full rounded-[9px] border border-[#dbe2f0] bg-white px-3 text-[12px] font-medium text-[#263456] outline-none transition focus:border-[#155dfc] focus:ring-2 focus:ring-[#dce8ff]";
 
 export function AdminFilterToolbar(props: AdminFilterToolbarProps) {
   const {
@@ -43,8 +43,8 @@ export function AdminFilterToolbar(props: AdminFilterToolbarProps) {
   const showDateInputs = datePreset === "CUSTOM";
 
   return (
-    <section aria-label="Table filters" className="rounded-[18px] border border-[#e0e5f0] bg-white p-4 shadow-[0_8px_22px_rgba(38,56,104,.04)] sm:p-5">
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-12">
+    <section aria-label="Table filters" className="rounded-[12px] border border-[#e0e5f0] bg-white p-3 shadow-[0_6px_16px_rgba(38,56,104,.035)]">
+      <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-12">
         {onSearchChange && <label className="relative md:col-span-2 xl:col-span-5">
           <span className="sr-only">Search records</span><Search size={15} aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input value={search || ""} onChange={(event) => onSearchChange(event.target.value)} placeholder={searchPlaceholder} className={`${controlClass} pl-9 pr-9`} />
@@ -64,11 +64,11 @@ export function AdminFilterToolbar(props: AdminFilterToolbarProps) {
           <option value="ALL">All Methods</option>{paymentMethods.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
         </select></label>}
         {showDateInputs && <div className="md:col-span-2 xl:col-span-4 grid grid-cols-2 gap-2"><label><span className="mb-1 block text-[11px] font-semibold text-[#526182]">From</span><input aria-label="From date" type="date" value={dateFrom || ""} onChange={(event) => onDateFromChange?.(event.target.value)} className={controlClass} /></label><label><span className="mb-1 block text-[11px] font-semibold text-[#526182]">To</span><input aria-label="To date" type="date" value={dateTo || ""} onChange={(event) => onDateToChange?.(event.target.value)} className={controlClass} /></label></div>}
+        {onExport && <button type="button" onClick={onExport} className="inline-flex h-9 items-center justify-center gap-1.5 rounded-[9px] border border-[#dbe2f0] px-3 text-[12px] font-bold text-[#263456] transition hover:border-[#155dfc] hover:bg-[#f5f8ff] xl:col-span-1"><Download size={14} />{exportLabel}</button>}
         {children}
       </div>
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#edf0f6] pt-3">
-        <button type="button" onClick={onClear} disabled={!hasFilters} className="h-9 rounded-[10px] px-3 text-[12px] font-semibold text-[#526182] transition hover:bg-[#f5f7fb] disabled:cursor-not-allowed disabled:opacity-45">Clear filters</button>
-        {onExport && <button type="button" onClick={onExport} className="inline-flex h-10 items-center gap-1.5 rounded-[10px] border border-[#dbe2f0] px-4 text-[12px] font-bold text-[#263456] transition hover:border-[#155dfc] hover:bg-[#f5f8ff]"><Download size={15} />{exportLabel}</button>}
+      <div className="mt-2 flex items-center border-t border-[#edf0f6] pt-2">
+        <button type="button" onClick={onClear} disabled={!hasFilters} className="h-7 rounded-[8px] px-2 text-[11px] font-semibold text-[#526182] transition hover:bg-[#f5f7fb] disabled:cursor-not-allowed disabled:opacity-45">Clear filters</button>
       </div>
     </section>
   );

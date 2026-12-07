@@ -23,6 +23,7 @@ import { DynamicCustomFields } from "@/components/admin/custom-fields/dynamic-cu
 import { NumericInput } from "@/components/ui/numeric-input";
 import { getReferralPartners, type ExtendedReferralPartnerEntity } from "@/lib/data/referrals";
 import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
+import { customerCodeLabel } from "@/lib/admin-controls/display-labels";
 import {
   Users,
   Eye,
@@ -270,10 +271,10 @@ export default function CustomersPage() {
     if (exportBusy) return;
     setExportBusy(true);
     try {
-      const rows = await getCustomersForExport({ query, division: divisionFilter, status: statusFilter, dateFrom: dateRange.from, dateTo: dateRange.to });
+    const rows = await getCustomersForExport({ query, division: divisionFilter, status: statusFilter, dateFrom: dateRange.from, dateTo: dateRange.to });
       const csv = buildCsv([
         ["Customer Code", "Company", "Contact", "Phone", "Email", "Division", "Status", "Registered"],
-        ...rows.map((customer) => [customer.code, customer.companyName, customer.contactPerson, customer.phone, customer.email, customer.businessDivisions.join(" / "), customer.status, customer.createdAt]),
+      ...rows.map((customer) => [customerCodeLabel(customer.code), customer.companyName, customer.contactPerson, customer.phone, customer.email, customer.businessDivisions.join(" / "), customer.status, customer.createdAt]),
       ]);
       const url = URL.createObjectURL(new Blob(["\\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
       const anchor = document.createElement("a"); anchor.href = url; anchor.download = "cenexa-customers-filtered.csv"; anchor.click(); URL.revokeObjectURL(url);
@@ -323,11 +324,11 @@ export default function CustomersPage() {
         />
 
         {/* Customer Directory Table */}
-        <div className="overflow-x-auto rounded-[18px] border border-[#e0e5f0] bg-white shadow-[0_8px_22px_rgba(38,56,104,.04)]">
-          <table className="w-full min-w-[980px] text-left text-[13px]">
+        <div className="overflow-x-auto rounded-[12px] border border-[#e0e5f0] bg-white shadow-[0_6px_16px_rgba(38,56,104,.035)]">
+          <table className="w-full min-w-[900px] text-left text-[12px]">
             <thead>
               <tr className="border-b border-[#e7ebf3] bg-[#f6f8fd] text-[12px] font-bold text-[#273453]">
-                <th className="px-5 py-4">Customer</th><th className="px-4 py-4">Contact</th><th className="px-4 py-4">Division</th><th className="px-4 py-4">Status</th><th className="px-5 py-4 text-right">Actions</th>
+                <th className="px-4 py-3">Customer</th><th className="px-3 py-3">Contact</th><th className="px-3 py-3">Division</th><th className="px-3 py-3">Status</th><th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -353,11 +354,11 @@ export default function CustomersPage() {
                     className="hover:bg-slate-50/70 transition-colors group cursor-pointer"
                     onClick={() => window.location.href = `/admin/customers/${c.id}`}
                   >
-                    <td className="px-5 py-4"><div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-full bg-[#dce9ff] text-sm font-extrabold text-[#155dfc]">{c.companyName.slice(0, 1).toUpperCase()}</span><span><span className="block font-bold text-[#172243]">{c.companyName}</span><span className="block text-[12px] text-[#667594]">{c.code}</span></span></div></td>
-                    <td className="px-4 py-4 text-[#273453]"><div className="font-semibold">{c.contactPerson}</div><div className="mt-1 text-[12px] text-[#667594]">{c.phone}{c.email ? ` · ${c.email}` : ""}</div></td>
-                    <td className="px-4 py-4"><div className="flex flex-wrap gap-1.5">{c.businessDivisions.map((d) => <span key={d} className={`rounded-full px-3 py-1 text-[11px] font-bold ${d === "WEB_DEV" ? "bg-blue-50 text-blue-700" : "bg-purple-50 text-purple-700"}`}>{d === "WEB_DEV" ? "Web Development" : "Digital Marketing"}</span>)}</div></td>
-                    <td className="px-4 py-4"><span className={`inline-flex items-center rounded-full px-3 py-1 text-[11px] font-bold ${c.status === "ACTIVE" ? "bg-emerald-50 text-emerald-700" : c.status === "INACTIVE" ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-500"}`}>{c.status === "ACTIVE" ? "Active" : c.status === "ARCHIVED" ? "Archived" : "Inactive"}</span></td>
-                    <td className="px-5 py-4 text-right" onClick={(e) => e.stopPropagation()}>
+                    <td className="px-4 py-3"><div className="flex items-center gap-2.5"><span className="grid h-8 w-8 place-items-center rounded-full bg-[#dce9ff] text-xs font-extrabold text-[#155dfc]">{c.companyName.slice(0, 1).toUpperCase()}</span><span><span className="block font-bold text-[#172243]">{c.companyName}</span><span className="block text-[11px] text-[#667594]">{customerCodeLabel(c.code)}</span></span></div></td>
+                    <td className="px-3 py-3 text-[#273453]"><div className="font-semibold">{c.contactPerson}</div><div className="mt-0.5 text-[11px] text-[#667594]">{c.phone}{c.email ? ` · ${c.email}` : ""}</div></td>
+                    <td className="px-3 py-3"><div className="flex flex-wrap gap-1">{c.businessDivisions.map((d) => <span key={d} className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${d === "WEB_DEV" ? "bg-blue-50 text-blue-700" : "bg-purple-50 text-purple-700"}`}>{d === "WEB_DEV" ? "Web Development" : "Digital Marketing"}</span>)}</div></td>
+                    <td className="px-3 py-3"><span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold ${c.status === "ACTIVE" ? "bg-emerald-50 text-emerald-700" : c.status === "INACTIVE" ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-500"}`}>{c.status === "ACTIVE" ? "Active" : c.status === "ARCHIVED" ? "Archived" : "Inactive"}</span></td>
+                    <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="inline-flex items-center gap-1">
                         <Link
                           href={`/admin/customers/${c.id}`}
@@ -428,7 +429,7 @@ export default function CustomersPage() {
               <div className="flex items-center gap-2">
                 <Users size={18} className="text-[#124BFF]" />
                 <h3 className="font-bold text-sm text-[#0B1F40]">
-                  {editingCustomer ? `Edit Customer (${editingCustomer.code})` : "Add New Client Master Record"}
+                  {editingCustomer ? `Edit Customer (${customerCodeLabel(editingCustomer.code)})` : "Add Customer"}
                 </h3>
               </div>
               <button

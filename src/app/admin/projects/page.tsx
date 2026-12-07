@@ -260,8 +260,8 @@ export default function ProjectsPage() {
 
   return (
     <AdminModulePage
-      title="Agency Projects & Delivery Tracking"
-      description="Manage contract deliverables, snapshot service rates, assigned engineers, and milestone handoffs."
+      title="Projects"
+      description="Manage your ongoing work and project deliveries."
       primaryActionLabel="New Project"
       onPrimaryAction={openCreateModal}
       stats={stats}
@@ -308,15 +308,15 @@ export default function ProjectsPage() {
 
         {/* View Mode 1: Table View */}
         {viewMode === "TABLE" && (
-          <div className="overflow-x-auto rounded-[18px] border border-[#e0e5f0] bg-white shadow-[0_8px_22px_rgba(38,56,104,.04)]">
-            <table className="w-full min-w-[920px] text-left text-[13px]">
+          <div className="overflow-x-auto rounded-[12px] border border-[#e0e5f0] bg-white shadow-[0_6px_16px_rgba(38,56,104,.035)]">
+            <table className="w-full min-w-[860px] text-left text-[12px]">
               <thead>
                 <tr className="border-b border-[#e7ebf3] bg-[#f6f8fd] text-[12px] font-bold text-[#273453]">
-                  <th className="px-5 py-4">Project</th>
-                  <th className="px-4 py-4">Assigned to</th>
-                  <th className="px-4 py-4">Due date</th>
-                  <th className="px-4 py-4">Status</th>
-                  <th className="px-5 py-4 text-right">Actions</th>
+                  <th className="px-4 py-3">Project</th>
+                  <th className="px-3 py-3">Assigned to</th>
+                  <th className="px-3 py-3">Due date</th>
+                  <th className="px-3 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -342,12 +342,12 @@ export default function ProjectsPage() {
                       className="hover:bg-slate-50/70 transition-colors group cursor-pointer"
                       onClick={() => window.location.href = `/admin/projects/${p.id}`}
                     >
-                      <td className="px-5 py-4">
-                        <div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-[11px] bg-[#e7f0ff] text-[#155dfc]"><FolderGit2 size={19} /></span><span><span className="block font-bold text-[#172243]">{p.name}</span><span className="block text-[12px] text-[#667594]">{p.code} · {p.customerName}</span></span></div>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2.5"><span className="grid h-8 w-8 place-items-center rounded-[9px] bg-[#e7f0ff] text-[#155dfc]"><FolderGit2 size={16} /></span><span><span className="block font-bold text-[#172243]">{p.name}</span><span className="block text-[11px] text-[#667594]">{p.code} · {p.customerName}</span></span></div>
                       </td>
-                      <td className="px-4 py-4"><div className="flex items-center gap-2 text-[#273453]"><span className="grid h-8 w-8 place-items-center rounded-full bg-[#e7edff] text-[11px] font-bold text-[#155dfc]">{p.assignedWorkers[0]?.workerName?.slice(0, 1).toUpperCase() || "—"}</span>{p.assignedWorkers[0]?.workerName || "Unassigned"}</div></td>
-                      <td className="px-4 py-4 text-[#526182]"><span className="inline-flex items-center gap-1.5"><CalendarDays size={15} />{new Date(p.expectedCompletionDate).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</span></td>
-                      <td className="px-4 py-4">
+                      <td className="px-3 py-3"><div className="flex items-center gap-2 text-[#273453]"><span className="grid h-7 w-7 place-items-center rounded-full bg-[#e7edff] text-[10px] font-bold text-[#155dfc]">{p.assignedWorkers[0]?.workerName?.slice(0, 1).toUpperCase() || "—"}</span>{p.assignedWorkers[0]?.workerName || "Unassigned"}</div></td>
+                      <td className="px-3 py-3 text-[#526182]"><span className="inline-flex items-center gap-1.5"><CalendarDays size={14} />{new Date(p.expectedCompletionDate).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</span></td>
+                      <td className="px-3 py-3">
                         <select
                           value={p.status}
                           onClick={(e) => e.stopPropagation()}
@@ -365,7 +365,7 @@ export default function ProjectsPage() {
                           <option value="PLANNED">Planned</option><option value="IN_PROGRESS">In Progress</option><option value="ON_HOLD">On Hold</option><option value="COMPLETED">Completed</option><option value="CANCELLED">Cancelled</option>
                         </select>
                       </td>
-                      <td className="px-5 py-4 text-right" onClick={(e) => e.stopPropagation()}>
+                      <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                         <Link href={`/admin/projects/${p.id}`} className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] border border-[#dbe2f0] text-[#526182] transition hover:border-[#155dfc] hover:text-[#155dfc]" aria-label={`View ${p.name}`}><MoreHorizontal size={18} /></Link>
                       </td>
                     </tr>

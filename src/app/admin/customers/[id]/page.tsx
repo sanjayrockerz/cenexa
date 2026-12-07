@@ -25,7 +25,7 @@ import { getExpenses, type ExtendedExpenseEntity } from "@/lib/data/expenses";
 import { getCalendarEvents } from "@/lib/data/calendar";
 import { getReferralPartners, type ExtendedReferralPartnerEntity } from "@/lib/data/referrals";
 import { getAuditLogs } from "@/lib/data/audit";
-import { displayLabel, divisionLabel, paymentMethodLabel } from "@/lib/admin-controls/display-labels";
+import { customerCodeLabel, displayLabel, divisionLabel, paymentMethodLabel } from "@/lib/admin-controls/display-labels";
 import {
   ArrowLeft,
   AlertCircle,
@@ -176,7 +176,7 @@ export default function CustomerDetailPage() {
     .reduce((sum, invoice) => sum + invoice.balancePaise, 0);
 
   return (
-      <div className="min-w-0 space-y-5 bg-[#f7f8fc] px-4 py-5 text-[#101b3d] sm:px-6 sm:py-6 lg:px-8">
+      <div className="min-w-0 space-y-4 bg-[#f7f8fc] px-3 py-4 text-[#101b3d] sm:px-5 sm:py-5 lg:px-6">
       {/* Back button & Breadcrumb */}
       <div className="flex items-center justify-between">
         <Link
@@ -185,23 +185,23 @@ export default function CustomerDetailPage() {
         >
           <ArrowLeft size={14} /> Back to Customers
         </Link>
-        <span className="font-mono text-xs text-[#124BFF] font-bold bg-blue-50 px-2 py-0.5 rounded">
-          {customer.code}
+        <span className="text-[11px] text-[#124BFF] font-bold bg-blue-50 px-2 py-0.5 rounded">
+          {customerCodeLabel(customer.code)}
         </span>
       </div>
 
       {/* Profile Header Card */}
-      <div className="rounded-[18px] border border-[#e0e5f0] bg-white p-5 shadow-[0_8px_22px_rgba(38,56,104,.04)] sm:p-6">
-        <div className="flex items-start gap-4">
-          <div className="w-14 h-14 rounded-2xl bg-[#EAF2FF] text-[#124BFF] font-extrabold text-2xl flex items-center justify-center flex-shrink-0">
+      <div className="rounded-[12px] border border-[#e0e5f0] bg-white p-4 shadow-[0_6px_16px_rgba(38,56,104,.035)]">
+        <div className="flex items-center gap-3">
+          <div className="h-10 w-10 rounded-[11px] bg-[#EAF2FF] text-[#124BFF] font-extrabold text-lg flex items-center justify-center flex-shrink-0">
             {customer.companyName.charAt(0)}
           </div>
           <div>
             <div className="flex items-center gap-2 mb-1">
-              <h1 className="text-xl sm:text-2xl font-extrabold text-[#0B1F40]">
+              <h1 className="text-lg font-extrabold text-[#0B1F40]">
                 {customer.companyName}
               </h1>
-              <span className={`rounded-full px-3 py-1 text-[11px] font-bold ${
+              <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
                 customer.status === "ACTIVE"
                   ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                   : "bg-slate-100 text-slate-500 border border-slate-200"
@@ -209,18 +209,18 @@ export default function CustomerDetailPage() {
                 {customer.status === "ACTIVE" ? "Active customer" : displayLabel(customer.status)}
               </span>
             </div>
-            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-500">
               <span>Contact: <strong>{customer.contactPerson}</strong></span><span>{customer.phone}</span><span>{customer.email || "Email not provided"}</span>
             </p>
           </div>
         </div>
 
         {/* Division Badges */}
-        <div className="flex items-center gap-2">
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
           {customer.businessDivisions.map((d) => (
             <span
               key={d}
-              className={`text-xs font-bold px-3 py-1 rounded-lg ${
+              className={`text-[11px] font-bold px-2.5 py-1 rounded-lg ${
                 d === "WEB_DEV"
                   ? "bg-blue-50 text-blue-700 border border-blue-100"
                   : "bg-purple-50 text-purple-700 border border-purple-100"
@@ -233,20 +233,20 @@ export default function CustomerDetailPage() {
       </div>
 
       {/* Customer 360 Quick Actions (Section 4) */}
-      <div className="flex flex-wrap items-center gap-2 text-xs">
-        <Link href={`/admin/finance/invoices/new?customerId=${customer.id}`} className="rounded-[11px] bg-[#155dfc] px-4 py-2.5 font-bold text-white shadow-sm hover:bg-blue-700">
+      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+        <Link href={`/admin/finance/invoices/new?customerId=${customer.id}`} className="rounded-[9px] bg-[#155dfc] px-3 py-2 font-bold text-white shadow-sm hover:bg-blue-700">
           + Create Invoice
         </Link>
-        <Link href={`/admin/finance/payments?customerId=${customer.id}`} className="rounded-[11px] border border-[#dbe2f0] bg-white px-4 py-2.5 font-bold text-[#273453] hover:bg-[#f5f8ff]">
+        <Link href={`/admin/finance/payments?customerId=${customer.id}`} className="rounded-[9px] border border-[#dbe2f0] bg-white px-3 py-2 font-bold text-[#273453] hover:bg-[#f5f8ff]">
           Record Payment
         </Link>
-        <Link href={`/admin/projects?customerId=${customer.id}`} className="rounded-[11px] border border-[#dbe2f0] bg-white px-4 py-2.5 font-bold text-[#273453] hover:bg-[#f5f8ff]">
+        <Link href={`/admin/projects?customerId=${customer.id}`} className="rounded-[9px] border border-[#dbe2f0] bg-white px-3 py-2 font-bold text-[#273453] hover:bg-[#f5f8ff]">
           + Create Project
         </Link>
-        <div className="relative"><button type="button" onClick={() => setShowMoreActions((open) => !open)} className="inline-flex items-center gap-2 rounded-[11px] border border-[#dbe2f0] bg-white px-4 py-2.5 font-bold text-[#273453] hover:bg-[#f5f8ff]">More Actions <ChevronDown size={14} /></button>{showMoreActions && <div className="absolute left-0 top-full z-20 mt-2 w-56 rounded-[12px] border border-[#dbe2f0] bg-white p-1.5 shadow-xl"><Link onClick={() => setShowMoreActions(false)} href={`/admin/finance/advances?customerId=${customer.id}`} className="block rounded-lg px-3 py-2 text-xs font-semibold hover:bg-[#f5f8ff]">Create Advance Order</Link><Link onClick={() => setShowMoreActions(false)} href={`/admin/finance/invoices/new?invoiceType=CREDIT&customerId=${customer.id}&returnTo=credit-emi`} className="block rounded-lg px-3 py-2 text-xs font-semibold hover:bg-[#f5f8ff]">Create Credit Invoice</Link><Link onClick={() => setShowMoreActions(false)} href={`/admin/finance/credit-emi?tab=EMI&customerId=${customer.id}`} className="block rounded-lg px-3 py-2 text-xs font-semibold hover:bg-[#f5f8ff]">Create EMI Plan</Link><Link onClick={() => setShowMoreActions(false)} href={`/admin/calendar?customerId=${customer.id}`} className="block rounded-lg px-3 py-2 text-xs font-semibold hover:bg-[#f5f8ff]">Schedule Meeting</Link></div>}</div>
+        <div className="relative"><button type="button" onClick={() => setShowMoreActions((open) => !open)} className="inline-flex items-center gap-1.5 rounded-[9px] border border-[#dbe2f0] bg-white px-3 py-2 font-bold text-[#273453] hover:bg-[#f5f8ff]">More Actions <ChevronDown size={13} /></button>{showMoreActions && <div className="absolute left-0 top-full z-20 mt-2 w-56 rounded-[10px] border border-[#dbe2f0] bg-white p-1.5 shadow-xl"><Link onClick={() => setShowMoreActions(false)} href={`/admin/finance/advances?customerId=${customer.id}`} className="block rounded-lg px-3 py-2 text-xs font-semibold hover:bg-[#f5f8ff]">Create Advance Order</Link><Link onClick={() => setShowMoreActions(false)} href={`/admin/finance/invoices/new?invoiceType=CREDIT&customerId=${customer.id}&returnTo=credit-emi`} className="block rounded-lg px-3 py-2 text-xs font-semibold hover:bg-[#f5f8ff]">Create Credit Invoice</Link><Link onClick={() => setShowMoreActions(false)} href={`/admin/finance/credit-emi?tab=EMI&customerId=${customer.id}`} className="block rounded-lg px-3 py-2 text-xs font-semibold hover:bg-[#f5f8ff]">Create EMI Plan</Link><Link onClick={() => setShowMoreActions(false)} href={`/admin/calendar?customerId=${customer.id}`} className="block rounded-lg px-3 py-2 text-xs font-semibold hover:bg-[#f5f8ff]">Schedule Meeting</Link></div>}</div>
       </div>
 
-      <div className="flex items-center gap-1 border-b border-slate-200 overflow-x-auto text-xs font-semibold pb-px">
+      <div className="flex items-center gap-1 border-b border-slate-200 overflow-x-auto text-[11px] font-semibold pb-px">
         {[
           { key: "OVERVIEW", label: "Overview" },
           { key: "PROJECTS", label: `Projects (${projects.length})` },
@@ -263,7 +263,7 @@ export default function CustomerDetailPage() {
             key={tab.key}
             type="button"
             onClick={() => setActiveTab(tab.key as TabKey)}
-            className={`px-4 py-2.5 border-b-2 whitespace-nowrap transition-all ${
+            className={`px-3 py-2 border-b-2 whitespace-nowrap transition-all ${
               activeTab === tab.key
                 ? "border-[#124BFF] text-[#124BFF] font-bold"
                 : "border-transparent text-slate-500 hover:text-slate-900"
@@ -278,13 +278,13 @@ export default function CustomerDetailPage() {
       <div className="space-y-4">
         {/* Tab 1: Overview */}
         {activeTab === "OVERVIEW" && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <div className="lg:col-span-2 space-y-4">
-              <div className="p-5 bg-white rounded-xl border border-slate-200 space-y-3">
-                <h3 className="font-bold text-xs uppercase tracking-wider text-[#0B1F40]">
-                  Contact &amp; Account Details
+              <div className="p-4 bg-white rounded-xl border border-slate-200 space-y-3">
+                <h3 className="font-bold text-sm text-[#0B1F40]">
+                  Customer Information
                 </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div>
                     <span className="text-slate-400 block text-[11px]">Email Address</span>
                     <span className="font-semibold text-slate-800">{customer.email || "Not provided"}</span>
@@ -324,44 +324,32 @@ export default function CustomerDetailPage() {
               )}
             </div>
 
-            <div className="p-5 bg-white rounded-xl border border-slate-200 space-y-3 h-fit">
-              <h3 className="font-bold text-xs uppercase tracking-wider text-[#0B1F40]">
-                Authoritative Financial Summary
+            <div className="p-4 bg-white rounded-xl border border-slate-200 space-y-3 h-fit">
+              <h3 className="font-bold text-sm text-[#0B1F40]">
+                Financial Summary
               </h3>
-              <div className="space-y-2 text-xs">
-                <div className="flex justify-between py-1.5 border-b border-slate-100">
-                  <span className="text-slate-500">Active Projects / Service Schedules:</span>
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div className="rounded-lg bg-[#e7f0ff] px-3 py-2"><span className="block text-[10px] text-slate-500">Total invoiced</span><span className="mt-1 block text-base font-extrabold text-slate-900 tabular-nums">{formatPaise(invoices.filter((invoice) => invoice.status !== "CANCELLED" && invoice.status !== "DRAFT").reduce((sum, invoice) => sum + invoice.totalPaise, 0))}</span></div>
+                <div className="rounded-lg bg-[#e5f8ef] px-3 py-2"><span className="block text-[10px] text-slate-500">Gross collections</span><span className="mt-1 block text-base font-extrabold text-emerald-700 tabular-nums">{formatPaise(grossCollectionsPaise)}</span></div>
+                <div className="rounded-lg bg-[#fff0e3] px-3 py-2"><span className="block text-[10px] text-slate-500">Outstanding</span><span className="mt-1 block text-base font-extrabold text-orange-700 tabular-nums">{formatPaise(outstandingPaise)}</span></div>
+                <div className="rounded-lg bg-[#efe8ff] px-3 py-2"><span className="block text-[10px] text-slate-500">Refunds issued</span><span className="mt-1 block text-base font-extrabold text-violet-700 tabular-nums">{formatPaise(refundsPaise)}</span></div>
+              </div>
+              <div className="space-y-2 border-t border-slate-100 pt-3 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Active projects / service schedules</span>
                   <span className="font-bold text-slate-800">{projects.length} / {agreements.filter((a) => a.status === "ACTIVE").length}</span>
                 </div>
-                <div className="flex justify-between py-1.5 border-b border-slate-100">
-                  <span className="text-slate-500">Gross Collections:</span>
-                  <span className="font-bold text-emerald-700 tabular-nums">
-                    {formatPaise(grossCollectionsPaise)}
-                  </span>
-                </div>
-                <div className="rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2 space-y-1.5">
+                <div className="rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2 space-y-1">
                   <div className="flex justify-between text-[11px]"><span className="text-slate-500">{paymentMethodLabel("BANK_TRANSFER")} collections</span><span className="font-bold text-blue-700 tabular-nums">{formatPaise(bankCollectionsPaise)}</span></div>
                   <div className="flex justify-between text-[11px]"><span className="text-slate-500">{paymentMethodLabel("CASH")} collections</span><span className="font-bold text-emerald-700 tabular-nums">{formatPaise(cashCollectionsPaise)}</span></div>
                 </div>
-                <div className="flex justify-between py-1.5 border-b border-slate-100">
-                  <span className="text-slate-500">Refunds Issued:</span>
-                  <span className="font-bold text-rose-600 tabular-nums">
-                    {formatPaise(refundsPaise)}
-                  </span>
-                </div>
-                <div className="rounded-lg border border-rose-100 bg-rose-50/50 px-3 py-2 space-y-1.5">
+                <div className="rounded-lg border border-rose-100 bg-rose-50/50 px-3 py-2 space-y-1">
                   <div className="flex justify-between text-[11px]"><span className="text-slate-500">Bank Transfer / UPI refunds</span><span className="font-bold text-rose-700 tabular-nums">{formatPaise(bankRefundsPaise)}</span></div>
                   <div className="flex justify-between text-[11px]"><span className="text-slate-500">Cash refunds</span><span className="font-bold text-rose-700 tabular-nums">{formatPaise(cashRefundsPaise)}</span></div>
                 </div>
                 <div className="flex justify-between py-1.5 border-b border-slate-100">
                   <span className="text-slate-500">Net Collections:</span>
                   <span className="font-bold text-[#0B1F40] tabular-nums">{formatPaise(grossCollectionsPaise - refundsPaise)}</span>
-                </div>
-                <div className="flex justify-between py-1.5 border-b border-slate-100">
-                  <span className="text-slate-500">Outstanding Receivables:</span>
-                  <span className="font-bold text-amber-700 tabular-nums">
-                    {formatPaise(outstandingPaise)}
-                  </span>
                 </div>
                 <div className="flex justify-between py-1.5 border-b border-slate-100">
                   <span className="text-slate-500">Direct Expenses &amp; Referrals:</span>
