@@ -9,9 +9,9 @@ export function CenexaMark({ invert = false }: { invert?: boolean } = {}) {
     <defs>
       <linearGradient id="cenexa-mark-gradient" x1="7" y1="53" x2="57" y2="10" gradientUnits="userSpaceOnUse"><stop stopColor="#073eae"/><stop offset=".48" stopColor="#087cf5"/><stop offset="1" stopColor="#13e5ef"/></linearGradient>
       <linearGradient id="cenexa-mark-sweep" x1="0" y1="0" x2="1" y2="0"><stop stopColor="#fff" stopOpacity="0"/><stop offset=".48" stopColor="#fff" stopOpacity=".82"/><stop offset="1" stopColor="#fff" stopOpacity="0"/></linearGradient>
-      <clipPath id="cenexa-mark-clip"><path d="M31.8 4 58 19v13.4L38.1 44 52 52l-18.9 10.9L6 47.8V18.2L31.8 4Zm0 7.2L12.2 22.5v21.1l20.9 12.1 6.3-3.7-12.8-7.4V31.8l22.7-13.1L31.8 11.2Zm-1.1 17.1v12.1l16-9.2v-4.6l-16-9.2-6.1 3.5 13.2 7.6-7.1-.2Z"/></clipPath>
+      <clipPath id="cenexa-mark-clip"><path d="M31.8 4 58 19v26L32 60 6 45V19L31.8 4Zm0 7.5L12.5 22.7v18.6l19.3 11.2L50.5 45V35.2L31.8 46l-7.4-4.3V22.4L43.8 11.4l-12-6.9Z"/></clipPath>
     </defs>
-    <path d="M31.8 4 58 19v13.4L38.1 44 52 52l-18.9 10.9L6 47.8V18.2L31.8 4Zm0 7.2L12.2 22.5v21.1l20.9 12.1 6.3-3.7-12.8-7.4V31.8l22.7-13.1L31.8 11.2Zm-1.1 17.1v12.1l16-9.2v-4.6l-16-9.2-6.1 3.5 13.2 7.6-7.1-.2Z" fill="url(#cenexa-mark-gradient)"/>
+    <path d="M31.8 4 58 19v26L32 60 6 45V19L31.8 4Zm0 7.5L12.5 22.7v18.6l19.3 11.2L50.5 45V35.2L31.8 46l-7.4-4.3V22.4L43.8 11.4l-12-6.9Z" fill="url(#cenexa-mark-gradient)" fillRule="evenodd"/>
     {!invert && <g className="cenexa-mark__light" clipPath="url(#cenexa-mark-clip)"><path d="M-25 7h17l80 46H55z" fill="url(#cenexa-mark-sweep)"/></g>}
   </svg>;
 }
