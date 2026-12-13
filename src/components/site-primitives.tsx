@@ -2,6 +2,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { ArrowRight, Check, ChevronRight, Globe2, ShieldCheck } from "lucide-react";
 import type { ServiceHeroVisual } from "@/data/visual-assets";
+import { IndustriesHeroVisual } from "./industries-hero-visual";
 
 export function Breadcrumbs({ items }: { items: { label: string; href?: string }[] }) {
   return (
@@ -28,6 +29,7 @@ export function PageHero({
   children,
   tone = "blue",
   visual,
+  visualMode,
   serviceLinks,
 }: {
   eyebrow: string;
@@ -36,6 +38,7 @@ export function PageHero({
   children?: React.ReactNode;
   tone?: "blue" | "dark";
   visual?: ServiceHeroVisual;
+  visualMode?: "industries";
   serviceLinks?: readonly { slug: string; number: string; title: string }[];
 }) {
   return (
@@ -49,8 +52,10 @@ export function PageHero({
             <p className="cx-page-hero__description">{description}</p>
             {children && <div className="cx-page-hero__actions">{children}</div>}
           </div>
-          <div className={`cx-page-hero__art${visual ? " cx-page-hero__art--illustrated" : ""}${serviceLinks ? " cx-page-hero__art--services" : ""}`}>
-            {visual ? (
+          <div className={`cx-page-hero__art${visual ? " cx-page-hero__art--illustrated" : ""}${visualMode ? " cx-page-hero__art--native" : ""}${serviceLinks ? " cx-page-hero__art--services" : ""}`}>
+            {visualMode === "industries" ? (
+              <IndustriesHeroVisual />
+            ) : visual ? (
               <>
                 <span className="cx-page-hero__halo" aria-hidden="true" />
                 <Image
@@ -80,9 +85,9 @@ export function PageHero({
                 ))}
               </nav>
             )}
-            <span className="cx-page-hero__badge">
+            {!visualMode && <span className="cx-page-hero__badge">
               <Globe2 size={18} /> {serviceLinks ? "Six connected services" : "Built for connected growth"}
-            </span>
+            </span>}
           </div>
         </div>
       </div>

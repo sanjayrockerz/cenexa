@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 
-const base = process.env.TEST_URL || 'http://127.0.0.1:3001';
+const base = process.env.TEST_URL || process.argv[2] || 'http://127.0.0.1:3001';
 mkdirSync('screenshots/final', { recursive: true });
 const browser = await chromium.launch({ headless: true });
 let checks = 0;
@@ -67,8 +67,17 @@ try {
   check(await page.locator('select[value="India"]').count() === 0 || await page.getByText('India', { exact: true }).count() > 0, 'consultation country visible');
   await page.screenshot({ path: 'screenshots/final/consultation.png' });
   await page.goto(`${base}/industries`, { waitUntil: 'domcontentloaded', timeout: 45000 });
-  check(await page.locator('img[src*="industry-visual"]').count() === 1, 'one industry hero visual');
+  await page.waitForTimeout(700);
+  const industryCookieReject = page.getByRole('button', { name: 'Reject', exact: true });
+  if (await industryCookieReject.isVisible().catch(() => false)) await industryCookieReject.click();
+  await page.locator('.industry-hero-visual').waitFor({ state: 'visible' });
+  check(await page.locator('.industry-hero-visual').count() === 1, 'integrated Industries operations illustration renders');
+  check(await page.locator('.industry-hero-visual img').count() === 0, 'Industries hero no longer uses a pasted image');
   await page.screenshot({ path: 'screenshots/final/industries.png' });
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await page.screenshot({ path: 'screenshots/final/industries-tablet.png' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: 'screenshots/final/industries-mobile.png' });
   const api = await page.request.get(`${base}/api/admin/website/review-image`);
   check(api.status() === 401, 'review image admin API requires authentication');
   await page.close();
