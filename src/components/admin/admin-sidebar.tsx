@@ -32,7 +32,7 @@ import {
   ChevronRight,
   LogOut,
 } from "lucide-react";
-import { Logo } from "@/components/ui";
+import { CenexaMark, Logo } from "@/components/ui";
 
 interface SidebarProps {
   collapsed: boolean;
@@ -134,7 +134,7 @@ export function AdminSidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseM
         {/* Brand Header */}
         <div className={`h-[78px] flex items-center justify-between px-4 border-b flex-shrink-0 relative z-10 ${darkWorkspace ? "border-white/10" : "border-[#edf0f6]"}`}>
           <Link href="/admin" className="flex items-center gap-3 overflow-hidden">
-            {collapsed ? <div className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-[12px] bg-[#155DFC] text-lg font-extrabold text-white shadow-[0_6px_14px_rgba(21,93,252,.22)]">C</div> : <Logo />}
+            {collapsed ? <CenexaMark /> : <Logo invert={darkWorkspace} />}
           </Link>
 
           {/* Desktop Collapse Toggle */}
