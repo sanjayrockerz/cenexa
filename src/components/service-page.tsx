@@ -27,7 +27,7 @@ export function ServicePage({ slug }: { slug: ServiceSlug }) {
           <div className="cx-container">
             <SectionHeading eyebrow="Selected websites" title="Our Website Projects" description="Websites built for Red Rose Sweets, Shawarma Inn, Palani Bed and Shalistone." />
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {WEBSITE_PORTFOLIO_PROJECTS.map((project) => <WebsiteProjectCard key={project.id} project={project} sizes="(max-width: 767px) 100vw, 50vw" />)}
+              {[WEBSITE_PORTFOLIO_PROJECTS[0], WEBSITE_PORTFOLIO_PROJECTS[1], WEBSITE_PORTFOLIO_PROJECTS[3], WEBSITE_PORTFOLIO_PROJECTS[2]].map((project) => <WebsiteProjectCard key={project.id} project={project} sizes="(max-width: 767px) 100vw, 50vw" />)}
             </div>
           </div>
         </section>

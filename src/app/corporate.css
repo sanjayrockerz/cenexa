@@ -276,18 +276,11 @@
 
 
 /* Final brand sizing overrides keep the lockup stable at all breakpoints. */
-.cenexa-logo { display: inline-flex; align-items: center; gap: 10px; color: #071c3d; white-space: nowrap; }
-.cenexa-logo__wordmark { display: flex; flex-direction: column; align-items: flex-start; line-height: 1; }
-.cenexa-logo__name { font-family: var(--cx-heading, Manrope, sans-serif); font-size: 17px; font-weight: 800; letter-spacing: .055em; }
-.cenexa-logo__descriptor { margin-top: 4px; color: #536781; font-family: var(--cx-body, 'DM Sans', sans-serif); font-size: 8px; font-weight: 700; letter-spacing: .34em; }
-.cenexa-logo--invert { color: #fff; }
-.cenexa-logo--invert .cenexa-logo__descriptor { color: #b7c9e0; }
-.cenexa-mark__light { transform-box: fill-box; transform-origin: center; animation: cenexa-light-sweep 4.8s ease-in-out infinite; }
+.cenexa-logo { display: inline-flex; align-items: center; flex: 0 0 auto; white-space: nowrap; }
+.cenexa-logo__image { display: block; width: 210px; height: auto; max-height: 54px; object-fit: contain; }
+.cenexa-logo--invert { padding: 3px 7px; border-radius: 8px; background: #fff; }
 .corporate-brand { display: inline-flex; align-items: center; }
-.corporate-brand > .cenexa-logo { gap: 9px; }
-.corporate-brand .cenexa-mark { width: 42px; height: 42px; }
-.corporate-brand .cenexa-logo__name { font-size: 17px; }
-.corporate-brand .cenexa-logo__descriptor { font-size: 8px; }
+.corporate-brand > .cenexa-logo { width: 210px; }
 .corporate-menu-toggle { order: -1; }
 .corporate-page .corporate-menu-toggle { display: grid; }
 @media (min-width: 1024px) {
@@ -306,17 +299,9 @@
 @media (max-width: 767px) {
   .corporate-header__bar { gap: 5px; }
   .corporate-menu-toggle { width: 40px; height: 40px; }
-  .corporate-brand .cenexa-mark { width: 36px; height: 36px; }
-  .corporate-brand > .cenexa-logo { gap: 7px; }
-  .corporate-brand .cenexa-logo__name { font-size: 14px; }
-  .corporate-brand .cenexa-logo__descriptor { margin-top: 3px; font-size: 7px; }
+  .corporate-brand > .cenexa-logo { width: 184px; }
+  .cenexa-logo__image { width: 184px; max-height: 46px; }
 }
-@keyframes cenexa-light-sweep {
-  0%, 18% { transform: translateX(-46px); opacity: 0; }
-  27% { opacity: .9; }
-  52%, 100% { transform: translateX(46px); opacity: 0; }
-}
-@media (prefers-reduced-motion: reduce) { .cenexa-mark__light { animation: none !important; } }
 
 /* Cinematic ecosystem scene: transforms only, with one desktop pin owned by hero-scene.tsx. */
 .cx-hero--cinematic {

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync } from "fs";
 import { resolve } from "path";
 
 const VIEWPORTS = [320, 360, 390, 768, 1024, 1152, 1280, 1366, 1440, 1536, 1920];
-const BASE_URL = process.env.TEST_URL || "http://localhost:3000";
+const BASE_URL = process.env.TEST_URL || "http://localhost:3001";
 const SCREENSHOT_DIR = resolve("screenshots/acceptance");
 
 if (!existsSync(SCREENSHOT_DIR)) {
@@ -187,19 +187,25 @@ async function runAcceptance() {
     }
 
     // ----------------------------------------------------------------------
-    // 4. Removed standalone work and statistics sections
+    // 4. Featured client work, removed statistics, and managed reviews
     // ----------------------------------------------------------------------
-    console.log("\n[4/5] Testing removed homepage sections and managed reviews...");
+    console.log("\n[4/5] Testing featured client work and managed reviews...");
     {
       const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
       await page.goto(BASE_URL, { waitUntil: "networkidle" });
       const data = await page.evaluate(() => ({
         work: !!document.querySelector("#work"),
+        workNames: Array.from(document.querySelectorAll("#work h3"), (el) => el.textContent?.trim()),
+        workLinks: Array.from(document.querySelectorAll("#work a[href^='https://']")).length,
+        portfolioCta: !!document.querySelector("#work-view-all"),
         numbers: !!document.querySelector(".cx-numbers-strip"),
         reviewImages: document.querySelectorAll("#reviews img").length,
         reviewLink: !!document.querySelector('#reviews a[href="https://share.google/afPmW5Ljmsc8yZzxy"]'),
       }));
-      assert(!data.work, "Standalone Selected Work section is removed");
+      assert(data.work, "Selected Work section is present on the homepage");
+      assert(JSON.stringify(data.workNames) === JSON.stringify(["Red Rose Sweets", "Shawarma Inn", "Shalistone", "Palani Bed House"]), "Selected Work shows the four approved clients in order");
+      assert(data.workLinks === 8, "Each approved project screenshot and action links to its real website");
+      assert(!data.portfolioCta, "No standalone Portfolio promotion remains");
       assert(!data.numbers, "Homepage rating statistics strip is removed");
       assert(data.reviewImages === 1, "Google Reviews has one managed image");
       assert(data.reviewLink, "Google Reviews uses the supplied listing link");
@@ -270,6 +276,7 @@ async function runAcceptance() {
 
       // Capture screenshots for artifacts
       await page.locator("#why").screenshot({ path: resolve(SCREENSHOT_DIR, "why-cenexa.png") });
+      await page.locator("#work").screenshot({ path: resolve(SCREENSHOT_DIR, "selected-work.png") });
       await page.locator("#reviews").screenshot({ path: resolve(SCREENSHOT_DIR, "google-reviews.png") });
       await page.locator("#process").screenshot({ path: resolve(SCREENSHOT_DIR, "our-process.png") });
       await page.locator(".corporate-footer").screenshot({ path: resolve(SCREENSHOT_DIR, "footer.png") });

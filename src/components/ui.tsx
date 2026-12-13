@@ -1,24 +1,16 @@
 "use client";
+import Image from "next/image";
 import { ChevronDown, Plus, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 export function Button({ children, variant="dark", className, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "dark"|"light"|"mint"|"ghost"|"outline-light" }) { return <button className={cn("inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition hover:-translate-y-0.5 active:translate-y-0", variant === "dark" && "bg-[#246bfe] text-white hover:bg-[#1743b7]", variant === "mint" && "bg-[#246bfe] text-white hover:bg-[#1743b7]", variant === "light" && "border border-[#246bfe] bg-white text-[#1743b7] hover:bg-[#eaf2ff]", variant === "outline-light" && "border border-white/50 bg-transparent text-white hover:bg-white/10", variant === "ghost" && "text-muted hover:bg-[#f0f3f4]", className)} {...props}>{children}</button> }
 export function Pill({ children, tone="mint" }: { children:React.ReactNode; tone?:"mint"|"coral"|"violet"|"sun"|"gray" }) { return <span className={cn("inline-flex rounded-full px-2.5 py-1 text-[11px] font-bold", tone === "mint" && "bg-[#eaf2ff] text-[#1743b7]", tone === "coral" && "bg-[#e7efff] text-[#d75c57]", tone === "violet" && "bg-[#eaf2ff] text-[#1743b7]", tone === "sun" && "bg-[#eef5ff] text-[#9a7211]", tone === "gray" && "bg-[#eef1f2] text-muted")}>{children}</span> }
 export function Avatar({ initials, color="bg-ink" }: { initials:string; color?:string }) { return <span className={cn("flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white ring-2 ring-white", color)}>{initials}</span> }
 export function CenexaMark({ invert = false }: { invert?: boolean } = {}) {
-  return <svg viewBox="0 0 64 64" aria-hidden="true" className="cenexa-mark h-10 w-10 shrink-0" role="presentation">
-    <defs>
-      <linearGradient id="cenexa-mark-gradient" x1="7" y1="53" x2="57" y2="10" gradientUnits="userSpaceOnUse"><stop stopColor="#073eae"/><stop offset=".48" stopColor="#087cf5"/><stop offset="1" stopColor="#13e5ef"/></linearGradient>
-      <linearGradient id="cenexa-mark-sweep" x1="0" y1="0" x2="1" y2="0"><stop stopColor="#fff" stopOpacity="0"/><stop offset=".48" stopColor="#fff" stopOpacity=".82"/><stop offset="1" stopColor="#fff" stopOpacity="0"/></linearGradient>
-      <clipPath id="cenexa-mark-clip"><path d="M31.8 4 58 19v26L32 60 6 45V19L31.8 4Zm0 7.5L12.5 22.7v18.6l19.3 11.2L50.5 45V35.2L31.8 46l-7.4-4.3V22.4L43.8 11.4l-12-6.9Z"/></clipPath>
-    </defs>
-    <path d="M31.8 4 58 19v26L32 60 6 45V19L31.8 4Zm0 7.5L12.5 22.7v18.6l19.3 11.2L50.5 45V35.2L31.8 46l-7.4-4.3V22.4L43.8 11.4l-12-6.9Z" fill="url(#cenexa-mark-gradient)" fillRule="evenodd"/>
-    {!invert && <g className="cenexa-mark__light" clipPath="url(#cenexa-mark-clip)"><path d="M-25 7h17l80 46H55z" fill="url(#cenexa-mark-sweep)"/></g>}
-  </svg>;
+  return <Image src="/icon.png" alt="Cenexa Systems" width={48} height={48} className={cn("h-10 w-10 shrink-0 object-contain", invert && "rounded bg-white p-0.5")} />;
 }
 export function Logo({ invert = false }: { invert?: boolean } = {}) {
-  return <span className={cn("cenexa-logo", invert && "cenexa-logo--invert")} aria-label="Cenexa Systems">
-    <CenexaMark invert={invert}/>
-    <span className="cenexa-logo__wordmark"><span className="cenexa-logo__name">CENEXA</span><span className="cenexa-logo__descriptor">SYSTEMS</span></span>
+  return <span className={cn("cenexa-logo", invert && "cenexa-logo--invert")}>
+    <Image src="/images/cenexa-horizontal.png" alt="Cenexa Systems" width={2300} height={560} priority className="cenexa-logo__image" />
   </span>;
 }
 export function SectionLabel({ children, light = false }: {children:React.ReactNode; light?: boolean}) { return <div className={cn("mb-5 flex items-center gap-2 font-mono text-[11px] font-medium uppercase tracking-[.14em]", light ? "text-white/70" : "text-muted")}><span className="h-1.5 w-1.5 rounded-full bg-[#246bfe]" />{children}</div> }

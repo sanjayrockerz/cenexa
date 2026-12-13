@@ -14,18 +14,32 @@ try {
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 45000 });
     await page.waitForTimeout(1200);
+    const rejectCookies = page.getByRole('button', { name: 'Reject', exact: true });
+    if (await rejectCookies.isVisible().catch(() => false)) await rejectCookies.click();
     check(await page.locator('.corporate-header').count() === 1, `${width}: navbar visible`);
     check(await page.locator('.corporate-menu-toggle').isVisible(), `${width}: menu toggle visible`);
     const positions = await page.evaluate(() => { const menu=document.querySelector('.corporate-menu-toggle').getBoundingClientRect(); const logo=document.querySelector('.corporate-brand').getBoundingClientRect(); return [menu.left, logo.left]; });
     check(positions[0] < positions[1], `${width}: hamburger left of logo`);
     check(await page.getByText('Industries We Serve', { exact: true }).count() === 0, `${width}: no homepage industries section`);
     check(await page.locator('.cx-service-showcase-card').count() === 6, `${width}: six direct service cards`);
+    check(await page.locator('#work h3').allTextContents().then(names => JSON.stringify(names) === JSON.stringify(['Red Rose Sweets','Shawarma Inn','Shalistone','Palani Bed House'])), `${width}: approved homepage client projects visible in order`);
+    check(await page.locator('.corporate-brand img[alt="Cenexa Systems"]').isVisible(), `${width}: supplied Cenexa Systems logo visible`);
     check(await page.locator('#reviews img').count() === 1, `${width}: one review image`);
     check(await page.locator('.cx-review-card').count() === 0, `${width}: no demo review cards`);
     check(await page.locator('.corporate-language').count() === 0, `${width}: no language selector`);
     check(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1), `${width}: no horizontal overflow`);
     check(errors.length === 0, `${width}: no runtime errors (${errors.join('; ')})`);
     await page.screenshot({ path: `screenshots/final/navbar-${width}.png` });
+    if (width === 1440) {
+      await page.screenshot({ path: 'screenshots/final/hero-initial-desktop.png' });
+      await page.evaluate(() => window.scrollTo(0, 180));
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: 'screenshots/final/hero-scroll-mid-desktop.png' });
+      await page.evaluate(() => window.scrollTo(0, 380));
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: 'screenshots/final/hero-scroll-late-desktop.png' });
+      await page.locator('#work').screenshot({ path: 'screenshots/final/home-selected-work-desktop.png' });
+    }
     await page.getByRole('button', { name: 'Open menu' }).click();
     const menu = page.getByRole('navigation', { name: 'Expanded navigation' });
     check(await menu.isVisible(), `${width}: menu opens`);
@@ -43,7 +57,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   await page.goto(`${base}/services/website-development`, { waitUntil: 'domcontentloaded', timeout: 45000 });
   const names = await page.locator('.cx-work-card h3').allTextContents();
-  check(JSON.stringify(names) === JSON.stringify(['Red Rose Sweets','Shawarma Inn','Palani Bed House','Shalistone']), 'website projects in requested order');
+  check(JSON.stringify(names) === JSON.stringify(['Red Rose Sweets','Shawarma Inn','Shalistone','Palani Bed House']), 'website projects in requested order');
   const heroBottom = await page.locator('.cx-page-hero').evaluate(el => el.getBoundingClientRect().bottom).catch(()=>0);
   const projectsTop = await page.locator('.cx-work-card').first().evaluate(el => el.getBoundingClientRect().top);
   check(projectsTop - heroBottom < 400, 'projects immediately after service hero');

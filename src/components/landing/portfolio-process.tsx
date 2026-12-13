@@ -54,10 +54,10 @@ export function SelectedWorkSection() {
         </div>
 
         {/* Description to project grid: 36px (32-40px range) */}
-        <div className="cx-work-grid mt-9 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
+        <div className="cx-work-grid mt-9 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6">
           {selectedWorkProjects.map((project) => (
             <article key={project.id} className="selected-work-card group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs transition-all duration-200 hover:-translate-y-1 hover:border-[#175cff]/40 hover:shadow-md">
-              <Link href={project.href} className="selected-work-card__visual relative block aspect-[16/10] overflow-hidden border-b border-slate-100 bg-[#eaf2ff]" aria-label={`Discuss ${project.title}`}>
+              <Link href={project.href} target="_blank" rel="noopener noreferrer" className="selected-work-card__visual relative block aspect-[16/10] overflow-hidden border-b border-slate-100 bg-[#eaf2ff]" aria-label={`Visit ${project.title} website`}>
                 <Image
                   src={project.imageSrc}
                   alt={project.imageAlt}
@@ -77,8 +77,8 @@ export function SelectedWorkSection() {
                   {project.title}
                 </h3>
                 <p className="mt-2 text-xs font-semibold leading-relaxed text-slate-500">{project.copy}</p>
-                <Link href={project.href} className="mt-auto inline-flex items-center gap-1.5 border-t border-slate-100 pt-4 mt-5 text-sm font-bold text-[#175cff] hover:text-[#073fd4]">
-                  Discuss this direction <ArrowRight size={14} />
+                <Link href={project.href} target="_blank" rel="noopener noreferrer" className="mt-auto inline-flex items-center gap-1.5 border-t border-slate-100 pt-4 mt-5 text-sm font-bold text-[#175cff] hover:text-[#073fd4]">
+                  Visit website <ArrowRight size={14} />
                 </Link>
               </div>
             </article>
@@ -86,15 +86,6 @@ export function SelectedWorkSection() {
         </div>
 
         {/* Project grid to View Portfolio action: 28px (24-32px range) */}
-        <div className="cx-work-action-wrap mt-8 flex justify-center md:justify-end">
-          <Link
-            id="work-view-all"
-            href="/portfolio"
-            className="inline-flex items-center gap-2 text-sm font-bold text-[#175cff] hover:underline"
-          >
-            View Full Portfolio <ArrowRight size={16} />
-          </Link>
-        </div>
       </div>
     </section>
   );

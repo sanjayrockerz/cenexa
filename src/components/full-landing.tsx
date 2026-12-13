@@ -1,7 +1,7 @@
 import { CheckSquare, Globe2, Headphones, Layers3, MessageSquare } from "lucide-react";
 import { CorporatePage } from "./corporate-page";
 import { GlobalMarketsStrip, HeroSection, OurServicesSection } from "./landing/sections";
-import { ProcessSection } from "./landing/portfolio-process";
+import { ProcessSection, SelectedWorkSection } from "./landing/portfolio-process";
 import { InstagramReelsSection } from "./landing/instagram-reels";
 import { GoogleReviewsSection, VideoTestimonialsSection, FinalConsultationBanner } from "./landing/testimonials";
 
@@ -16,6 +16,9 @@ export function FullLanding() {
 
       {/* 3. Six Core Services */}
       <OurServicesSection />
+
+      {/* Selected client work stays on the homepage; Portfolio remains out of navigation. */}
+      <SelectedWorkSection />
 
       {/* 4. Why Cenexa Systems */}
       <WhyCenexaSection />
