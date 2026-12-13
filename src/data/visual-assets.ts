@@ -34,8 +34,8 @@ export const serviceHeroVisuals: Record<ServiceSlug, ServiceHeroVisual> = {
 
 export const pageHeroVisuals = {
   industries: {
-    src: "/images/illustrations/selected-work/logistics-transport.webp",
-    alt: "Glossy 3D logistics and operations dashboard with routes, fleet markers and connected business systems",
+    src: "/images/industry-visual.webp",
+    alt: "Retail and wholesale operations with point of sale, inventory and packaged products",
   },
   portfolio: {
     src: "/images/illustrations/selected-work/ecommerce-brands.webp",

@@ -2,6 +2,10 @@ import type { Metadata } from "next";
 import { Mail, Phone, MessageSquare, MapPin, Building2 } from "lucide-react";
 import { CorporatePage } from "@/components/corporate-page";
 import { ConsultationForm } from "@/components/consultation-form";
+import { getWebsitePublicSettings } from "@/lib/data/website-content";
+import { buildWhatsAppUrl, configuredWhatsAppNumber } from "@/lib/whatsapp";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Contact Cenexa Systems — Request a Free Consultation",
@@ -9,12 +13,9 @@ export const metadata: Metadata = {
     "Let us build something great together. Tell us about your business, software or marketing needs to request a free consultation.",
 };
 
-export default function ContactPage() {
-  const whatsappUrl =
-    "https://wa.me/919994981576?text=" +
-    encodeURIComponent(
-      "Hello Cenexa Systems, I would like to discuss my project requirements."
-    );
+export default async function ContactPage() {
+  const settings = await getWebsitePublicSettings();
+  const whatsappUrl = buildWhatsAppUrl("Hello Cenexa Systems, I would like to discuss my project requirements and arrange a consultation.", configuredWhatsAppNumber(settings.whatsappCountryCode, settings.whatsappNumber));
 
   return (
     <CorporatePage>

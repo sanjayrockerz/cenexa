@@ -1,7 +1,7 @@
 import { CheckSquare, Globe2, Headphones, Layers3, MessageSquare } from "lucide-react";
 import { CorporatePage } from "./corporate-page";
-import { GlobalMarketsStrip, HeroSection, IndustriesStrip, OurServicesSection } from "./landing/sections";
-import { SelectedWorkSection, ProcessSection } from "./landing/portfolio-process";
+import { GlobalMarketsStrip, HeroSection, OurServicesSection } from "./landing/sections";
+import { ProcessSection } from "./landing/portfolio-process";
 import { InstagramReelsSection } from "./landing/instagram-reels";
 import { GoogleReviewsSection, VideoTestimonialsSection, FinalConsultationBanner } from "./landing/testimonials";
 
@@ -19,15 +19,6 @@ export function FullLanding() {
 
       {/* 4. Why Cenexa Systems */}
       <WhyCenexaSection />
-
-      {/* 5. Verified Numbers Strip */}
-      <StatsStrip />
-
-      {/* 6. Industries */}
-      <IndustriesStrip />
-
-      {/* 7. Selected Work */}
-      <SelectedWorkSection />
 
       {/* 8. Our Process */}
       <ProcessSection />
@@ -118,33 +109,6 @@ function WhyCenexaSection() {
               </article>
             );
           })}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function StatsStrip() {
-  return (
-    <section className="cx-numbers-strip py-10 bg-[#0d2240] text-white" aria-label="Cenexa at a glance">
-      <div className="cx-container">
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 text-center">
-          <div className="p-4 border-r border-slate-700/50 last:border-0 min-w-0">
-            <strong className="block text-3xl md:text-4xl font-extrabold text-white font-mono">11+</strong>
-            <span className="text-xs uppercase tracking-wider text-slate-400 mt-1.5 block">Markets Worldwide</span>
-          </div>
-          <div className="p-4 border-r border-slate-700/50 last:border-0 min-w-0">
-            <strong className="block text-3xl md:text-4xl font-extrabold text-white font-mono">6</strong>
-            <span className="text-xs uppercase tracking-wider text-slate-400 mt-1.5 block">Connected Capabilities</span>
-          </div>
-          <div className="p-4 border-r border-slate-700/50 last:border-0 min-w-0">
-            <strong className="block text-3xl md:text-4xl font-extrabold text-white font-mono">5</strong>
-            <span className="text-xs uppercase tracking-wider text-slate-400 mt-1.5 block">Step Process</span>
-          </div>
-          <div className="p-4 min-w-0">
-            <strong className="block text-3xl md:text-4xl font-extrabold text-[#29c7a0] font-mono">4.9/5</strong>
-            <span className="text-xs uppercase tracking-wider text-slate-400 mt-1.5 block">Client Satisfaction</span>
-          </div>
         </div>
       </div>
     </section>

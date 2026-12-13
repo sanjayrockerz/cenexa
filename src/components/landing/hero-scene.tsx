@@ -129,7 +129,7 @@ export function HeroCharacterScene() {
             trigger: hero,
             pin: true,
             start: "top top",
-            end: "+=650",
+            end: "+=380",
             scrub: 1.2,
             anticipatePin: 1,
             invalidateOnRefresh: true,
@@ -288,10 +288,10 @@ export function HeroCharacterScene() {
         <div className="cx-scene-character-wrap" data-scene-character>
           <Image
             className="cx-character"
-            src="/images/cenexa-character.webp"
-            alt="3D character in a blue jacket, blue headphones and orange sunglasses"
-            width={813}
-            height={900}
+            src="/images/ai-automation-3d.webp"
+            alt="3D AI automation hub with connected software, workflow and analytics symbols"
+            width={1312}
+            height={1199}
             priority
             sizes="(max-width: 767px) 220px, (max-width: 1023px) 260px, 280px"
           />

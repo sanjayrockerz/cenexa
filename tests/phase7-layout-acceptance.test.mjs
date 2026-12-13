@@ -187,62 +187,22 @@ async function runAcceptance() {
     }
 
     // ----------------------------------------------------------------------
-    // 4. Selected Work Spacing & Hierarchy
+    // 4. Removed standalone work and statistics sections
     // ----------------------------------------------------------------------
-    console.log("\n💼 [4/5] Testing Selected Work Spacing & Bounding Boxes...");
+    console.log("\n[4/5] Testing removed homepage sections and managed reviews...");
     {
       const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
       await page.goto(BASE_URL, { waitUntil: "networkidle" });
-
-      const workData = await page.evaluate(() => {
-        const eyebrow = document.querySelector("#work .cx-section-pill");
-        const heading = document.querySelector("#work-heading");
-        const desc = document.querySelector("#work p");
-        const grid = document.querySelector("#work .grid");
-        const viewAll = document.querySelector("#work-view-all");
-
-        if (!eyebrow || !heading || !desc || !grid || !viewAll) {
-          return { found: false };
-        }
-
-        const eyeRect = eyebrow.getBoundingClientRect();
-        const headRect = heading.getBoundingClientRect();
-        const descRect = desc.getBoundingClientRect();
-        const gridRect = grid.getBoundingClientRect();
-        const viewRect = viewAll.getBoundingClientRect();
-
-        const eyebrowToHead = headRect.top - eyeRect.bottom;
-        const headToDesc = descRect.top - headRect.bottom;
-        const descToGrid = gridRect.top - descRect.bottom;
-        const gridToView = viewRect.top - gridRect.bottom;
-
-        return {
-          found: true,
-          eyebrowToHead,
-          headToDesc,
-          descToGrid,
-          gridToView,
-        };
-      });
-
-      assert(workData.found, "Selected Work section elements found");
-      assert(
-        workData.eyebrowToHead >= 8 && workData.eyebrowToHead <= 18,
-        `Eyebrow to heading spacing is ~12px (${workData.eyebrowToHead}px)`
-      );
-      assert(
-        workData.headToDesc >= 10 && workData.headToDesc <= 22,
-        `Heading to description spacing is 12-16px (${workData.headToDesc}px)`
-      );
-      assert(
-        workData.descToGrid >= 28 && workData.descToGrid <= 46,
-        `Description to project grid spacing is 32-40px (${workData.descToGrid}px)`
-      );
-      assert(
-        workData.gridToView >= 20 && workData.gridToView <= 40,
-        `Project grid to View Portfolio action spacing is 24-32px (${workData.gridToView}px)`
-      );
-
+      const data = await page.evaluate(() => ({
+        work: !!document.querySelector("#work"),
+        numbers: !!document.querySelector(".cx-numbers-strip"),
+        reviewImages: document.querySelectorAll("#reviews img").length,
+        reviewLink: !!document.querySelector('#reviews a[href="https://share.google/afPmW5Ljmsc8yZzxy"]'),
+      }));
+      assert(!data.work, "Standalone Selected Work section is removed");
+      assert(!data.numbers, "Homepage rating statistics strip is removed");
+      assert(data.reviewImages === 1, "Google Reviews has one managed image");
+      assert(data.reviewLink, "Google Reviews uses the supplied listing link");
       await page.close();
     }
 
@@ -310,8 +270,7 @@ async function runAcceptance() {
 
       // Capture screenshots for artifacts
       await page.locator("#why").screenshot({ path: resolve(SCREENSHOT_DIR, "why-cenexa.png") });
-      await page.locator(".cx-numbers-strip").screenshot({ path: resolve(SCREENSHOT_DIR, "numbers-strip.png") });
-      await page.locator("#work").screenshot({ path: resolve(SCREENSHOT_DIR, "selected-work.png") });
+      await page.locator("#reviews").screenshot({ path: resolve(SCREENSHOT_DIR, "google-reviews.png") });
       await page.locator("#process").screenshot({ path: resolve(SCREENSHOT_DIR, "our-process.png") });
       await page.locator(".corporate-footer").screenshot({ path: resolve(SCREENSHOT_DIR, "footer.png") });
 

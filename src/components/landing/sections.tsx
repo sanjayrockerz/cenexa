@@ -47,32 +47,6 @@ export function HeroSection() {
           </p>
           <div className="cx-hero__actions">
             <ConsultationLink />
-            <Link className="cx-button cx-button--outline" href="/services">
-              View Our Services <ArrowRight size={14} aria-hidden="true" />
-            </Link>
-          </div>
-          <div className="cx-hero__stats" aria-label="Verified company capabilities">
-            <div>
-              <Users size={18} aria-hidden="true" />
-              <span>
-                <strong>500+</strong>
-                <small>Businesses Served</small>
-              </span>
-            </div>
-            <div>
-              <Globe2 size={18} aria-hidden="true" />
-              <span>
-                <strong>11+</strong>
-                <small>Markets Worldwide</small>
-              </span>
-            </div>
-            <div>
-              <Star size={18} aria-hidden="true" />
-              <span>
-                <strong>4.9/5</strong>
-                <small>Client Satisfaction</small>
-              </span>
-            </div>
           </div>
         </div>
         <HeroCharacterScene />

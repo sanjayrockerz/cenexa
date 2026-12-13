@@ -28,6 +28,14 @@ export interface SolutionPortfolioProject {
 export type PortfolioProject = WebsitePortfolioProject | SolutionPortfolioProject;
 
 export const WEBSITE_PORTFOLIO_PROJECTS: WebsitePortfolioProject[] = [
+  { id: "red-rose-sweets", businessName: "Red Rose Sweets", industry: "Bakery, Pastries & Sweets", serviceCategory: "Website Development", filterCategory: "Websites", websiteUrl: "https://redrosesweets.com", imageSrc: "/images/portfolio/websites/red-rose-sweets.png", imageAlt: "Red Rose Sweets pastry and cake ordering website homepage handcrafted in Al Qurain, Kuwait", description: "Bespoke pastry and cake ordering website with curated menus, catering inquiries, and direct order flow." },
+  { id: "shawarma-inn", businessName: "Shawarma Inn", industry: "Food & Beverage / Restaurant", serviceCategory: "Website Development", filterCategory: "Websites", websiteUrl: "https://www.shawarmainn.in/", imageSrc: "/images/portfolio/websites/shawarma-inn.png", imageAlt: "Shawarma Inn restaurant direct ordering website homepage with branch menu and WhatsApp ordering", description: "Direct online food ordering platform with branch menus, franchise details, and WhatsApp order integration." },
+  { id: "palani-bed", businessName: "Palani Bed House", industry: "Mattresses & Home Furnishings", serviceCategory: "Website Development", filterCategory: "Websites", websiteUrl: "https://www.palanibedhouse.in/", imageSrc: "/images/portfolio/websites/palani-bed.webp", imageAlt: "Palani Bed House website homepage", description: "Mattress and home furnishing storefront." },
+  { id: "shali-stone", businessName: "Shalistone", industry: "Fashion & Kids Apparel", serviceCategory: "Website Development", filterCategory: "Websites", websiteUrl: "https://shalistone.com", imageSrc: "/images/portfolio/websites/shali-stone.png", imageAlt: "Shalistone e-commerce website homepage featuring kids apparel collections and featured outfit cards", description: "Modern e-commerce storefront for kids apparel with curated lookbooks, product search, and cart checkout." },
+];
+
+/** Existing approved work retained for records, outside the four featured projects. */
+export const ADDITIONAL_WEBSITE_PORTFOLIO_PROJECTS: WebsitePortfolioProject[] = [
   {
     id: "look-and-feel-beauty-parlour",
     businessName: "Look & Feel Beauty Parlour",
@@ -36,49 +44,8 @@ export const WEBSITE_PORTFOLIO_PROJECTS: WebsitePortfolioProject[] = [
     filterCategory: "Websites",
     websiteUrl: "https://lookandfeelbeautyparlour.com",
     imageSrc: "/images/portfolio/websites/look-and-feel-beauty-parlour.png",
-    imageAlt:
-      "Look & Feel Beauty Parlour website homepage showcasing bridal makeup, beauty services, and beautician courses",
-    description:
-      "Bridal makeup, salon services, and beautician course showcase with service booking and product catalog.",
-  },
-  {
-    id: "shali-stone",
-    businessName: "Shali Stone",
-    industry: "Fashion & Kids Apparel",
-    serviceCategory: "Website Development",
-    filterCategory: "Websites",
-    websiteUrl: "https://shalistone.com",
-    imageSrc: "/images/portfolio/websites/shali-stone.png",
-    imageAlt:
-      "Shali Stone e-commerce website homepage featuring kids apparel collections and featured outfit cards",
-    description:
-      "Modern e-commerce storefront for kids apparel with curated lookbooks, product search, and cart checkout.",
-  },
-  {
-    id: "red-rose-sweets",
-    businessName: "Red Rose Sweets",
-    industry: "Bakery, Pastries & Sweets",
-    serviceCategory: "Website Development",
-    filterCategory: "Websites",
-    websiteUrl: "https://redrosesweets.com",
-    imageSrc: "/images/portfolio/websites/red-rose-sweets.png",
-    imageAlt:
-      "Red Rose Sweets pastry and cake ordering website homepage handcrafted in Al Qurain, Kuwait",
-    description:
-      "Bespoke pastry and cake ordering website with curated menus, catering inquiries, and direct order flow.",
-  },
-  {
-    id: "shawarma-inn",
-    businessName: "Shawarma Inn",
-    industry: "Food & Beverage / Restaurant",
-    serviceCategory: "Website Development",
-    filterCategory: "Websites",
-    websiteUrl: "https://www.shawarmainn.in/",
-    imageSrc: "/images/portfolio/websites/shawarma-inn.png",
-    imageAlt:
-      "Shawarma Inn restaurant direct ordering website homepage with branch menu and WhatsApp ordering",
-    description:
-      "Direct online food ordering platform with branch menus, franchise details, and WhatsApp order integration.",
+    imageAlt: "Look & Feel Beauty Parlour website homepage showcasing bridal makeup, beauty services, and beautician courses",
+    description: "Bridal makeup, salon services, and beautician course showcase with service booking and product catalog.",
   },
 ];
 
@@ -126,5 +93,6 @@ export const SOLUTION_PORTFOLIO_PROJECTS: SolutionPortfolioProject[] = [
 
 export const ALL_PORTFOLIO_PROJECTS: PortfolioProject[] = [
   ...WEBSITE_PORTFOLIO_PROJECTS,
+  ...ADDITIONAL_WEBSITE_PORTFOLIO_PROJECTS,
   ...SOLUTION_PORTFOLIO_PROJECTS,
 ];

@@ -292,9 +292,9 @@ console.log("\n🌐 [6/6] Testing Public Homepage & Contact Component Integratio
 const testimonialsFile = resolve("src/components/landing/testimonials.tsx");
 assert(existsSync(testimonialsFile), "Landing testimonials component exists");
 const testimonialsText = readFileSync(testimonialsFile, "utf-8");
-assert(testimonialsText.includes("publishedReviews"), "Landing page reads published reviews");
+assert(testimonialsText.includes("reviewImageUrl"), "Landing page reads the managed review image");
 assert(testimonialsText.includes("publishedVideos"), "Landing page reads published video testimonials");
-assert(testimonialsText.includes("wa.me/919994981576"), "Landing CTA uses verified WhatsApp URL");
+assert(readFileSync(resolve("src/components/cenexa-header.tsx"), "utf-8").includes("buildWhatsAppUrl"), "Navbar CTA uses configured WhatsApp utility");
 
 const contactFile = resolve("src/app/contact/page.tsx");
 const contactText = readFileSync(contactFile, "utf-8");

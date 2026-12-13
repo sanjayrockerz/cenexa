@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+
+const base = process.env.TEST_URL || 'http://127.0.0.1:3001';
+const browser = await chromium.launch({ headless: true });
+try {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await page.goto(`${base}/contact`, { waitUntil: 'networkidle', timeout: 45000 });
+  const country = page.locator('select').filter({ has: page.locator('option[value="India"]') });
+  const dial = page.getByLabel('Country Dial Code');
+  assert.equal(await country.inputValue(), 'India');
+  assert.equal(await dial.inputValue(), '+91');
+  await country.selectOption('Singapore');
+  assert.equal(await dial.inputValue(), '+65');
+  await country.selectOption('India');
+  assert.equal(await dial.inputValue(), '+91');
+  await page.getByRole('button', { name: 'Submit Consultation Request' }).click();
+  assert.ok(await page.getByText('Please provide your full name.').isVisible());
+  await page.getByPlaceholder('Your name').fill('Browser Test');
+  await page.getByPlaceholder('name@company.com').fill('browser-test@example.com');
+  await page.getByPlaceholder('Phone number').fill('9999999999');
+  await page.getByPlaceholder('Your goals, requirements and preferred timeline...').fill('A consultation about a business website.');
+  await page.locator('input[type="checkbox"]').last().check();
+  await page.route('**/api/inquiries', route => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ success: false, error: 'Simulated server failure.' }) }));
+  await page.getByRole('button', { name: 'Submit Consultation Request' }).click();
+  assert.ok(await page.getByText('Simulated server failure.').isVisible());
+  assert.equal(await page.getByText('Consultation Inquiry Received').count(), 0);
+  await page.unroute('**/api/inquiries');
+  await page.route('**/api/inquiries', route => route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ success: true, inquiry: { id: 'test' } }) }));
+  await page.getByRole('button', { name: 'Submit Consultation Request' }).click();
+  assert.ok(await page.getByText('Consultation Inquiry Received').isVisible());
+  const url = await page.getByRole('link', { name: 'Continue on WhatsApp' }).getAttribute('href');
+  assert.ok(url.includes('wa.me/919994981576') && decodeURIComponent(url).includes('Browser Test'));
+  console.log('Consultation country sync, validation, server failure, confirmed success, and WhatsApp message passed.');
+  await page.goto(`${base}/careers`, { waitUntil: 'networkidle', timeout: 45000 });
+  assert.ok(await page.getByText('Direct Internship Application').isVisible());
+  assert.ok(await page.getByText('I agree that Cenexa Systems may process my application details and resume for internship recruitment.').isVisible());
+  const response = await page.request.post(`${base}/api/public/internships`, { multipart: { fullName: 'Browser Test', roleApplied: 'Software Intern', college: 'Test College', phone: '9999999999', email: 'browser-test@example.com', consent: 'false' } });
+  assert.equal(response.status(), 400);
+  console.log('Internship form and consent validation passed.');
+} finally { await browser.close(); }

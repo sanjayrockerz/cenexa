@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
+import { ReviewImageManager } from "@/components/admin/review-image-manager";
 import { NumericInput } from "@/components/ui/numeric-input";
 import { WebsiteReviewEntity, WebsiteContentStatus } from "@/types/admin";
 import {
@@ -136,32 +137,27 @@ export default function WebsiteReviewsPage() {
 
   const publishedCount = reviews.filter((r) => r.status === "PUBLISHED").length;
   const draftCount = reviews.filter((r) => r.status === "DRAFT").length;
-  const avgRating = reviews.length
-    ? (reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length).toFixed(1)
-    : "5.0";
 
   return (
     <AdminModulePage
       title="Google Reviews management"
-      description="Curate and manage verified client Google reviews published on the Cenexa homepage."
+      description="Manage the single public review image and retain historical review records."
       badge="WEBSITE / REVIEWS"
       stats={[
-        { label: "Published on Site", value: String(publishedCount), change: "Active on homepage" },
+        { label: "Published records", value: String(publishedCount) },
         { label: "Drafts / Pending", value: String(draftCount) },
-        { label: "Average Rating", value: `${avgRating} / 5.0` },
         { label: "Total Reviews", value: String(reviews.length) },
       ]}
     >
       <div className="space-y-6">
+        <ReviewImageManager />
         {/* Editorial Notice */}
         <div className="p-4 bg-sky-50 border border-sky-200 rounded-xl flex items-start gap-3 text-sky-900 text-xs">
           <Info size={18} className="text-sky-600 shrink-0 mt-0.5" />
           <div className="space-y-1">
             <p className="font-semibold text-sky-950">Genuine Client Reviews Curation</p>
             <p className="text-sky-800 leading-relaxed">
-              This module manages genuine, approved client reviews rendered on the public website. Review copy, client
-              attribution, and original Google review verification links are maintained here. Note: Cenexa Admin does not
-              modify reviews directly on Google servers; only verified reviews received from actual clients are published.
+              Historical review records remain available here. The public website displays only the single image and links configured above.
             </p>
           </div>
         </div>

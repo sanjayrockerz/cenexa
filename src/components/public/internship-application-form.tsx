@@ -11,6 +11,7 @@ export function InternshipApplicationForm() {
   const [email, setEmail] = useState("");
   const [portfolioUrl, setPortfolioUrl] = useState("");
   const [resumeFile, setResumeFile] = useState<File | null>(null);
+  const [consent, setConsent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submittedCode, setSubmittedCode] = useState<string | null>(null);
@@ -23,6 +24,7 @@ export function InternshipApplicationForm() {
       setError("Please attach your resume as a PDF file.");
       return;
     }
+    if (!college.trim() || !consent) { setError("Enter your college and consent to application data processing."); return; }
 
     setSubmitting(true);
     try {
@@ -34,6 +36,7 @@ export function InternshipApplicationForm() {
       fd.append("email", email);
       fd.append("portfolioUrl", portfolioUrl);
       fd.append("resume", resumeFile);
+      fd.append("consent", "true");
 
       const res = await fetch("/api/public/internships", {
         method: "POST",
@@ -52,6 +55,7 @@ export function InternshipApplicationForm() {
       setEmail("");
       setPortfolioUrl("");
       setResumeFile(null);
+      setConsent(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to submit application.");
     } finally {
@@ -124,7 +128,8 @@ export function InternshipApplicationForm() {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         <input
           type="text"
-          placeholder="College / University"
+          placeholder="College / University *"
+          required
           value={college}
           onChange={(e) => setCollege(e.target.value)}
           className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-slate-900"
@@ -149,6 +154,7 @@ export function InternshipApplicationForm() {
           className="w-full text-[11px] text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-slate-100 file:font-semibold file:text-slate-700"
         />
       </div>
+      <label className="flex items-start gap-2 text-[11px] text-slate-600"><input type="checkbox" required checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5" /> I agree that Cenexa Systems may process my application details and resume for internship recruitment.</label>
       <button
         type="submit"
         disabled={submitting}

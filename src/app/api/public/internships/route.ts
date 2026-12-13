@@ -39,7 +39,7 @@ export async function POST(request: NextRequest) {
     const portfolioUrl = String(formData.get("portfolioUrl") || "").trim();
     const resume = formData.get("resume");
 
-    if (fullName.length < 2 || roleApplied.length < 2 || phone.length < 6 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (fullName.length < 2 || roleApplied.length < 2 || college.length < 2 || phone.length < 6 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || formData.get("consent") !== "true") {
       return NextResponse.json(
         { error: "Full name, role applied, valid phone, and email are required." },
         { status: 400 }

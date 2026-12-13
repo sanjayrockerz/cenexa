@@ -79,6 +79,13 @@ function mapSettingsRow(r: Record<string, unknown>): WebsitePublicSettingsEntity
     careersInternshipFormUrl: String(r.careers_internship_form_url || ""),
     consultationBookingUrl: String(r.consultation_booking_url || "/contact"),
     reviewsSectionVisible: r.reviews_section_visible !== false,
+    reviewImageUrl: String(r.review_image_url || ""),
+    reviewImagePath: String(r.review_image_path || ""),
+    reviewImageAlt: String(r.review_image_alt || "Customer reviews shared on the Cenexa Systems Google Business Profile."),
+    reviewImageWidth: Number(r.review_image_width || 1672),
+    reviewImageHeight: Number(r.review_image_height || 941),
+    googleReviewWriteUrl: String(r.google_review_write_url || ""),
+    googleReviewsViewUrl: String(r.google_reviews_view_url || ""),
     testimonialsSectionVisible: r.testimonials_section_visible !== false,
     instagramReelsSectionVisible: r.instagram_reels_section_visible !== false,
     instagramVisible: true,
@@ -402,6 +409,13 @@ export async function updateWebsitePublicSettings(
   if (data.reviewsSectionVisible !== undefined) {
     patch.reviews_section_visible = data.reviewsSectionVisible;
   }
+  if (data.reviewImageUrl !== undefined) patch.review_image_url = data.reviewImageUrl || null;
+  if (data.reviewImagePath !== undefined) patch.review_image_path = data.reviewImagePath || null;
+  if (data.reviewImageAlt !== undefined) patch.review_image_alt = data.reviewImageAlt;
+  if (data.reviewImageWidth !== undefined) patch.review_image_width = data.reviewImageWidth;
+  if (data.reviewImageHeight !== undefined) patch.review_image_height = data.reviewImageHeight;
+  if (data.googleReviewWriteUrl !== undefined) patch.google_review_write_url = data.googleReviewWriteUrl || null;
+  if (data.googleReviewsViewUrl !== undefined) patch.google_reviews_view_url = data.googleReviewsViewUrl || null;
   if (data.testimonialsSectionVisible !== undefined) {
     patch.testimonials_section_visible = data.testimonialsSectionVisible;
   }

@@ -130,9 +130,6 @@ export function ConsultationCta({
         <Link href="/contact" className="cx-cta-btn cx-cta-btn--primary">
           Get a Free Consultation <ArrowRight size={15} />
         </Link>
-        <Link href="/services" className="cx-cta-btn cx-cta-btn--secondary">
-          Explore services
-        </Link>
       </div>
     </section>
   );

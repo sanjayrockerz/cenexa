@@ -291,9 +291,12 @@
 .corporate-menu-toggle { order: -1; }
 .corporate-page .corporate-menu-toggle { display: grid; }
 @media (min-width: 1024px) {
-  .corporate-menu-toggle { display: none !important; }
+  .corporate-menu-toggle { display: grid !important; }
   .corporate-brand { margin-right: 0; }
 }
+
+.corporate-expanded-menu { left: 0; right: auto; width: min(360px, calc(100vw - 24px)); grid-template-columns: 1fr; max-height: calc(100dvh - 90px); overflow-y: auto; }
+.corporate-expanded-menu a:not(.cx-button) { display: flex; align-items: center; gap: 12px; min-height: 44px; font-weight: 600; }
 @media (max-width: 1023px) {
   .corporate-header__bar { justify-content: flex-start; }
   .corporate-menu-toggle { margin: 0 7px 0 0; }

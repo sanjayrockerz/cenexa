@@ -4,6 +4,7 @@ import { CorporatePage } from "@/components/corporate-page";
 import { ConsultationCta, PageHero } from "@/components/site-primitives";
 import { InternshipApplicationForm } from "@/components/public/internship-application-form";
 import { getWebsitePublicSettings } from "@/lib/data/website-content";
+import { buildWhatsAppUrl, configuredWhatsAppNumber } from "@/lib/whatsapp";
 
 export const dynamic = "force-dynamic";
 
@@ -15,10 +16,7 @@ export const metadata: Metadata = {
 export default async function CareersPage() {
   const settings = await getWebsitePublicSettings();
   const jobFormUrl = settings.careersJobFormUrl;
-  const internshipFormUrl = settings.careersInternshipFormUrl;
-  const whatsappUrl =
-    "https://wa.me/919994981576?text=" +
-    encodeURIComponent("Hi Cenexa Systems, I am interested in exploring career/internship opportunities.");
+  const whatsappUrl = buildWhatsAppUrl("Hello Cenexa Systems, I would like to ask about internship opportunities.\nPlease share the available domains and application details.", configuredWhatsAppNumber(settings.whatsappCountryCode, settings.whatsappNumber));
 
   return (
     <CorporatePage>
@@ -71,16 +69,6 @@ export default async function CareersPage() {
               Gain hands-on client project experience across Full Stack Web Development, Meta Ads Management, or AI
               Automation. Fill out your details and attach your resume.
             </p>
-            {internshipFormUrl ? (
-              <a
-                href={internshipFormUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="cx-button cx-button--outline"
-              >
-                Open Internship Application Form <ArrowRight size={15} />
-              </a>
-            ) : (
               <div className="space-y-4">
                 <InternshipApplicationForm />
                 <a
@@ -93,7 +81,6 @@ export default async function CareersPage() {
                   Inquire via WhatsApp (+91 9994981576)
                 </a>
               </div>
-            )}
           </div>
         </div>
       </section>

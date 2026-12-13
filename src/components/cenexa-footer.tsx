@@ -4,6 +4,9 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { MessageCircle } from "lucide-react";
 import { Logo } from "./ui";
+import { useWhatsAppNumber } from "./use-whatsapp-number";
+import { buildWhatsAppUrl } from "@/lib/whatsapp";
+import { getPublicSettings } from "@/lib/public-settings-client";
 
 const footerServices = [
   { label: "Website Development", href: "/services/website-development" },
@@ -17,9 +20,8 @@ const footerServices = [
 const footerCompany = [
   { label: "About Us", href: "/about" },
   { label: "Industries", href: "/industries" },
-  { label: "Portfolio", href: "/portfolio" },
   { label: "Our Process", href: "/process" },
-  { label: "Careers & Internships", href: "/careers" },
+  { label: "Internships", href: "/careers" },
   { label: "Contact", href: "/contact" },
 ];
 
@@ -62,11 +64,11 @@ const BASE_SOCIAL_LINKS = [
 ];
 
 export function CenexaFooter() {
+  const whatsappNumber = useWhatsAppNumber();
   const [instagramVisible, setInstagramVisible] = useState(true);
 
   useEffect(() => {
-    fetch("/api/public-settings")
-      .then((res) => res.json())
+    getPublicSettings()
       .then((data) => {
         if (typeof data.instagramVisible === "boolean") {
           setInstagramVisible(data.instagramVisible);
@@ -79,9 +81,7 @@ export function CenexaFooter() {
     (item) => item.name !== "Instagram" || instagramVisible
   );
 
-  const whatsappUrl =
-    "https://wa.me/919994981576?text=" +
-    encodeURIComponent("Hi Cenexa Systems, I would like to know more about your services.");
+  const whatsappUrl = buildWhatsAppUrl("Hello Cenexa Systems, I would like to discuss a project with your team.", whatsappNumber);
 
   return (
     <footer className="corporate-footer bg-[#071529] text-slate-300 border-t border-slate-800/80" data-reference-section="09">

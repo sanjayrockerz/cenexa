@@ -814,6 +814,13 @@ export interface WebsitePublicSettingsEntity {
   careersInternshipFormUrl: string; // Google Form URL for internship applicants
   consultationBookingUrl: string; // Booking link
   reviewsSectionVisible: boolean;
+    reviewImageUrl?: string;
+    reviewImagePath?: string;
+    reviewImageAlt?: string;
+    reviewImageWidth?: number;
+    reviewImageHeight?: number;
+    googleReviewWriteUrl?: string;
+    googleReviewsViewUrl?: string;
   testimonialsSectionVisible: boolean;
   instagramReelsSectionVisible?: boolean;
   instagramVisible?: boolean;

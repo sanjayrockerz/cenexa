@@ -3,6 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Check, Loader2, AlertCircle } from "lucide-react";
+import { useWhatsAppNumber } from "./use-whatsapp-number";
+import { buildWhatsAppUrl } from "@/lib/whatsapp";
 
 const SERVICES_LIST = [
   "Website Development",
@@ -28,6 +30,7 @@ const COUNTRY_CODES = [
 ];
 
 const COUNTRIES = [
+  "India",
   "Singapore",
   "Malaysia",
   "Thailand",
@@ -52,12 +55,13 @@ const BUDGET_RANGES = [
 ];
 
 export function ConsultationForm() {
+  const whatsappNumber = useWhatsAppNumber();
   const [fullName, setFullName] = useState("");
   const [businessName, setBusinessName] = useState("");
   const [email, setEmail] = useState("");
   const [countryCode, setCountryCode] = useState("+91");
   const [phone, setPhone] = useState("");
-  const [country, setCountry] = useState("");
+  const [country, setCountry] = useState("India");
   const [budget, setBudget] = useState("");
   const [selectedServices, setSelectedServices] = useState<string[]>(["Website Development"]);
   const [message, setMessage] = useState("");
@@ -69,14 +73,8 @@ export function ConsultationForm() {
   const [whatsappUrl, setWhatsappUrl] = useState("");
 
   const toggleService = (srv: string) => {
-    setSelectedServices((prev) =>
-      prev.includes(srv) ? prev.filter((s) => s !== svd(s, srv)) : [...prev, srv]
-    );
+    setSelectedServices((prev) => prev.includes(srv) ? prev.filter((s) => s !== srv) : [...prev, srv]);
   };
-
-  function svd(s: string, target: string) {
-    return s === target ? "" : s;
-  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -139,12 +137,12 @@ export function ConsultationForm() {
       message.trim(),
     ].join("\n");
 
-    const waDestinationUrl = `https://wa.me/919994981576?text=${encodeURIComponent(formattedMessage)}`;
+    const waDestinationUrl = buildWhatsAppUrl(formattedMessage, whatsappNumber);
     setWhatsappUrl(waDestinationUrl);
 
     try {
       // Backend persistence integration
-      await fetch("/api/inquiries", {
+      const response = await fetch("/api/inquiries", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -153,20 +151,17 @@ export function ConsultationForm() {
           email: email.trim(),
           phone: fullPhoneNumber,
           country,
-          budgetRange: budget || undefined,
+          budget: budget || undefined,
           services: selectedServices,
           message: message.trim(),
         }),
-      }).catch((err) => {
-        console.warn("Could not record inquiry to backend API:", err);
       });
-    } catch {
-      // Non-blocking for WhatsApp redirection
-    }
-
-    // Open WhatsApp in a new window/tab safely
-    if (typeof window !== "undefined") {
-      window.open(waDestinationUrl, "_blank", "noopener,noreferrer");
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.error || "Unable to save inquiry.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to save inquiry.");
+      setLoading(false);
+      return;
     }
 
     setLoading(false);
@@ -180,13 +175,13 @@ export function ConsultationForm() {
           <Check size={28} />
         </div>
         <h3 className="text-2xl font-extrabold text-[#0B1F40] tracking-tight">
-          Inquiry Prepared for WhatsApp
+          Consultation Inquiry Received
         </h3>
         <p className="text-slate-600 text-sm mt-3 leading-relaxed max-w-md mx-auto">
-          Your consultation details have been recorded and formatted into a direct message for Cenexa Systems. WhatsApp has been opened in a new tab.
+          Your consultation details have been saved. Our team can review your inquiry.
         </p>
         <p className="text-slate-500 text-xs mt-2 max-w-md mx-auto">
-          Please click <strong>Send</strong> inside WhatsApp to deliver your inquiry to our team at <strong>+91 9994981576</strong>.
+          You can also open the prepared WhatsApp message below if you would like to contact us there.
         </p>
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mt-8">
           <a
@@ -195,7 +190,7 @@ export function ConsultationForm() {
             rel="noopener noreferrer"
             className="w-full sm:w-auto px-6 py-3 rounded-xl bg-[#124BFF] hover:bg-[#073fd4] text-white font-bold text-xs shadow-sm transition-all text-center inline-flex items-center justify-center gap-2"
           >
-            <span>Open WhatsApp Again</span>
+            <span>Continue on WhatsApp</span>
             <ArrowRight size={14} />
           </a>
           <button
@@ -284,7 +279,7 @@ export function ConsultationForm() {
               <select
                 aria-label="Country Dial Code"
                 value={countryCode}
-                onChange={(e) => setCountryCode(e.target.value)}
+                onChange={(e) => { setCountryCode(e.target.value); const selected = COUNTRY_CODES.find((item) => item.code === e.target.value); if (selected) setCountry(selected.label.includes("USA") ? "USA" : selected.label.match(/\(([^)]+)\)/)?.[1] || country); }}
                 className="h-11 px-2.5 rounded-xl border border-slate-200 text-xs font-medium text-slate-800 bg-slate-50 focus:outline-none focus:border-[#124BFF] focus:ring-2 focus:ring-[#124BFF]/20 transition-all shrink-0 max-w-[110px]"
               >
                 {COUNTRY_CODES.map((item) => (
@@ -312,7 +307,7 @@ export function ConsultationForm() {
             <select
               required
               value={country}
-              onChange={(e) => setCountry(e.target.value)}
+              onChange={(e) => { const selected = e.target.value; setCountry(selected); const codes: Record<string, string> = { India: "+91", Singapore: "+65", Malaysia: "+60", Thailand: "+66", "Sri Lanka": "+94", USA: "+1", Canada: "+1", UAE: "+971", Kuwait: "+965", Qatar: "+974", Australia: "+61", "United Kingdom": "+44" }; if (codes[selected]) setCountryCode(codes[selected]); }}
               className="w-full h-11 px-3.5 rounded-xl border border-slate-200 text-xs text-slate-800 bg-white focus:outline-none focus:border-[#124BFF] focus:ring-2 focus:ring-[#124BFF]/20 transition-all cursor-pointer"
             >
               <option value="" disabled>
@@ -433,7 +428,7 @@ export function ConsultationForm() {
               </>
             ) : (
               <>
-                <span>Continue to WhatsApp</span>
+                <span>Submit Consultation Request</span>
                 <ArrowRight size={15} />
               </>
             )}

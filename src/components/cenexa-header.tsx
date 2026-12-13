@@ -3,14 +3,23 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, Menu, X } from "lucide-react";
+import { ArrowRight, BriefcaseBusiness, Building2, ChevronDown, House, Info, Menu, X } from "lucide-react";
 import { services } from "@/data/site";
 import { Logo } from "./ui";
 import { WhatsAppIcon } from "./landing/shared";
+import { useWhatsAppNumber } from "./use-whatsapp-number";
+import { buildWhatsAppUrl } from "@/lib/whatsapp";
 
-const mainLinks = [["Home", "/"], ["Industries", "/industries"], ["Portfolio", "/portfolio"], ["About", "/about"], ["Contact", "/contact"]] as const;
+const mainLinks = [["Home", "/"], ["Industries", "/industries"], ["About", "/about"], ["Internships", "/careers"]] as const;
+const expandedLinks = [
+  { label: "Home", href: "/", icon: House },
+  { label: "Industries", href: "/industries", icon: Building2 },
+  { label: "About", href: "/about", icon: Info },
+  { label: "Internships", href: "/careers", icon: BriefcaseBusiness },
+] as const;
 
 export function CenexaHeader() {
+  const whatsappNumber = useWhatsAppNumber();
   const [open, setOpen] = useState<"services" | "navigation" | null>(null);
   const root = useRef<HTMLElement>(null);
   const servicesButton = useRef<HTMLButtonElement>(null);
@@ -39,27 +48,21 @@ export function CenexaHeader() {
         <div className="corporate-header__services">
           <button ref={servicesButton} aria-expanded={open === "services"} aria-controls="service-navigation" onClick={() => setOpen(open === "services" ? null : "services")}>Services <ChevronDown size={11} /></button>
           {open === "services" && <div id="service-navigation" className="corporate-dropdown">
-            <Link href="/services" onClick={close}>Explore all services</Link>
             {services.map(service => <Link key={service.slug} href={`/services/${service.slug}`} onClick={close}>{service.title.replace(" for Industry", "")}</Link>)}
           </div>}
         </div>
         {mainLinks.slice(1).map(navLink)}
       </div>
       <div className="corporate-header__actions">
-        <label className="corporate-language"><span className="sr-only">Language (English available)</span><select defaultValue="en"><option value="en">EN</option></select></label>
         <Link className="cx-button cx-button--primary header-consultation" href="/contact">Get a Free Consultation</Link>
-        <a className="corporate-whatsapp" href="https://wa.me/919994981576?text=Hi%20Cenexa%20Systems%2C%20I%20would%20like%20to%20inquire%20about%20your%20services." target="_blank" rel="noopener noreferrer" aria-label="Chat on WhatsApp with Cenexa Systems"><WhatsAppIcon /></a>
+        <a className="corporate-whatsapp" href={buildWhatsAppUrl("Hello Cenexa Systems, I would like to discuss your services and request a consultation.", whatsappNumber)} target="_blank" rel="noopener noreferrer" aria-label="Chat on WhatsApp with Cenexa Systems"><WhatsAppIcon /></a>
       </div>
     </nav>
     {open === "navigation" && <nav id="expanded-navigation" className="corporate-expanded-menu" aria-label="Expanded navigation">
       <div>
-        {mainLinks.map(navLink)}
-        <Link href="/process" onClick={close}>Our Process</Link>
-        <Link href="/careers" onClick={close}>Careers & Internships</Link>
-        <Link href="/global-presence" onClick={close}>Global Presence</Link>
+        {expandedLinks.map(({ label, href, icon: Icon }) => <Link key={href} href={href} onClick={close} aria-current={pathname === href ? "page" : undefined}><Icon size={18} aria-hidden="true" />{label}</Link>)}
       </div>
-      <div><Link href="/services" onClick={close}>All Services</Link>{services.map(service => <Link key={service.slug} href={`/services/${service.slug}`} onClick={close}>{service.title.replace(" for Industry", "")}</Link>)}</div>
-      <Link href="/contact" onClick={close} className="cx-button cx-button--primary">Get a Free Consultation</Link>
+      <Link href="/contact" onClick={close} className="cx-button cx-button--primary"><ArrowRight size={16} aria-hidden="true" />Get Free Consultation</Link>
     </nav>}
   </header>;
 }

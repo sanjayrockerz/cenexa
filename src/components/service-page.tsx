@@ -20,10 +20,18 @@ export function ServicePage({ slug }: { slug: ServiceSlug }) {
         <Link href="/contact" className="cx-button cx-button--light">
           Talk about your project <ArrowRight size={15} />
         </Link>
-        <Link href="/services" className="cx-button cx-button--outline-light">
-          All services
-        </Link>
       </PageHero>
+
+      {slug === "website-development" && (
+        <section className="cx-content-section cx-content-section--soft" aria-labelledby="website-projects-heading">
+          <div className="cx-container">
+            <SectionHeading eyebrow="Selected websites" title="Our Website Projects" description="Websites built for Red Rose Sweets, Shawarma Inn, Palani Bed and Shalistone." />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {WEBSITE_PORTFOLIO_PROJECTS.map((project) => <WebsiteProjectCard key={project.id} project={project} sizes="(max-width: 767px) 100vw, 50vw" />)}
+            </div>
+          </div>
+        </section>
+      )}
 
       <section className="cx-content-section cx-container">
         <div className="cx-two-column">
@@ -82,23 +90,6 @@ export function ServicePage({ slug }: { slug: ServiceSlug }) {
           </div>
         </div>
       </section>
-
-      {slug === "website-development" && (
-        <section className="cx-content-section cx-content-section--soft" aria-labelledby="website-projects-heading">
-          <div className="cx-container">
-            <SectionHeading
-              eyebrow="Selected websites"
-              title="Our Website Projects"
-              description="Live websites engineered by Cenexa Systems for growing businesses across beauty, fashion, bakery, and hospitality."
-            />
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
-              {WEBSITE_PORTFOLIO_PROJECTS.map((project) => (
-                <WebsiteProjectCard key={project.id} project={project} />
-              ))}
-            </div>
-          </div>
-        </section>
-      )}
 
       <div className="cx-container">
         <ConsultationCta title={`Let’s shape your ${service.title.toLowerCase()} project.`} />
