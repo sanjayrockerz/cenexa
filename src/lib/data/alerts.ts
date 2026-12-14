@@ -28,6 +28,10 @@ export interface SystemAlert {
   severity: "CRITICAL" | "WARNING" | "INFO";
   businessDivision?: "WEB_DEV" | "DIGITAL_MKT" | "SHARED" | "COMBINED";
   customerId?: string;
+  customerName?: string;
+  customerPhone?: string;
+  reminderReference?: string;
+  instalmentNumber?: number;
   title: string;
   subtitle: string;
   description: string;
@@ -124,9 +128,6 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
   const leadLimitStr = getIstDateString(reminderLeadDays);
 
   const alerts: SystemAlert[] = [];
-  let overdueCount = 0;
-  let upcomingDueCount = 0;
-  let unreadInquiriesCount = 0;
 
   for (const inv of invoices) {
     if (inv.status === "PAID" || inv.status === "DRAFT" || inv.status === "CANCELLED" || inv.balancePaise <= 0) {
@@ -134,7 +135,6 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
     }
 
     if (inv.dueDate < todayStr || inv.status === "OVERDUE") {
-      overdueCount++;
       const overdueDays = Math.max(0, Math.floor((Date.parse(`${todayStr}T00:00:00Z`) - Date.parse(`${inv.dueDate}T00:00:00Z`)) / 86400000));
       const escalated = overdueDays >= overdueEscalationDays;
       const desc = `Due ${inv.dueDate}. ${overdueDays} calendar days overdue. Balance Rs. ${(inv.balancePaise / 100).toLocaleString("en-IN")}.${escalated ? " Escalation threshold reached; follow up now." : ""}`;
@@ -146,6 +146,7 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
         severity: "CRITICAL",
         businessDivision: inv.businessDivision,
         customerId: inv.customerId,
+        reminderReference: inv.invoiceNumber,
         title: `${escalated ? "Escalated" : "Overdue"}: ${inv.invoiceNumber} (${inv.customerName})`,
         subtitle: desc,
         description: desc,
@@ -158,7 +159,6 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
         timestamp: inv.dueDate,
       });
     } else if (inv.dueDate >= todayStr && inv.dueDate <= leadLimitStr) {
-      upcomingDueCount++;
       const isToday = inv.dueDate === todayStr;
       const desc = `Due ${inv.dueDate}. Remaining ₹${(inv.balancePaise / 100).toLocaleString("en-IN")}.`;
       alerts.push({
@@ -169,6 +169,7 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
         severity: isToday ? "CRITICAL" : "WARNING",
         businessDivision: inv.businessDivision,
         customerId: inv.customerId,
+        reminderReference: inv.invoiceNumber,
         title: `${isToday ? "Due Today" : "Due Soon"}: ${inv.invoiceNumber} (${inv.customerName})`,
         subtitle: desc,
         description: desc,
@@ -188,7 +189,6 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
     for (const inst of adv.instalments) {
       if (inst.status === "PAID") continue;
       if (inst.dueDate < todayStr) {
-        overdueCount++;
         const desc = `Instalment #${inst.instalmentNumber} overdue since ${inst.dueDate}.`;
         alerts.push({
           id: `alert-adv-ovd-${inst.id}`,
@@ -198,6 +198,8 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
           severity: "CRITICAL",
           businessDivision: adv.businessDivision,
           customerId: adv.customerId,
+          reminderReference: adv.advanceNumber,
+          instalmentNumber: inst.instalmentNumber,
           title: `Overdue Instalment: ${adv.advanceNumber} (${adv.customerName})`,
           subtitle: desc,
           description: desc,
@@ -215,7 +217,6 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
 
   for (const inq of inquiries) {
     if (inq.status === "NEW") {
-      unreadInquiriesCount++;
       const desc = `${inq.services.join(", ") || "Consultation"} (${inq.phone})`;
       alerts.push({
         id: `alert-inq-${inq.id}`,
@@ -236,7 +237,6 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
 
   for (const mtg of meetings) {
     if ((mtg.status === "PLANNED" || mtg.status === "RESCHEDULED") && mtg.eventDate >= todayStr && mtg.eventDate <= leadLimitStr) {
-      upcomingDueCount++;
       const desc = `${mtg.eventType} with ${mtg.customerName} on ${mtg.eventDate} at ${mtg.eventTime}`;
       alerts.push({
         id: `alert-mtg-${mtg.id}`,
@@ -258,7 +258,6 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
 
   for (const app of applications) {
     if (app.status === "NEW") {
-      unreadInquiriesCount++;
       const desc = `${app.roleApplied} (${app.email})`;
       alerts.push({
         id: `alert-app-${app.id}`,
@@ -279,7 +278,6 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
 
   for (const w of payrollSummaries) {
     if (w.outstandingLiabilityPaise > 0) {
-      upcomingDueCount++;
       const desc = `Outstanding compensation liability ₹${(w.outstandingLiabilityPaise / 100).toLocaleString("en-IN")}`;
       alerts.push({
         id: `alert-pay-${w.workerId}`,
@@ -302,7 +300,6 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
   for (const partner of (referralRows || []) as { id: string; partner_code: string; partner_name: string; earned_paise: number; balance_paise: number }[]) {
     const payablePaise = Number(partner.balance_paise || 0);
     if (payablePaise <= 0) continue;
-    upcomingDueCount++;
     const desc = `Unpaid earned commission Rs. ${(payablePaise / 100).toLocaleString("en-IN")}. Review and record a payout.`;
     alerts.push({
       id: `alert-referral-payable-${partner.id}-${partner.earned_paise}`,
@@ -322,7 +319,15 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
     });
   }
 
-  for (const emi of (emiInstRows || []) as { id: string; emi_id: string; instalment_number: number; due_date: string; amount_paise: number }[]) {
+  const emiRows = (emiInstRows || []) as { id: string; emi_id: string; instalment_number: number; due_date: string; amount_paise: number }[];
+  const emiPlanIds = [...new Set(emiRows.map((row) => row.emi_id))];
+  const { data: emiPlanRows, error: emiPlanError } = emiPlanIds.length
+    ? await supabase.from("emi_plans").select("id, emi_number, customer_id").in("id", emiPlanIds)
+    : { data: [], error: null };
+  if (emiPlanError) throw new Error(`Unable to load EMI reminder details: ${emiPlanError.message}`);
+  const emiPlanMap = new Map(((emiPlanRows || []) as { id: string; emi_number: string; customer_id: string }[]).map((row) => [row.id, row]));
+
+  for (const emi of emiRows) {
     if (emi.due_date <= leadLimitStr) {
       const isOvd = emi.due_date < todayStr;
       const isToday = emi.due_date === todayStr;
@@ -333,6 +338,9 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
         type: isOvd ? "OVERDUE" : "UPCOMING_DUE",
         stateTag: isOvd ? "OVERDUE" : isToday ? "DUE_TODAY" : "UPCOMING",
         severity: isOvd || isToday ? "CRITICAL" : "WARNING",
+        customerId: emiPlanMap.get(emi.emi_id)?.customer_id,
+        reminderReference: emiPlanMap.get(emi.emi_id)?.emi_number || "EMI plan",
+        instalmentNumber: emi.instalment_number,
         amountPaise: Number(emi.amount_paise || 0),
         entityId: emi.emi_id,
         href: "/admin/finance/credit-emi",
@@ -436,13 +444,23 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
   const page = Math.max(1, filters.page || 1);
   const limit = Math.max(1, Math.min(100, filters.limit || 20));
   const pageAlerts = matchingAlerts.slice((page - 1) * limit, page * limit);
+  const pageCustomerIds = [...new Set(pageAlerts.map((alert) => alert.customerId).filter((id): id is string => Boolean(id)))];
+  const { data: pageCustomers, error: pageCustomersError } = pageCustomerIds.length
+    ? await supabase.from("customers").select("id, company_name, phone").in("id", pageCustomerIds)
+    : { data: [], error: null };
+  if (pageCustomersError) throw new Error(`Unable to load notification customer contact details: ${pageCustomersError.message}`);
+  const pageCustomerMap = new Map(((pageCustomers || []) as { id: string; company_name: string; phone: string | null }[]).map((customer) => [customer.id, customer]));
+  const enrichedPageAlerts = pageAlerts.map((alert) => {
+    const customer = alert.customerId ? pageCustomerMap.get(alert.customerId) : undefined;
+    return customer ? { ...alert, customerName: customer.company_name, customerPhone: customer.phone || undefined } : alert;
+  });
   const activeOverdue = matchingAlerts.filter((a) => a.type === "OVERDUE").length;
   const activeUpcoming = matchingAlerts.filter((a) => a.type === "UPCOMING_DUE").length;
   const activeInquiries = matchingAlerts.filter((a) => a.type === "INQUIRY").length;
   const totalActionRequired = activeOverdue + activeUpcoming + activeInquiries;
 
   return {
-    alerts: pageAlerts,
+    alerts: enrichedPageAlerts,
     total: matchingAlerts.length,
     overdueCount: activeOverdue,
     upcomingDueCount: activeUpcoming,

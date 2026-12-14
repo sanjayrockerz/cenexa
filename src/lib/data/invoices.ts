@@ -4,7 +4,6 @@ import { z } from "zod";
 import type { InvoiceEntity, InvoiceItemEntity, SplitPaymentDetail } from "@/types/admin";
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
-import { generateNextCode } from "./code-seq";
 import { toBusinessTimestampBounds } from "@/lib/admin-controls/date-range";
 
 const invoiceItemSchema = z
@@ -431,6 +430,8 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceE
   const cusRow = customer as Record<string, unknown>;
   const agRow = (agency || {}) as Record<string, unknown>;
   const companySnapshot = {
+    // Versioned in the immutable issue snapshot so later PDF redesigns never alter old invoices.
+    documentFormatVersion: "CENEXA_A4_RECTANGULAR_V1",
     companyName: String(agRow.company_name || agRow.agency_name || "Cenexa Systems"),
     legalName: String(agRow.legal_name || agRow.company_name || "Cenexa Systems"),
     address: String(
@@ -517,18 +518,9 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceE
   if (advanceApplied > totalPaise) throw new Error("Advance allocation cannot exceed the invoice total.");
   if (advanceApplied > 0 && !parsed.advanceId) throw new Error("Select the actual advance order used for this invoice allocation.");
 
-  const year = new Date().getFullYear();
-  const rawPrefix = String(agRow.invoice_prefix || "").trim();
-  const resolvedPrefix = rawPrefix
-    ? rawPrefix.endsWith("-")
-      ? rawPrefix
-      : `${rawPrefix}-${year}-`
-    : `INV-${year}-`;
-  const invoiceNumber = await generateNextCode(supabase, "invoices", "invoice_number", resolvedPrefix);
-
-  const { data: resultData, error } = await supabase.rpc("create_invoice_atomic", {
+  const { data: resultData, error } = await supabase.rpc("create_invoice_with_issued_number_atomic", {
     p_invoice: {
-      invoice_number: invoiceNumber,
+      invoice_number: "assigned atomically by the database",
       customer_id: parsed.customerId,
       project_id: parsed.projectId || null,
       agreement_id: parsed.agreementId || null,
@@ -594,25 +586,14 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceE
 }
 
 export async function issueDraftInvoice(id: string): Promise<InvoiceEntity> {
-  const { supabase } = await requireAdminSession();
+  const { supabase, session } = await requireAdminSession();
   const inv = await getInvoiceById(id);
   if (!inv) throw new Error("Invoice not found.");
-  if (inv.status !== "DRAFT") throw new Error("Only DRAFT invoices can be issued.");
-
-  const nextStatus = inv.paidPaise > 0 && inv.balancePaise > 0 ? "PART_PAID" : "PENDING";
-  const { error } = await supabase
-    .from("invoices")
-    .update({ status: nextStatus, updated_at: new Date().toISOString() } as never)
-    .eq("id", id);
-
+  const { error } = await supabase.rpc("issue_draft_invoice_atomic", {
+    p_invoice_id: id,
+    p_actor_id: session.profile.id,
+  } as never);
   if (error) throw new Error(error.message);
-
-  await recordAudit({
-    action: "ISSUE_INVOICE",
-    entityType: "INVOICE",
-    entityId: id,
-    metadata: { invoiceNumber: inv.invoiceNumber },
-  });
 
   return (await getInvoiceById(id))!;
 }

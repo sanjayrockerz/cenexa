@@ -1463,6 +1463,12 @@ isOneToOne: false
 "create_invoice_atomic":
 { Args: { "p_actor_id": string,"p_advance_id": string | null,"p_idempotency_key": string,"p_invoice": Json,"p_items": Json,"p_splits": Json }; Returns: Json
                            },
+"create_invoice_with_issued_number_atomic":
+{ Args: { "p_actor_id": string,"p_advance_id": string | null,"p_idempotency_key": string,"p_invoice": Json,"p_items": Json,"p_splits": Json }; Returns: Json
+                           },
+"issue_draft_invoice_atomic":
+{ Args: { "p_actor_id": string,"p_invoice_id": string }; Returns: Json
+                           },
 "create_emi_plan_atomic":
 { Args: { "p_actor_id": string,"p_idempotency_key": string,"p_plan": Json }; Returns: Json
                            },

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
@@ -9,23 +10,20 @@ import {
   Trash2,
   Receipt,
   FileCheck,
-  Printer,
   Download,
   AlertCircle,
   Loader2,
 } from "lucide-react";
-import { CustomerEntity, ServiceEntity, ProjectEntity } from "@/types/admin";
-import { PAYMENT_METHOD_OPTIONS, type NewPaymentMethod } from "@/lib/admin-controls/payment-methods";
+import { CustomerEntity, ProjectEntity, InvoiceEntity, AgencySettingsEntity } from "@/types/admin";
 import { getCustomers } from "@/lib/data/customers";
-import { getServices } from "@/lib/data/services";
 import { getProjects } from "@/lib/data/projects";
-import { getEligibleBillingOccurrences, type ScheduledBillingOption } from "@/lib/data/billing-occurrences";
 import { getAgencySettings } from "@/lib/data/settings";
 import { createInvoice, getInvoiceById, updateDraftInvoice } from "@/lib/data/invoices";
 import { saveCustomFieldValues } from "@/lib/data/custom-fields";
 import { DynamicCustomFields } from "@/components/admin/custom-fields/dynamic-custom-fields";
 import { NumericInput } from "@/components/ui/numeric-input";
 import { numberToIndianRupeesWords, formatIndianRupees } from "@/lib/utils/currency";
+import { buildWhatsAppUrl, invoiceWhatsAppMessage } from "@/lib/admin-controls/whatsapp";
 
 export default function NewInvoiceWorkspacePage() {
   const router = useRouter();
@@ -37,14 +35,12 @@ export default function NewInvoiceWorkspacePage() {
   const returnTo = searchParams.get("returnTo");
 
   const [customers, setCustomers] = useState<CustomerEntity[]>([]);
-  const [services, setServices] = useState<ServiceEntity[]>([]);
   const [projects, setProjects] = useState<ProjectEntity[]>([]);
-  const [billingOccurrences, setBillingOccurrences] = useState<ScheduledBillingOption[]>([]);
+  const [companySettings, setCompanySettings] = useState<AgencySettingsEntity | null>(null);
   const [customerSearch, setCustomerSearch] = useState("");
-  const [loading, setLoading] = useState(true);
 
   // Invoice Form State
-  const [invoiceType, setInvoiceType] = useState<"TAX_INVOICE" | "ADVANCE_INVOICE" | "CREDIT">("TAX_INVOICE");
+  const [invoiceType, setInvoiceType] = useState<"TAX_INVOICE" | "ADVANCE_INVOICE">("TAX_INVOICE");
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [issueDate, setIssueDate] = useState(() => new Date().toISOString().split("T")[0]);
@@ -81,18 +77,12 @@ export default function NewInvoiceWorkspacePage() {
     },
   ]);
 
-  // Inline Split Payments (P1.3 — only recorded on ISSUED when explicitly confirmed)
-  const [confirmSplitPayments, setConfirmSplitPayments] = useState(false);
-  const [splitRows, setSplitRows] = useState<
-    { id: string; mode: NewPaymentMethod; amountRupees: number; paymentDate: string; reference: string }[]
-  >([]);
 
   // Discounts & Tax
   const [discountType, setDiscountType] = useState<"NONE" | "FLAT" | "PERCENT">("NONE");
   const [discountValue, setDiscountValue] = useState<number>(0);
   const [gstMode, setGstMode] = useState<"NONE" | "INTRA_STATE" | "INTER_STATE">("NONE");
   const [gstRatePercent, setGstRatePercent] = useState<number>(18);
-  const [advanceAppliedRupees, setAdvanceAppliedRupees] = useState<number>(0);
   const [notes, setNotes] = useState("Payment due within 14 days of invoice date.");
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -100,33 +90,32 @@ export default function NewInvoiceWorkspacePage() {
   const invoiceRequestKey = useRef<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [customFields, setCustomFields] = useState<Record<string, string>>({});
-  const [showAdvancedBilling, setShowAdvancedBilling] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [createdInvoice, setCreatedInvoice] = useState<InvoiceEntity | null>(null);
 
   useEffect(() => {
     async function loadMasterData() {
       try {
-        const [cusRes, srvRes, prjRes, occurrences, settingsRes] = await Promise.all([
+        const [cusRes, prjRes, settingsRes] = await Promise.all([
           getCustomers(),
-          getServices(),
           getProjects(),
-          getEligibleBillingOccurrences().catch(() => []),
           getAgencySettings().catch(() => null),
         ]);
         if (settingsRes) {
+          setCompanySettings(settingsRes);
           setGstRatePercent(settingsRes.defaultGstRate || 18);
           if (settingsRes.gstEnabled === false) setGstMode("NONE");
         }
         setCustomers(cusRes.customers);
-        setServices(srvRes);
         setProjects(prjRes);
-        setBillingOccurrences(occurrences);
 
         if (draftId) {
           const draft = await getInvoiceById(draftId);
           if (draft && draft.status === "DRAFT") {
             setSelectedCustomerId(draft.customerId);
             setSelectedProjectId(draft.projectId || "");
-            setInvoiceType(draft.invoiceType === "CREDIT" ? "CREDIT" : draft.invoiceType === "ADVANCE_INVOICE" ? "ADVANCE_INVOICE" : "TAX_INVOICE");
+            setInvoiceType(draft.invoiceType === "ADVANCE_INVOICE" ? "ADVANCE_INVOICE" : "TAX_INVOICE");
             setIssueDate(draft.issueDate);
             setDueDate(draft.dueDate);
             setDiscountType(draft.discountType === "FLAT_RUPEE" ? "FLAT" : draft.discountType === "PERCENTAGE" ? "PERCENT" : "NONE");
@@ -151,8 +140,8 @@ export default function NewInvoiceWorkspacePage() {
             }
           }
         } else {
-          if (initialInvoiceType === "CREDIT" || initialInvoiceType === "ADVANCE_INVOICE") {
-            setInvoiceType(initialInvoiceType);
+          if (initialInvoiceType === "ADVANCE_INVOICE") {
+            setInvoiceType("ADVANCE_INVOICE");
           }
           if (initialCustomerId) {
             setSelectedCustomerId(initialCustomerId);
@@ -162,7 +151,6 @@ export default function NewInvoiceWorkspacePage() {
           if (initialProjectId) setSelectedProjectId(initialProjectId);
         }
       } finally {
-        setLoading(false);
       }
     }
     loadMasterData();
@@ -179,38 +167,17 @@ export default function NewInvoiceWorkspacePage() {
   });
   const selectedCustomer = customers.find((c) => c.id === selectedCustomerId) || customers[0];
   const customerProjects = projects.filter((p) => p.customerId === selectedCustomer?.id);
-  const eligibleOccurrences = billingOccurrences.filter((occurrence) => occurrence.customerId === selectedCustomer?.id);
-  const selectedProject = projects.find((p) => p.id === selectedProjectId);
 
-  const handleImportOccurrence = (occurrenceId: string) => {
-    const occ = eligibleOccurrences.find((o) => o.id === occurrenceId);
-    if (!occ) return;
-    setItems((prev) => {
-      const cleaned = prev.filter((x) => x.description.trim() !== "" || x.rate > 0);
-      return [
-        ...cleaned,
-        {
-          id: `occ-${occ.id}`,
-          occurrenceId: occ.id,
-          description: `${occ.description} (${occ.servicePeriodStart} to ${occ.servicePeriodEnd})`,
-          timeline: "One-time",
-          quantity: 1,
-          rate: occ.amountPaise / 100,
-        },
-      ];
-    });
-  };
-
-  // Line Items Manipulation
+  // Services
   const handleAddItem = () => {
     setItems((prev) => [
       ...prev,
       {
         id: `item-${Date.now()}`,
-        description: "Custom service line item",
+        description: "",
         timeline: "One-time",
         quantity: 1,
-        rate: 10000,
+        rate: 0,
       },
     ]);
   };
@@ -226,32 +193,6 @@ export default function NewInvoiceWorkspacePage() {
     );
   };
 
-  const handleSelectServicePreset = (id: string, serviceId: string) => {
-    const srv = services.find((s) => s.id === serviceId);
-    if (!srv) return;
-    const timelineLabel =
-      srv.defaultTimeline === "ONE_TIME"
-        ? "One-time"
-        : srv.defaultTimeline === "MONTHLY"
-        ? "Monthly"
-        : srv.defaultTimeline === "YEARLY"
-        ? "Yearly"
-        : "Weekly";
-
-    setItems((prev) =>
-      prev.map((itm) =>
-        itm.id === id
-          ? {
-              ...itm,
-              serviceId: srv.id,
-              description: srv.name,
-              rate: srv.defaultPricePaise / 100,
-              timeline: timelineLabel as "One-time" | "Weekly" | "Monthly" | "Yearly",
-            }
-          : itm
-      )
-    );
-  };
 
   // Financial Calculations (line-level discount -> subtotal -> invoice discount -> GST)
   const getLineNet = (itm: (typeof items)[number]) => {
@@ -279,8 +220,49 @@ export default function NewInvoiceWorkspacePage() {
   }
 
   const invoiceTotal = discountedSubtotal + gstAmount;
-  const advanceApplied = Math.min(advanceAppliedRupees || 0, invoiceTotal);
-  const balancePayable = Math.max(0, invoiceTotal - advanceApplied);
+
+  const handlePreviewInvoice = async () => {
+    setPreviewError(null);
+    if (!selectedCustomerId) { setPreviewError("Select a customer before previewing the invoice."); return; }
+    if (items.some((item) => !item.description.trim() || item.rate < 0 || item.quantity <= 0)) {
+      setPreviewError("Each service needs a description, a non-negative rate and a quantity greater than zero.");
+      return;
+    }
+    const previewTab = window.open("about:blank", "_blank");
+    setPreviewing(true);
+    try {
+      const response = await fetch("/api/admin/invoices/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          customerId: selectedCustomerId, issueDate, dueDate, gstEnabled: gstMode !== "NONE",
+          gstType: gstMode === "INTER_STATE" ? "INTER_STATE" : "INTRA_STATE", gstRatePercent,
+          discountType: discountType === "FLAT" ? "FLAT_RUPEE" : discountType === "PERCENT" ? "PERCENTAGE" : "NONE",
+          discountValue, notes,
+          items: items.map((item) => ({
+            description: item.description, ratePaise: Math.round(item.rate * 100), quantity: item.quantity,
+            discountType: item.discountType || "NONE", discountValue: item.discountValue || 0,
+          })),
+        }),
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload.error || "Invoice preview could not be generated.");
+      }
+      const previewUrl = URL.createObjectURL(await response.blob());
+      if (previewTab) previewTab.location.href = previewUrl;
+      else {
+        const download = document.createElement("a");
+        download.href = previewUrl;
+        download.download = "Invoice-Draft-Preview.pdf";
+        download.click();
+      }
+      window.setTimeout(() => URL.revokeObjectURL(previewUrl), 60_000);
+    } catch (error) {
+      previewTab?.close();
+      setPreviewError(error instanceof Error ? error.message : "Invoice preview could not be generated.");
+    } finally { setPreviewing(false); }
+  };
 
   const handleSave = async (status: "DRAFT" | "ISSUED") => {
     if (submitLock.current) return;
@@ -289,8 +271,8 @@ export default function NewInvoiceWorkspacePage() {
       setErrorMessage("Please select a customer for this invoice.");
       return;
     }
-    if (items.length === 0) {
-      setErrorMessage("At least one line item is required.");
+    if (items.length === 0 || items.some((item) => !item.description.trim() || item.rate <= 0 || item.quantity <= 0)) {
+      setErrorMessage("Add at least one service with a description, positive rate and quantity.");
       return;
     }
 
@@ -305,7 +287,7 @@ export default function NewInvoiceWorkspacePage() {
         customerId: selectedCustomerId,
         projectId: selectedProjectId || undefined,
         businessDivision: division,
-        invoiceType: (invoiceType === "CREDIT" ? "CREDIT" : invoiceType === "ADVANCE_INVOICE" ? "ADVANCE_INVOICE" : "TAX_INVOICE") as "TAX_INVOICE" | "ADVANCE_INVOICE" | "CREDIT",
+        invoiceType,
         items: items.map((i) => ({
           serviceId: i.serviceId,
           occurrenceId: i.occurrenceId,
@@ -325,23 +307,6 @@ export default function NewInvoiceWorkspacePage() {
         gstRatePercent: gstMode !== "NONE" ? gstRatePercent : 0,
         issueDate,
         dueDate,
-        paymentMode:
-          invoiceType === "CREDIT"
-            ? ("CREDIT" as const)
-            : confirmSplitPayments && splitRows.length > 0
-            ? ("SPLIT" as const)
-            : undefined,
-        splitDetails:
-          splitRows.length > 0
-            ? splitRows.map((s) => ({
-                mode: s.mode,
-                amountPaise: Math.round((s.amountRupees || 0) * 100),
-                paymentDate: s.paymentDate || issueDate,
-                reference: s.reference || undefined,
-              }))
-            : undefined,
-        confirmSplitPayments: status === "ISSUED" && confirmSplitPayments,
-        advanceAppliedPaise: advanceApplied * 100,
         isDraft: status === "DRAFT",
         notes,
       };
@@ -355,7 +320,8 @@ export default function NewInvoiceWorkspacePage() {
         if (Object.keys(customFields).length > 0) {
           await saveCustomFieldValues("BILLING", created.id, customFields);
         }
-        router.push(returnTo === "credit-emi" ? "/admin/finance/credit-emi" : "/admin/finance/invoices");
+        if (status === "ISSUED") setCreatedInvoice(created);
+        else router.push(returnTo === "credit-emi" ? "/admin/finance/credit-emi" : "/admin/finance/invoices");
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to save invoice.";
@@ -370,7 +336,15 @@ export default function NewInvoiceWorkspacePage() {
     <div className="space-y-6 max-w-7xl mx-auto pb-16">
       {/* Top Header & Breadcrumb Bar matching Reference Wireframe */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={previewing || isSubmitting}
+            onClick={handlePreviewInvoice}
+            className="px-4 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-xs transition-all cursor-pointer disabled:opacity-60"
+          >
+            {previewing ? "Preparing preview..." : "Preview invoice"}
+          </button>
           <Link
             href={returnTo === "credit-emi" ? "/admin/finance/credit-emi" : "/admin/finance/invoices"}
             className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
@@ -426,7 +400,7 @@ export default function NewInvoiceWorkspacePage() {
 
       {/* Main Two-Column Layout matching media_1795795175743_0e392926.png */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Left Column: Form & Line Items (approx 55%) */}
+        {/* Invoice details and services */}
         <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 p-6 sm:p-7 shadow-xs space-y-6">
           <div>
             <h2 className="text-xl font-black text-[#0B1F40] tracking-tight mb-4">
@@ -434,7 +408,7 @@ export default function NewInvoiceWorkspacePage() {
             </h2>
 
             {/* Billing Type Selector Pills */}
-            <div className="grid grid-cols-3 gap-2 p-1 bg-slate-100/80 rounded-xl">
+            <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100/80 rounded-xl">
               <button
                 type="button"
                 onClick={() => setInvoiceType("TAX_INVOICE")}
@@ -456,17 +430,6 @@ export default function NewInvoiceWorkspacePage() {
                 }`}
               >
                 Advance Invoice
-              </button>
-              <button
-                type="button"
-                onClick={() => setInvoiceType("CREDIT")}
-                className={`py-2 text-xs font-bold rounded-lg transition-all ${
-                  invoiceType === "CREDIT"
-                    ? "bg-white text-[#124BFF] shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                Credit Invoice
               </button>
             </div>
           </div>
@@ -508,37 +471,20 @@ export default function NewInvoiceWorkspacePage() {
 
             <div className="space-y-1.5">
               <label className="block text-xs font-semibold text-slate-700">
-                Project and scheduled charges
+                Project (optional)
               </label>
               <select
                 value={selectedProjectId}
                 onChange={(e) => setSelectedProjectId(e.target.value)}
                 className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-xs text-slate-800 bg-white mb-1.5"
               >
-                <option value="">General / Standalone Invoice</option>
+                <option value="">No project</option>
                 {customerProjects.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name} ({p.code})
                   </option>
                 ))}
               </select>
-              {eligibleOccurrences.length > 0 && (
-                <select
-                  defaultValue=""
-                  onChange={(e) => {
-                    if (e.target.value) handleImportOccurrence(e.target.value);
-                    e.target.value = "";
-                  }}
-                  className="w-full h-9 px-3 rounded-lg border border-blue-200 bg-blue-50 text-xs text-[#124BFF] font-semibold mt-1"
-                >
-                  <option value="">+ Import Scheduled Service Charge ({eligibleOccurrences.length})</option>
-                  {eligibleOccurrences.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.description} · {o.triggerKey} — ₹{(o.amountPaise / 100).toLocaleString("en-IN")} (Due {o.dueDate})
-                    </option>
-                  ))}
-                </select>
-              )}
             </div>
           </div>
 
@@ -569,23 +515,17 @@ export default function NewInvoiceWorkspacePage() {
             </div>
           </div>
 
-          {/* Services & Line Items Table */}
+          {/* Direct service entry */}
           <div className="space-y-3 pt-2">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                Services and line items
-              </h3>
-              <button type="button" onClick={() => setShowAdvancedBilling((open) => !open)} className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50">
-                {showAdvancedBilling ? "Hide advanced billing" : "Advanced billing settings"}
-              </button>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">Services</h3>
             </div>
 
             <div className="border border-slate-200/90 rounded-xl overflow-hidden">
               <table className="w-full text-xs text-left">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold">
                   <tr>
-                    <th className="py-2.5 px-3">Service description{showAdvancedBilling ? " / service period" : ""}</th>
-                    {showAdvancedBilling && <th className="py-2.5 px-2 w-24">Billing cycle</th>}
+                    <th className="py-2.5 px-3">Service description</th>
                     <th className="py-2.5 px-2 w-14">Qty</th>
                     <th className="py-2.5 px-2 w-24">Rate (₹)</th>
                     <th className="py-2.5 px-3 w-24 text-right">Net</th>
@@ -605,56 +545,8 @@ export default function NewInvoiceWorkspacePage() {
                           className="w-full h-8 px-2 rounded-lg border border-slate-200 text-xs text-slate-800 font-medium focus:outline-none focus:border-[#124BFF]"
                         />
                         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                          {showAdvancedBilling && <input
-                            type="date"
-                            aria-label="Line service start date"
-                            value={item.startDate || ""}
-                            onChange={(e) => handleItemChange(item.id, "startDate", e.target.value)}
-                            className="h-7 px-1.5 rounded border border-slate-200 bg-white text-slate-600"
-                          />}
-                          {showAdvancedBilling && <span className="text-slate-400">→</span>}
-                          {showAdvancedBilling && <input
-                            type="date"
-                            aria-label="Line service end date"
-                            value={item.endDate || ""}
-                            onChange={(e) => handleItemChange(item.id, "endDate", e.target.value)}
-                            className="h-7 px-1.5 rounded border border-slate-200 bg-white text-slate-600"
-                          />}
-                          <select
-                            aria-label="Line discount type"
-                            value={item.discountType || "NONE"}
-                            onChange={(e) => handleItemChange(item.id, "discountType", e.target.value)}
-                            className="h-7 px-1.5 rounded border border-slate-200 bg-white text-slate-600"
-                          >
-                            <option value="NONE">No line disc</option>
-                            <option value="FLAT_RUPEE">Line ₹</option>
-                            <option value="PERCENTAGE">Line %</option>
-                          </select>
-                          {(item.discountType || "NONE") !== "NONE" && (
-                            <NumericInput
-                              min="0"
-                              aria-label="Line discount value"
-                              value={item.discountValue || 0}
-                              onValueChange={(value) => handleItemChange(item.id, "discountValue", value)}
-                              className="w-16 h-7 px-1.5 rounded border border-slate-200 bg-white text-right font-mono"
-                            />
-                          )}
                         </div>
                       </td>
-                      {showAdvancedBilling && <td className="p-2">
-                        <select
-                          value={item.timeline}
-                          onChange={(e) =>
-                            handleItemChange(item.id, "timeline", e.target.value)
-                          }
-                          className="w-full h-8 px-1.5 rounded-lg border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-[#124BFF]"
-                        >
-                          <option>One-time</option>
-                          <option>Weekly</option>
-                          <option>Monthly</option>
-                          <option>Yearly</option>
-                        </select>
-                      </td>}
                       <td className="p-2">
                         <NumericInput
                           min="1"
@@ -695,7 +587,7 @@ export default function NewInvoiceWorkspacePage() {
               onClick={handleAddItem}
               className="inline-flex items-center gap-1.5 text-xs font-bold text-[#124BFF] hover:underline cursor-pointer pt-1"
             >
-              <Plus size={14} /> Add service or custom line item
+              <Plus size={14} /> Add Service
             </button>
           </div>
 
@@ -771,99 +663,6 @@ export default function NewInvoiceWorkspacePage() {
               </span>
             </div>
 
-            <div className="flex justify-between items-center gap-4">
-              <span className="text-slate-600">Advance applied</span>
-              <div className="flex items-center gap-2">
-                  <NumericInput
-                  min="0"
-                  value={advanceAppliedRupees}
-                  onValueChange={setAdvanceAppliedRupees}
-                  className="w-28 h-8 px-2 rounded-lg border border-slate-200 text-xs text-right font-mono"
-                />
-                <span className="font-mono font-bold text-emerald-600 w-24 text-right">
-                  -₹{advanceApplied.toLocaleString("en-IN")}
-                </span>
-              </div>
-            </div>
-
-            <div className="flex justify-between items-center text-slate-900 font-black text-sm border-t border-slate-200 pt-2">
-              <span>Balance payable</span>
-              <span className="font-mono text-base text-[#124BFF]">
-                ₹{balancePayable.toLocaleString("en-IN")}
-              </span>
-            </div>
-
-            {invoiceType !== "CREDIT" && (
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={confirmSplitPayments}
-                      onChange={(e) => setConfirmSplitPayments(e.target.checked)}
-                      className="rounded border-slate-300"
-                    />
-                    <span>Record confirmed split payments upon Issue (never for Draft)</span>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setSplitRows((prev) => [
-                        ...prev,
-                        { id: `sp-${Date.now()}`, mode: "CASH", amountRupees: 0, paymentDate: issueDate, reference: "" },
-                      ])
-                    }
-                    className="text-[11px] font-bold text-[#124BFF] hover:underline"
-                  >
-                    + Add payment row
-                  </button>
-                </div>
-                {splitRows.map((sp) => (
-                  <div key={sp.id} className="grid grid-cols-12 gap-1.5 items-center">
-                    <select
-                      value={sp.mode}
-                      onChange={(e) =>
-                        setSplitRows((prev) =>
-                          prev.map((r) => (r.id === sp.id ? { ...r, mode: e.target.value as typeof sp.mode } : r))
-                        )
-                      }
-                      className="col-span-3 h-7 px-1.5 rounded border border-slate-200 bg-white text-[11px]"
-                    >
-                      {PAYMENT_METHOD_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                    </select>
-                    <NumericInput min="1" placeholder="Amount" value={sp.amountRupees} onValueChange={(value) => setSplitRows((prev) => prev.map((r) => r.id === sp.id ? { ...r, amountRupees: value } : r))} className="col-span-3 h-7 px-2 rounded border border-slate-200 bg-white text-[11px] font-mono text-right" />
-                    <input
-                      type="date"
-                      value={sp.paymentDate}
-                      onChange={(e) =>
-                        setSplitRows((prev) =>
-                          prev.map((r) => (r.id === sp.id ? { ...r, paymentDate: e.target.value } : r))
-                        )
-                      }
-                      className="col-span-3 h-7 px-1 rounded border border-slate-200 bg-white text-[11px]"
-                    />
-                    <input
-                      type="text"
-                      placeholder="Ref"
-                      value={sp.reference}
-                      onChange={(e) =>
-                        setSplitRows((prev) =>
-                          prev.map((r) => (r.id === sp.id ? { ...r, reference: e.target.value } : r))
-                        )
-                      }
-                      className="col-span-2 h-7 px-1.5 rounded border border-slate-200 bg-white text-[11px]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setSplitRows((prev) => prev.filter((r) => r.id !== sp.id))}
-                      className="col-span-1 text-rose-500 text-center font-bold"
-                    >
-                      ×
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
           </div>
         </div>
 
@@ -875,86 +674,60 @@ export default function NewInvoiceWorkspacePage() {
 
           {/* High-Fidelity A4 Document Card */}
           <div className="bg-white rounded-2xl border border-slate-200/90 shadow-md p-6 sm:p-8 space-y-6 text-slate-800 font-sans text-xs">
-            {/* Header */}
-            <div className="flex items-start justify-between pb-4 border-b border-slate-100">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-[#124BFF] text-white font-extrabold flex items-center justify-center text-sm shadow-xs">
-                  C
-                </div>
-                <div>
-                  <strong className="block text-sm font-extrabold text-[#0B1F40] tracking-tight">
-                    CENEXA
-                  </strong>
-                  <span className="block text-[8px] tracking-widest text-slate-400 font-bold -mt-0.5">
-                    SYSTEMS
-                  </span>
+            <div className="flex items-start justify-between gap-4 border border-slate-300 px-3 py-2.5">
+              <div className="flex min-w-0 items-center gap-3">
+                <Image src="/images/cenexa-horizontal.png" alt="Cenexa Systems" width={2300} height={560} className="h-auto w-32 object-contain" priority />
+                <div className="min-w-0 text-[9px] leading-4 text-slate-600">
+                  <strong className="block truncate text-xs text-[#17212b]">{companySettings?.legalName || companySettings?.companyName || "Cenexa Systems"}</strong>
+                  {companySettings?.gstin && <span className="block">GSTIN: {companySettings.gstin}</span>}
+                  {companySettings?.address && <span className="block">{companySettings.address}</span>}
+                  {companySettings?.phone && <span className="block">Mobile: {companySettings.phone}</span>}
+                  {companySettings?.email && <span className="block">Email: {companySettings.email}</span>}
                 </div>
               </div>
-
-              <div className="text-right">
-                <h3 className="text-xl font-black text-[#0B1F40] tracking-tight">INVOICE</h3>
-                <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">
-                  Draft preview
-                </span>
+              <div className="shrink-0 text-right">
+                <h3 className="text-base font-bold tracking-[.12em] text-[#124BFF]">{invoiceType === "ADVANCE_INVOICE" ? "ADVANCE DOCUMENT" : gstMode !== "NONE" ? "TAX INVOICE" : "INVOICE"}</h3>
+                <span className="text-[9px] uppercase font-bold text-slate-500">Unissued preview</span>
               </div>
             </div>
 
             {/* Bill To & Meta Details */}
             <div className="grid grid-cols-2 gap-4 text-[11px]">
               <div>
-                <span className="text-[9px] uppercase font-bold text-slate-400 block mb-1">
-                  BILL TO
-                </span>
-                <strong className="text-xs font-bold text-slate-900 block">
-                  {selectedCustomer?.companyName || "ABC Retail Pvt. Ltd."}
-                </strong>
-                <span className="text-slate-500 block">
-                  Customer code: {selectedCustomer?.code || "—"}
-                </span>
-                <span className="text-slate-500 block truncate">
-                  {selectedCustomer?.billingAddress || "Customer billing address"}
-                </span>
+                <span className="text-[9px] uppercase font-bold text-slate-500 block mb-1">Customer details</span>
+                <strong className="text-xs font-bold text-slate-900 block">{selectedCustomer?.companyName || "Select a customer"}</strong>
+                <span className="text-slate-600 block">{selectedCustomer?.contactPerson}</span>
+                <span className="text-slate-600 block">{selectedCustomer?.billingAddress}</span>
+                {selectedCustomer?.phone && <span className="text-slate-600 block">Mobile: {selectedCustomer.phone}</span>}
+                {selectedCustomer?.gstin && <span className="text-slate-600 block">GSTIN: {selectedCustomer.gstin}</span>}
               </div>
 
               <div className="space-y-1 text-right">
                 <div className="flex justify-between sm:justify-end gap-2">
-                  <span className="text-slate-400">Date:</span>
+                  <span className="text-slate-500">Invoice date:</span>
                   <span className="font-semibold text-slate-700">{issueDate}</span>
                 </div>
-                <div className="flex justify-between sm:justify-end gap-2">
-                  <span className="text-slate-400">Due:</span>
-                  <span className="font-semibold text-slate-700">{dueDate}</span>
-                </div>
-                <div className="flex justify-between sm:justify-end gap-2">
-                  <span className="text-slate-400">Project:</span>
-                  <span className="font-semibold text-slate-700">
-                    {selectedProject?.code || "PRJ-0001"}
-                  </span>
-                </div>
+                <span className="text-slate-600">Invoice number assigned on issue</span>
               </div>
             </div>
 
-            {/* Line Items Table with Dark Navy Header */}
-            <div className="rounded-xl overflow-hidden border border-slate-100">
+            <div className="overflow-hidden border border-slate-300">
               <table className="w-full text-[11px] text-left">
-                <thead className="bg-[#0B1F40] text-white font-semibold">
+                <thead className="bg-[#E5EDFF] text-[#17212b] font-semibold">
                   <tr>
-                    <th className="py-2 px-3">Description</th>
+                    <th className="border-r border-slate-300 py-2 px-3">Service Description</th>
+                    <th className="border-r border-slate-300 py-2 px-2 text-right">Rate</th>
+                    <th className="border-r border-slate-300 py-2 px-2 text-center">Qty</th>
                     <th className="py-2 px-2 text-right">Amount</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {items.map((item, idx) => (
                     <tr key={idx} className="hover:bg-slate-50/50">
-                      <td className="py-2 px-3 text-slate-700">
-                        <span className="font-medium">{item.description}</span>
-                        <span className="text-[10px] text-slate-400 block">
-                          {item.timeline} · Qty {item.quantity}
-                        </span>
-                      </td>
-                      <td className="py-2 px-3 text-right font-mono font-bold text-slate-800">
-                        ₹{(item.rate * item.quantity).toLocaleString("en-IN")}
-                      </td>
+                      <td className="border-r border-slate-200 py-2 px-3 text-slate-700">{item.description || "Service description"}</td>
+                      <td className="border-r border-slate-200 py-2 px-2 text-right font-mono text-slate-700">{formatIndianRupees(item.rate)}</td>
+                      <td className="border-r border-slate-200 py-2 px-2 text-center text-slate-700">{item.quantity}</td>
+                      <td className="py-2 px-2 text-right font-mono font-bold text-slate-800">{formatIndianRupees(getLineNet(item))}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -962,48 +735,40 @@ export default function NewInvoiceWorkspacePage() {
             </div>
 
             {/* Summary Block */}
-            <div className="space-y-1.5 text-[11px] pt-1 border-t border-slate-100">
-              <div className="flex justify-between text-slate-500">
-                <span>Invoice total</span>
-                <span className="font-mono font-bold text-slate-800">
-                  ₹{invoiceTotal.toLocaleString("en-IN")}
-                </span>
-              </div>
-              {advanceApplied > 0 && (
-                <div className="flex justify-between text-slate-500">
-                  <span>Advance applied</span>
-                  <span className="font-mono font-bold text-emerald-600">
-                    -₹{advanceApplied.toLocaleString("en-IN")}
-                  </span>
-                </div>
-              )}
+            <div className="ml-auto w-full max-w-xs space-y-1.5 border border-slate-300 p-3 text-[11px]">
+              <div className="flex justify-between text-slate-600"><span>Subtotal</span><span className="font-mono">{formatIndianRupees(subtotal)}</span></div>
+              {discount > 0 && <div className="flex justify-between text-slate-600"><span>Discount</span><span className="font-mono">-{formatIndianRupees(discount)}</span></div>}
+              {gstMode !== "NONE" && <>
+                <div className="flex justify-between text-slate-600"><span>{gstMode === "INTER_STATE" ? `IGST (${gstRatePercent}%)` : `CGST (${gstRatePercent / 2}%)`}</span><span className="font-mono">{formatIndianRupees(gstMode === "INTER_STATE" ? gstAmount : Math.floor(gstAmount / 2))}</span></div>
+                {gstMode === "INTRA_STATE" && <div className="flex justify-between text-slate-600"><span>SGST ({gstRatePercent / 2}%)</span><span className="font-mono">{formatIndianRupees(gstAmount - Math.floor(gstAmount / 2))}</span></div>}
+              </>}
+              <div className="flex justify-between border-t border-slate-300 pt-1.5 text-sm font-bold text-[#17212b]"><span>Total</span><span className="font-mono text-[#124BFF]">{formatIndianRupees(invoiceTotal)}</span></div>
             </div>
 
-            {/* Balance Payable Highlight Box matching reference */}
-            <div className="bg-[#EEF4FF] rounded-xl p-4 flex items-center justify-between border border-blue-100/70">
-              <div>
-                <strong className="block text-xs font-bold text-[#124BFF] uppercase tracking-wider">
-                  Balance payable
-                </strong>
-                <span className="text-[10px] text-slate-500 block mt-0.5">
-                  {numberToIndianRupeesWords(balancePayable)}
-                </span>
-              </div>
-              <div className="text-xl sm:text-2xl font-black font-mono text-[#124BFF]">
-                ₹{balancePayable.toLocaleString("en-IN")}
-              </div>
-            </div>
+            <div className="border border-slate-300 px-3 py-2 text-[10px] text-slate-700"><strong>Total amount (in words):</strong> INR {numberToIndianRupeesWords(invoiceTotal)}</div>
 
             {/* Payment Details & Signatory */}
-            <div className="pt-2 border-t border-slate-100 text-[10px] text-slate-500 space-y-1">
-              <strong className="text-slate-800 block text-[11px]">Payment details</strong>
-              <p>Bank: HDFC Bank Ltd. · A/C: 50200012345678 · IFSC: HDFC0000123</p>
-              <p>UPI VPA: cenexa@hdfcbank</p>
+            <div className="grid grid-cols-2 border border-slate-300 text-[10px] text-slate-600">
+              <div className="space-y-1 border-r border-slate-300 p-3">
+                <strong className="block text-[11px] text-slate-800">Bank details</strong>
+                {companySettings?.bankAccountHolder && <p>Account name: {companySettings.bankAccountHolder}</p>}
+                {companySettings?.bankName && <p>Bank: {companySettings.bankName}</p>}
+                {companySettings?.accountNumber && <p>Account number: {companySettings.accountNumber}</p>}
+                {companySettings?.ifscCode && <p>IFSC: {companySettings.ifscCode}</p>}
+                {companySettings?.upiId && <p>UPI ID: {companySettings.upiId}</p>}
+                {!companySettings?.bankName && !companySettings?.accountNumber && !companySettings?.upiId && <p>Bank details are not configured.</p>}
+              </div>
+              <div className="flex min-h-24 flex-col justify-between p-3">
+                <strong className="text-[11px] text-slate-800">For {companySettings?.legalName || companySettings?.companyName || "Cenexa Systems"}</strong>
+                <span className="self-end">Authorised Signatory</span>
+              </div>
             </div>
 
             {/* Footer */}
-            <div className="pt-3 border-t border-slate-100 text-center text-[10px] text-slate-400">
-              Thank you for choosing Cenexa Systems.
+            {previewError && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-2 text-xs text-rose-800">{previewError}</p>}
+            {previewError && <button type="button" onClick={handlePreviewInvoice} className="text-xs font-semibold text-[#124BFF]">Retry preview</button>}
+            <div className="border-t border-slate-300 pt-2 text-center text-[10px] text-slate-500">
+              {notes || "Thank you for choosing Cenexa Systems."}
             </div>
 
             <DynamicCustomFields
@@ -1015,6 +780,41 @@ export default function NewInvoiceWorkspacePage() {
           </div>
         </div>
       </div>
+      {createdInvoice && (() => {
+        const customer = customers.find((entry) => entry.id === createdInvoice.customerId);
+        const whatsapp = buildWhatsAppUrl(customer?.phone, invoiceWhatsAppMessage({
+          customerName: customer?.companyName || createdInvoice.customerName || "Customer",
+          invoiceNumber: createdInvoice.invoiceNumber,
+          amountPaise: createdInvoice.totalPaise,
+          balancePaise: createdInvoice.balancePaise,
+          status: createdInvoice.status,
+          description: createdInvoice.items.map((item) => item.description).filter(Boolean).slice(0, 2).join(", "),
+          issueDate: createdInvoice.issueDate,
+        }));
+        return <div className="fixed inset-0 z-[100] grid place-items-center bg-slate-950/45 p-4" role="presentation">
+          <section role="dialog" aria-modal="true" aria-labelledby="invoice-created-title" className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl sm:p-7">
+            <div className="mb-4 text-center">
+              <div className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-full bg-emerald-100 text-emerald-700"><FileCheck size={25} /></div>
+              <h2 id="invoice-created-title" className="text-xl font-bold text-[#17212b]">Invoice created successfully</h2>
+              <p className="mt-1 text-sm text-slate-600">Your invoice is ready to view, download or share.</p>
+            </div>
+            <dl className="space-y-3 rounded-xl bg-slate-50 p-4 text-sm">
+              <div className="flex justify-between gap-4"><dt className="text-slate-600">Invoice number</dt><dd className="font-semibold text-slate-900">{createdInvoice.invoiceNumber}</dd></div>
+              <div className="flex justify-between gap-4"><dt className="text-slate-600">Customer</dt><dd className="text-right font-semibold text-slate-900">{customer?.companyName || createdInvoice.customerName}</dd></div>
+              <div className="flex justify-between gap-4"><dt className="text-slate-600">Invoice date</dt><dd className="font-semibold text-slate-900">{createdInvoice.issueDate}</dd></div>
+              <div className="flex justify-between gap-4 border-t border-slate-200 pt-3"><dt className="text-slate-600">Total invoice value</dt><dd className="text-lg font-bold text-[#17212b]">{formatIndianRupees(createdInvoice.totalPaise / 100)}</dd></div>
+              <div className="flex justify-between gap-4"><dt className="text-slate-600">Payment status</dt><dd className="font-semibold text-slate-900">{createdInvoice.status === "PAID" ? "Fully paid" : createdInvoice.paidPaise > 0 ? "Partially paid" : "Unpaid"}</dd></div>
+            </dl>
+            <div className="mt-4 grid gap-2 sm:grid-cols-2">
+              <a href={`/api/admin/invoices/${encodeURIComponent(createdInvoice.id)}/pdf`} download={`Invoice-${createdInvoice.invoiceNumber}.pdf`} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50"><Download size={16} /> Download Invoice</a>
+              <a href={`/api/admin/invoices/${encodeURIComponent(createdInvoice.id)}/pdf`} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50"><Receipt size={16} /> View Invoice</a>
+              {whatsapp ? <a href={whatsapp} target="_blank" rel="noreferrer" className="sm:col-span-2 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white hover:bg-emerald-700">Send via WhatsApp</a> : <p role="status" className="sm:col-span-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">A valid customer WhatsApp number is not available. Update the customer contact to share the invoice.</p>}
+            </div>
+            {whatsapp && <p className="mt-3 text-center text-xs leading-5 text-slate-600">WhatsApp click-to-chat cannot attach a PDF. Download the invoice above, then attach it in WhatsApp before sending.</p>}
+            <button type="button" onClick={() => router.push("/admin/finance/invoices")} className="mt-4 w-full text-sm font-semibold text-slate-500 hover:text-slate-900">Return to Billing &amp; Invoices</button>
+          </section>
+        </div>;
+      })()}
     </div>
   );
 }

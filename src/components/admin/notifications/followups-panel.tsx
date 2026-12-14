@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { PhoneCall, Calendar, Save, Clock, CreditCard } from "lucide-react";
+import { PhoneCall, Calendar, Save, Clock, CreditCard, MessageCircle } from "lucide-react";
 import {
   SystemAlert,
   PaymentFollowupRecord,
@@ -11,6 +11,7 @@ import {
   updateNotificationState,
 } from "@/lib/data/alerts";
 import { formatPaise } from "@/types/admin";
+import { buildWhatsAppUrl, paymentReminderWhatsAppMessage } from "@/lib/admin-controls/whatsapp";
 
 export function PaymentFollowupsPanel({
   alerts,
@@ -47,24 +48,41 @@ export function PaymentFollowupsPanel({
       }
     : undefined;
   const selectedAlert = alerts.find((a) => a.id === selectedKey) || alerts[0] || customerAlert;
+  const whatsappReminderUrl = selectedAlert?.customerPhone && selectedAlert.amountPaise && selectedAlert.dueDate
+    ? buildWhatsAppUrl(
+        selectedAlert.customerPhone,
+        paymentReminderWhatsAppMessage({
+          customerName: selectedAlert.customerName || "Customer",
+          invoiceNumber: selectedAlert.category === "OVERDUE_INVOICE" || selectedAlert.category === "UPCOMING_DUE"
+            ? selectedAlert.reminderReference
+            : undefined,
+          obligationReference: selectedAlert.reminderReference,
+          referenceLabel: selectedAlert.category === "EMI_INSTALMENT" ? "EMI Plan" : "Advance",
+          balancePaise: selectedAlert.amountPaise,
+          dueDate: selectedAlert.dueDate,
+          instalmentNumber: selectedAlert.instalmentNumber,
+        }),
+      )
+    : null;
 
-  const loadHistory = async (key?: string) => {
+  const loadHistory = useCallback(async (key?: string) => {
     try {
       const rows = await getPaymentFollowups(key || undefined);
       setHistory(rows);
     } catch {
       // Handled silently if none
     }
-  };
+  }, []);
+  const selectedAlertId = selectedAlert?.id;
 
   useEffect(() => {
-    if (selectedAlert) {
-      setSelectedKey(selectedAlert.id);
-      loadHistory(selectedAlert.id);
+    if (selectedAlertId) {
+      setSelectedKey(selectedAlertId);
+      void loadHistory(selectedAlertId);
     } else {
-      loadHistory();
+      void loadHistory();
     }
-  }, [alerts.length]);
+  }, [selectedAlertId, loadHistory]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -207,6 +225,18 @@ export function PaymentFollowupsPanel({
 
         {selectedAlert && (
           <div className="flex flex-wrap gap-2 pt-2">
+            {whatsappReminderUrl ? (
+              <a
+                href={whatsappReminderUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+              >
+                <MessageCircle size={12} /> Send WhatsApp reminder
+              </a>
+            ) : selectedAlert.customerId && selectedAlert.dueDate && (
+              <span className="self-center text-[11px] text-slate-500">No valid customer mobile is configured for WhatsApp.</span>
+            )}
             <button
               type="button"
               onClick={async () => {

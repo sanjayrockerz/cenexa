@@ -2,8 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { verifyAdminApiRequest } from "@/lib/auth/verify-admin-api";
 import { getInvoiceById } from "@/lib/data/invoices";
 import { generateInvoicePdf } from "@/lib/pdf/invoice-pdf";
+import { generateInvoicePdf as generateLegacyInvoicePdf } from "@/lib/pdf/invoice-pdf-legacy";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchCompanyLogoBytes } from "@/lib/pdf/logo-helper";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import sharp from "sharp";
 
 export const dynamic = "force-dynamic";
 
@@ -36,16 +40,32 @@ export async function GET(
       const { data: settings } = await adminDb.from("agency_settings").select("logo_path").limit(1).maybeSingle();
       logoPath = (settings as { logo_path?: string | null } | null)?.logo_path || "";
     }
-    const logoBytes =
+    let logoBytes =
       adminDb && logoPath
         ? await fetchCompanyLogoBytes(adminDb as unknown as Parameters<typeof fetchCompanyLogoBytes>[0], logoPath)
         : undefined;
+    if (!logoBytes) {
+      try {
+        logoBytes = new Uint8Array(await readFile(path.join(process.cwd(), "public", "images", "cenexa-horizontal.png")));
+      } catch {
+        return NextResponse.json({ error: "The approved Cenexa logo is not configured. Add the company logo before generating the invoice." }, { status: 503 });
+      }
+    }
+    // Invoice PDFs embed a PNG with preserved aspect ratio; uploaded JPEG logos are normalized here.
+    try { logoBytes = new Uint8Array(await sharp(Buffer.from(logoBytes)).png().toBuffer()); }
+    catch { return NextResponse.json({ error: "The configured Cenexa logo could not be read. Check the company logo asset." }, { status: 503 }); }
 
-    const pdfBytes = await generateInvoicePdf({
+    const invoiceInput = {
       ...invoice,
       projectReference: projectRef.data ? `${projectRef.data.code} · ${projectRef.data.name}` : undefined,
       agreementReference: agreementRef.data?.agreement_code ? String(agreementRef.data.agreement_code) : undefined,
-    }, logoBytes);
+    };
+    const formatVersion = String((invoice.companySnapshot as Record<string, unknown> | undefined)?.documentFormatVersion || "");
+    // Existing issued documents retain their historic rendering. The new format is opt-in through the
+    // immutable snapshot written at issue time, not a date heuristic that can rewrite old records.
+    const pdfBytes = formatVersion === "CENEXA_A4_RECTANGULAR_V1"
+      ? await generateInvoicePdf(invoiceInput, logoBytes)
+      : await generateLegacyInvoicePdf(invoiceInput, logoBytes);
 
     return new NextResponse(Buffer.from(pdfBytes), {
       status: 200,

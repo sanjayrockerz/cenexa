@@ -1,4 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import sharp from "sharp";
 import { verifyAdminApiRequest } from "@/lib/auth/verify-admin-api";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchCompanyLogoBytes } from "@/lib/pdf/logo-helper";
@@ -35,7 +38,9 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
     ]);
     const cfg = (settings || {}) as Record<string, unknown>;
     const companyAddress = [cfg.address_line1, cfg.address_line2, cfg.address_city, cfg.address_state, cfg.address_pincode].filter(Boolean).map(String).join(", ");
-    const logo = cfg.logo_path ? await fetchCompanyLogoBytes(db as never, String(cfg.logo_path)) : undefined;
+    let logo = cfg.logo_path ? await fetchCompanyLogoBytes(db as never, String(cfg.logo_path)) : undefined;
+    if (!logo) logo = new Uint8Array(await readFile(path.join(process.cwd(), "public", "images", "cenexa-horizontal.png")));
+    logo = new Uint8Array(await sharp(Buffer.from(logo)).png().toBuffer());
     const linkedDocument = invoice ? `Invoice ${invoice.invoice_number}` : advance ? `Advance ${advance.advance_number}` : undefined;
     const remaining = invoice ? Number(invoice.balance_paise) : advance ? Number(advance.balance_paise) : undefined;
     const bytes = await generatePaymentReceiptPdf({
