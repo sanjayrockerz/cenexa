@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
 import { formatPaise } from "@/types/admin";
 import { getFinancialReportsData } from "@/lib/data/dashboard-metrics";
@@ -10,6 +10,7 @@ import { Banknote, BriefcaseBusiness, FileText, Lock, TrendingUp, Wallet } from 
 import { ReportExportControls } from "@/components/admin/report-export-controls";
 import { downloadReport, type ReportFormat } from "@/lib/admin-controls/report-export";
 import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
+import { displayLabel } from "@/lib/admin-controls/display-labels";
 
 export default function ReportsPage() {
   const [division, setDivision] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
@@ -33,7 +34,7 @@ export default function ReportsPage() {
   }, [preset, fromDate, toDate]);
   const invalidDateRange = preset === "CUSTOM" && Boolean(fromDate && toDate && fromDate > toDate);
 
-  const loadReports = async (div: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT", range = dateRange) => {
+  const loadReports = useCallback(async (div: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT", range = dateRange) => {
     setError(null);
     setMfaRequired(false);
     setData(null);
@@ -53,13 +54,13 @@ export default function ReportsPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [dateRange]);
 
   useEffect(() => {
     if (invalidDateRange) return;
     const timer = window.setTimeout(() => loadReports(division, dateRange), 150);
     return () => window.clearTimeout(timer);
-  }, [division, dateRange.from, dateRange.to, invalidDateRange]);
+  }, [division, dateRange, invalidDateRange, loadReports]);
 
   const fin = data?.financial;
   const aging = data?.aging;
@@ -245,6 +246,20 @@ export default function ReportsPage() {
         </section>
 
         <section className="rounded-xl border border-slate-200 bg-white p-4">
+          <h2 className="text-sm font-bold text-[#0B1F40]">Expense distribution</h2>
+          <p className="mt-1 text-xs text-slate-500">Accrued costs for the selected period; payment settlements are not counted again.</p>
+          {(() => {
+            const rows = data.expenseBreakdown;
+            const total = rows.reduce((sum, row) => sum + row.amountPaise, 0);
+            const maximum = Math.max(1, ...rows.map((row) => row.amountPaise));
+            return rows.length === 0 ? <div className="mt-3 rounded-lg bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">No costs recorded in this period.</div> : <div className="mt-4 space-y-3">{rows.map((row, index) => <div key={row.category}>
+              <div className="mb-1 flex items-center justify-between gap-3 text-xs"><span className="text-slate-600">{displayLabel(row.category)}</span><strong className="shrink-0 tabular-nums text-slate-800">{formatPaise(row.amountPaise)} <span className="font-normal text-slate-500">· {total ? Math.round(row.amountPaise / total * 100) : 0}%</span></strong></div>
+              <div className="h-2 rounded-full bg-slate-100"><div className={`h-full rounded-full ${["bg-orange-500", "bg-violet-500", "bg-emerald-600", "bg-blue-600"][index % 4]}`} style={{ width: `${Math.max(row.amountPaise ? 2 : 0, row.amountPaise / maximum * 100)}%` }} /></div>
+            </div>)}</div>;
+          })()}
+        </section>
+
+        <section className="rounded-xl border border-slate-200 bg-white p-4">
           <h2 className="text-sm font-bold text-[#0B1F40]">Collections trend</h2>
           <p className="mt-1 text-xs text-slate-500">Actual receipts grouped by {chartGrouping} for the selected period</p>
           {groupedActivity.length === 0 || groupedActivity.every((point) => point.collectionsPaise === 0) ? <div className="flex min-h-[90px] items-center gap-3 rounded-lg bg-slate-50 px-4 py-3 text-sm text-slate-600"><span aria-hidden="true" className="grid h-9 w-9 place-items-center rounded-full bg-slate-200 text-slate-600"><Banknote size={17} /></span><span><strong className="block text-slate-800">No collections during this period</strong><span className="text-xs text-slate-500">Select a wider date range to view historical receipts.</span></span></div> : <div className="overflow-x-auto"><svg role="img" aria-label={`Collections trend by ${chartGrouping}`} viewBox={`0 0 ${Math.max(760, groupedActivity.length * 74 + 70)} 190`} className="h-48 min-w-full" style={{ width: `${Math.max(760, groupedActivity.length * 74 + 70)}px` }}>
@@ -253,8 +268,8 @@ export default function ReportsPage() {
         </section>
 
         <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-          <div><h3 className="text-sm font-bold text-[#0B1F40]">Division comparison</h3><p className="mt-1 text-[11px] text-slate-500">Invoice value and collections for the selected period.</p></div>
-          {(() => { const rows = [{ name: "Web Development", data: webDev, color: "bg-blue-600" }, { name: "Digital Marketing", data: digitalMkt, color: "bg-violet-600" }]; const max = Math.max(1, ...rows.map(({ data: value }) => Math.max(value?.totalInvoicedPaise || 0, value?.totalCollectedPaise || 0))); return <div className="space-y-4">{rows.map(({ name, data: value, color }) => <div key={name}><p className="mb-2 text-xs font-semibold text-slate-700">{name}</p><div className="space-y-2 text-[11px]"><div className="grid grid-cols-[78px_1fr_auto] items-center gap-2"><span className="text-slate-500">Invoiced</span><div className="h-2 rounded-full bg-slate-100"><div className={`h-full rounded-full ${color}`} style={{ width: `${Math.max(value?.totalInvoicedPaise ? 2 : 0, (value?.totalInvoicedPaise || 0) / max * 100)}%` }} /></div><strong className="tabular-nums text-slate-800">{value ? formatPaise(value.totalInvoicedPaise) : "—"}</strong></div><div className="grid grid-cols-[78px_1fr_auto] items-center gap-2"><span className="text-slate-500">Collected</span><div className="h-2 rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-600" style={{ width: `${Math.max(value?.totalCollectedPaise ? 2 : 0, (value?.totalCollectedPaise || 0) / max * 100)}%` }} /></div><strong className="tabular-nums text-slate-800">{value ? formatPaise(value.totalCollectedPaise) : "—"}</strong></div></div></div>)}</div>; })()}
+          <div><h3 className="text-sm font-bold text-[#0B1F40]">Division comparison</h3><p className="mt-1 text-[11px] text-slate-500">Invoice value, accrued costs and contribution for the selected period.</p></div>
+          {(() => { const rows = [{ name: "Web Development", data: webDev }, { name: "Digital Marketing", data: digitalMkt }]; const values = rows.flatMap(({ data: value }) => value ? [value.totalInvoicedPaise, value.totalExpensesPaise + value.totalPayrollAccruedPaise + value.totalReferralAccruedPaise, value.netProfitPaise] : [0]); const max = Math.max(1, ...values); const metrics = [{ label: "Invoice value", color: "bg-blue-600", amount: (value: NonNullable<typeof webDev>) => value.totalInvoicedPaise }, { label: "Accrued costs", color: "bg-orange-500", amount: (value: NonNullable<typeof webDev>) => value.totalExpensesPaise + value.totalPayrollAccruedPaise + value.totalReferralAccruedPaise }, { label: "Contribution", color: "bg-emerald-600", amount: (value: NonNullable<typeof webDev>) => value.netProfitPaise }]; return <div className="space-y-4">{rows.map(({ name, data: value }) => <div key={name}><p className="mb-2 text-xs font-semibold text-slate-700">{name}</p><div className="space-y-2 text-[11px]">{metrics.map((metric) => { const amount = value ? metric.amount(value) : 0; return <div key={metric.label} className="grid grid-cols-[82px_minmax(40px,1fr)_auto] items-center gap-2"><span className="text-slate-500">{metric.label}</span><div className="h-2 rounded-full bg-slate-100"><div className={`h-full rounded-full ${metric.color}`} style={{ width: `${Math.max(amount > 0 ? 2 : 0, Math.abs(amount) / max * 100)}%` }} /></div><strong className={`tabular-nums ${amount < 0 ? "text-rose-700" : "text-slate-800"}`}>{value ? formatPaise(amount) : "—"}</strong></div>; })}</div></div>)}</div>; })()}
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">

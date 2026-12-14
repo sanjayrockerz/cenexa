@@ -2,7 +2,7 @@
 
 import { AdminDialog } from "@/components/admin/admin-dialog";
 
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
 import { formatPaise, rupeesToPaise, ReferralPartnerEntity, CustomerEntity } from "@/types/admin";
 import {
@@ -24,6 +24,47 @@ import { downloadReport, type ReportFormat } from "@/lib/admin-controls/report-e
 import { displayLabel } from "@/lib/admin-controls/display-labels";
 import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
 
+async function withTimeout<T>(promise: Promise<T>, label: string, timeoutMs = 15000): Promise<T> {
+  let timer: number | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = window.setTimeout(() => reject(new Error(`${label} timed out. Retry to load the latest data.`)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) window.clearTimeout(timer);
+  }
+}
+
+function ReferralMonthlyChart({
+  rows,
+  loading,
+  error,
+  onRetry,
+}: {
+  rows: ReferralMonthlySummary[];
+  loading: boolean;
+  error: string;
+  onRetry: () => void;
+}) {
+  if (loading) return <div role="status" className="rounded-lg bg-slate-50 px-3 py-5 text-center text-xs text-slate-500">Loading referral activity…</div>;
+  if (error) return <div className="flex flex-wrap items-center justify-center gap-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-4 text-center text-xs text-rose-800"><span role="alert">{error}</span><button type="button" onClick={onRetry} className="rounded-md border border-rose-300 bg-white px-3 py-1.5 font-semibold hover:bg-rose-100">Retry</button></div>;
+  if (rows.length === 0) return <div className="rounded-lg bg-slate-50 px-3 py-5 text-center text-xs text-slate-500">No eligible commission receipts yet.</div>;
+
+  const visibleRows = rows.slice(0, 8).reverse();
+  const max = Math.max(1, ...visibleRows.flatMap((row) => [row.earnedPaise, row.paidPaise]));
+  return <div className="overflow-x-auto pb-1"><div className="grid min-w-[520px] grid-cols-4 gap-3 sm:grid-cols-8">{visibleRows.map((row) => <div key={row.month} className="flex min-w-0 flex-col items-center gap-2" aria-label={`${row.month}: commission earned ${formatPaise(row.earnedPaise)}, paid out ${formatPaise(row.paidPaise)}`}>
+    <div className="flex h-28 w-full items-end justify-center gap-1.5 rounded-lg bg-slate-50 px-2 pt-2" role="img" aria-label={`${row.month} referral performance chart`}>
+      <div title={`Earned ${formatPaise(row.earnedPaise)}`} className="w-3.5 rounded-t bg-violet-600 sm:w-5" style={{ height: `${Math.max(row.earnedPaise > 0 ? 5 : 0, row.earnedPaise / max * 100)}%` }} />
+      <div title={`Paid ${formatPaise(row.paidPaise)}`} className="w-3.5 rounded-t bg-emerald-600 sm:w-5" style={{ height: `${Math.max(row.paidPaise > 0 ? 5 : 0, row.paidPaise / max * 100)}%` }} />
+    </div>
+    <span className="text-center text-[10px] font-medium text-slate-600">{row.month}</span>
+    <span className="sr-only">Earned {formatPaise(row.earnedPaise)}; Paid {formatPaise(row.paidPaise)}</span>
+  </div>)}</div></div>;
+}
+
 export default function ReferralsPage() {
   const [partners, setPartners] = useState<ReferralPartnerEntity[]>([]);
   const [partnerPage, setPartnerPage] = useState<ReferralPartnerEntity[]>([]);
@@ -41,7 +82,8 @@ export default function ReferralsPage() {
   const listRequest = useRef(0);
   const [customers, setCustomers] = useState<CustomerEntity[]>([]);
   const [loading, setLoading] = useState(true);
-  const [summaryLoaded, setSummaryLoaded] = useState(false);
+  const [summaryLoading, setSummaryLoading] = useState(true);
+  const [summaryError, setSummaryError] = useState("");
   const [monthlySummary, setMonthlySummary] = useState<ReferralMonthlySummary[]>([]);
   const [actionError, setActionError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -50,7 +92,7 @@ export default function ReferralsPage() {
     try { return { range: normalizeAdminDateRange(datePreset, new Date(), { from: dateFrom, to: dateTo }), error: "" }; }
     catch (error) { return { range: {}, error: error instanceof Error ? error.message : "Invalid date range." }; }
   }, [datePreset, dateFrom, dateTo]);
-  const fetchPartnerPage = async () => {
+  const fetchPartnerPage = useCallback(async () => {
     const request = ++listRequest.current;
     if (dateRange.error) { setListError(dateRange.error); setListLoading(false); return; }
     if (query !== debouncedQuery) { setListLoading(true); return; }
@@ -62,10 +104,10 @@ export default function ReferralsPage() {
       setPartnerPage(result.partners); setTotal(result.total); setTotalPages(result.totalPages); setListError("");
     } catch (error) { if (request === listRequest.current) setListError(error instanceof Error ? error.message : "Unable to load referral partners."); }
     finally { if (request === listRequest.current) setListLoading(false); }
-  };
+  }, [dateRange, query, debouncedQuery, statusFilter, page]);
   useAdminRefresh(() => { void fetchPartnerPage(); void loadData().catch((error) => setActionError(error instanceof Error ? error.message : "Could not refresh referral totals.")); });
   useEffect(() => { const timer = window.setTimeout(() => setDebouncedQuery(query), 300); return () => window.clearTimeout(timer); }, [query]);
-  useEffect(() => { void fetchPartnerPage(); return () => { listRequest.current += 1; }; }, [query, debouncedQuery, statusFilter, dateRange, page]);
+  useEffect(() => { void fetchPartnerPage(); return () => { listRequest.current += 1; }; }, [fetchPartnerPage]);
 
   // Add Partner Modal
   const [isAddPartnerOpen, setIsAddPartnerOpen] = useState(false);
@@ -93,23 +135,38 @@ export default function ReferralsPage() {
   const pendingPartner = useRef<Parameters<typeof createReferralPartner>[0] | null>(null);
   const [partnerRequestStarted, setPartnerRequestStarted] = useState(false);
 
-  const loadData = async () => {
+  const loadMonthlyActivity = useCallback(async () => {
+    setSummaryLoading(true);
+    setSummaryError("");
+    try {
+      const summary = await withTimeout(getReferralMonthlySummary(), "Referral activity");
+      setMonthlySummary(summary);
+    } catch (error) {
+      setSummaryError(error instanceof Error ? error.message : "Could not load referral activity.");
+    } finally {
+      setSummaryLoading(false);
+    }
+  }, []);
+
+  const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [data, customerResult, summary] = await Promise.all([
-        getReferralPartners(),
-        getCustomers({ status: "ACTIVE", limit: 100 }),
-        getReferralMonthlySummary(),
+      const [data, customerResult] = await Promise.all([
+        withTimeout(getReferralPartners(), "Referral partners"),
+        withTimeout(getCustomers({ status: "ACTIVE", limit: 100 }), "Customer list"),
       ]);
       setPartners(data);
       setCustomers(customerResult.customers);
-      setMonthlySummary(summary);
-      setSummaryLoaded(true);
+      setActionError(null);
+      void loadMonthlyActivity();
       return data;
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "Could not load referral totals.");
+      throw error;
     } finally {
       setLoading(false);
     }
-  };
+  }, [loadMonthlyActivity]);
 
   useEffect(() => {
     loadData().then((data) => {
@@ -125,7 +182,7 @@ export default function ReferralsPage() {
     }).catch((error) => {
       setActionError(error instanceof Error ? error.message : "Could not load referral payout details.");
     });
-  }, []);
+  }, [loadData]);
 
   const handleCreatePartner = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -197,7 +254,7 @@ export default function ReferralsPage() {
       setPayoutRequestStarted(false);
       if (updated) setPartners((current) => current.map((p) => (p.id === updated.id ? updated : p)));
       void fetchPartnerPage();
-      void getReferralMonthlySummary().then((summary) => { setMonthlySummary(summary); setSummaryLoaded(true); }).catch(() => setSummaryLoaded(false));
+      void loadMonthlyActivity();
       setIsPayoutOpen(false);
       setSelectedPartnerId("");
       setPayoutNote("");
@@ -242,10 +299,10 @@ export default function ReferralsPage() {
         <button type="button" onClick={() => setIsAddPartnerOpen(true)} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#124BFF] px-3 font-bold text-xs text-white hover:bg-blue-700"><Plus size={14} />Add Partner</button>
       </>}
       stats={[
-        { label: "Active Partners", value: loading || !summaryLoaded ? "—" : String(partners.filter((partner) => partner.status === "ACTIVE").length), tone: "blue" as const, icon: <Users size={18} /> },
-        { label: "Commission Earned", value: loading || !summaryLoaded ? "—" : formatPaise(totalEarnedPaise), tone: "purple" as const, icon: <TrendingUp size={18} /> },
-        { label: "Paid Out", value: loading || !summaryLoaded ? "—" : formatPaise(totalPaidPaise), tone: "green" as const, icon: <Wallet size={18} /> },
-        { label: "Pending Payout", value: loading || !summaryLoaded ? "—" : formatPaise(totalBalancePaise), description: "Current partner balances", tone: "orange" as const, icon: <Clock3 size={18} /> },
+        { label: "Active Partners", value: loading ? "—" : String(partners.filter((partner) => partner.status === "ACTIVE").length), tone: "blue" as const, icon: <Users size={18} /> },
+        { label: "Commission Earned", value: loading ? "—" : formatPaise(totalEarnedPaise), tone: "purple" as const, icon: <TrendingUp size={18} /> },
+        { label: "Paid Out", value: loading ? "—" : formatPaise(totalPaidPaise), tone: "green" as const, icon: <Wallet size={18} /> },
+        { label: "Pending Payout", value: loading ? "—" : formatPaise(totalBalancePaise), description: "Current partner balances", tone: "orange" as const, icon: <Clock3 size={18} /> },
       ]}
     >
       <div className="space-y-4">
@@ -258,7 +315,7 @@ export default function ReferralsPage() {
 
         <section className="rounded-xl border border-slate-200 bg-white p-4">
           <div className="mb-3"><h2 className="text-sm font-bold text-[#0B1F40]">Commission activity</h2><p className="mt-1 text-[11px] text-slate-500">Earnings and payouts by month recorded; current balances are shown above.</p></div>
-          {!summaryLoaded ? <div role="status" className="rounded-lg bg-slate-50 px-3 py-5 text-center text-xs text-slate-500">{loading ? "Loading referral activity…" : "Referral activity is unavailable."}</div> : monthlySummary.length === 0 ? <div className="rounded-lg bg-slate-50 px-3 py-5 text-center text-xs text-slate-500">No eligible commission receipts yet.</div> : <div className="space-y-3">{(() => { const max = Math.max(1, ...monthlySummary.flatMap((row) => [row.earnedPaise, row.paidPaise])); return monthlySummary.slice(-8).map((row) => <div key={row.month} className="grid grid-cols-[68px_1fr] items-center gap-3 text-[11px]"><span className="font-medium text-slate-600">{row.month}</span><div className="space-y-1.5"><div className="flex items-center gap-2"><span className="w-[42px] text-slate-500">Earned</span><div className="h-2 flex-1 rounded-full bg-slate-100"><div className="h-full rounded-full bg-violet-600" style={{ width: `${row.earnedPaise / max * 100}%` }} /></div><strong className="w-24 text-right tabular-nums">{formatPaise(row.earnedPaise)}</strong></div><div className="flex items-center gap-2"><span className="w-[42px] text-slate-500">Paid</span><div className="h-2 flex-1 rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-600" style={{ width: `${row.paidPaise / max * 100}%` }} /></div><strong className="w-24 text-right tabular-nums">{formatPaise(row.paidPaise)}</strong></div></div></div>); })()}</div>}
+          <ReferralMonthlyChart rows={monthlySummary} loading={summaryLoading} error={summaryError} onRetry={() => void loadMonthlyActivity()} />
           <div className="mt-3 flex gap-4 border-t border-slate-100 pt-3 text-[11px] text-slate-500"><span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-violet-600" />Commission earned</span><span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-emerald-600" />Paid out</span></div>
         </section>
 

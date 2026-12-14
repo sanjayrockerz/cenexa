@@ -21,6 +21,7 @@ import { getWorkerPayrollLedger, getWorkerPayrollSummaries } from "./payroll";
 import { getReferralCommissionEvents, getReferralPayouts } from "./referrals";
 import { formatPaise } from "@/types/admin";
 import { reconcileFinancialMovements } from "./financial-movements";
+import { aggregateFinancialCostBreakdown } from "@/lib/admin-controls/financial-cost-breakdown";
 import { timestampInBusinessRange, type AdminDateRange } from "@/lib/admin-controls/date-range";
 import { processedRefunds } from "@/lib/admin-controls/refund-status";
 
@@ -456,5 +457,11 @@ export async function getFinancialReportsData(
       webDev: withoutSourceData(webDev),
       digitalMkt: withoutSourceData(digitalMkt),
     },
+    expenseBreakdown: aggregateFinancialCostBreakdown(
+      financial.sourceData.expenses,
+      division,
+      financial.totalPayrollAccruedPaise,
+      financial.totalReferralAccruedPaise,
+    ),
   };
 }

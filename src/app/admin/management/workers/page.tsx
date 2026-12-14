@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo, useTransition, useRef } from "react";
+import { useState, useEffect, useMemo, useTransition, useRef, useCallback } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
 import { AdminDialog } from "@/components/admin/admin-dialog";
 import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
@@ -24,6 +24,7 @@ import { saveCustomFieldValues } from "@/lib/data/custom-fields";
 import { DynamicCustomFields } from "@/components/admin/custom-fields/dynamic-custom-fields";
 import { NumericInput } from "@/components/ui/numeric-input";
 import { orderPaymentMethods } from "@/lib/admin-controls/payment-methods";
+import { paymentMethodLabel, displayLabel } from "@/lib/admin-controls/display-labels";
 import {
   UserCheck,
   Lock,
@@ -34,6 +35,20 @@ import {
   CreditCard,
   Briefcase,
 } from "lucide-react";
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs = 20000): Promise<T> {
+  let timer: number | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = window.setTimeout(() => reject(new Error("Worker records are taking longer than expected. Refresh to retry.")), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) window.clearTimeout(timer);
+  }
+}
 
 export default function WorkersPage() {
   const [workers, setWorkers] = useState<WorkerEntity[]>([]);
@@ -78,19 +93,19 @@ export default function WorkersPage() {
     try { return { range: normalizeAdminDateRange(datePreset, new Date(), { from: dateFrom, to: dateTo }), error: "" }; }
     catch (error) { return { range: {}, error: error instanceof Error ? error.message : "Invalid date range." }; }
   }, [datePreset, dateFrom, dateTo]);
-  const fetchWorkers = async () => {
+  const fetchWorkers = useCallback(async () => {
     const request = ++requestId.current;
     setLoadingWorkers(true);
     if (dateRange.error) { setListError(dateRange.error); setLoadingWorkers(false); return; }
     try {
-      const [list, metrics] = await Promise.all([getWorkers({
+      const [list, metrics] = await withTimeout(Promise.all([getWorkers({
         query: debouncedQuery,
         division: divisionFilter,
         status: statusFilter,
         includeCompensation: true,
         dateFrom: dateRange.range.from,
         dateTo: dateRange.range.to,
-      }), getWorkerDirectoryMetrics()]);
+      }), getWorkerDirectoryMetrics()]));
       if (request !== requestId.current) return;
       setWorkers(list);
       setWorkerMetrics(metrics);
@@ -100,7 +115,7 @@ export default function WorkersPage() {
     } finally {
       if (request === requestId.current) setLoadingWorkers(false);
     }
-  };
+  }, [dateRange, debouncedQuery, divisionFilter, statusFilter]);
 
   useAdminRefresh(fetchWorkers);
 
@@ -112,7 +127,7 @@ export default function WorkersPage() {
   useEffect(() => {
     void fetchWorkers();
     return () => { requestId.current += 1; };
-  }, [debouncedQuery, divisionFilter, statusFilter, dateRange]);
+  }, [fetchWorkers]);
 
   const openCreateModal = () => {
     setEditingWorker(null);
@@ -420,7 +435,7 @@ export default function WorkersPage() {
                     <td className="py-3 px-3">
                       {w.compensation ? (
                         <span className="font-medium text-slate-700">
-                          {w.compensation.payoutMethod?.replace("_", " ") || "Not Configured"}
+                          {w.compensation.payoutMethod ? paymentMethodLabel(w.compensation.payoutMethod) : "Not Configured"}
                         </span>
                       ) : (
                         <span className="text-slate-400 text-[11px]">—</span>
@@ -436,7 +451,7 @@ export default function WorkersPage() {
                             : "bg-slate-100 text-slate-500 border-slate-200"
                         }`}
                       >
-                        {w.status}
+                        {displayLabel(w.status)}
                       </button>
                     </td>
                     <td className="py-3 px-3 text-right">
