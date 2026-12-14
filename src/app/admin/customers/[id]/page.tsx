@@ -26,6 +26,7 @@ import { getRefundsForExport } from "@/lib/data/refunds";
 import { getExpensesForExport, type ExtendedExpenseEntity } from "@/lib/data/expenses";
 import { getCalendarEvents } from "@/lib/data/calendar";
 import { getReferralPartners, type ExtendedReferralPartnerEntity } from "@/lib/data/referrals";
+import { getWorkerPayrollLedger } from "@/lib/data/payroll";
 import { getAuditLogs } from "@/lib/data/audit";
 import { customerCodeLabel, displayLabel, divisionLabel, paymentMethodLabel } from "@/lib/admin-controls/display-labels";
 import {
@@ -65,6 +66,7 @@ export default function CustomerDetailPage() {
   const [expenses, setExpenses] = useState<ExtendedExpenseEntity[]>([]);
   const [meetings, setMeetings] = useState<CalendarEventEntity[]>([]);
   const [referrals, setReferrals] = useState<ExtendedReferralPartnerEntity[]>([]);
+  const [projectPayroll, setProjectPayroll] = useState<Awaited<ReturnType<typeof getWorkerPayrollLedger>>>([]);
   const [ownershipHistory, setOwnershipHistory] = useState<Record<string, unknown>[]>([]);
   const [auditLogs, setAuditLogs] = useState<Array<Record<string, unknown>>>([]);
   const [activeTab, setActiveTab] = useState<TabKey>("OVERVIEW");
@@ -115,6 +117,7 @@ export default function CustomerDetailPage() {
           getExpensesForExport({ customerId: c.id }),
           getReferralPartners(c.id),
         ]);
+        const payrollRows = await getWorkerPayrollLedger({ projectIds: prjs.map((project) => project.id) });
         if (!active) return;
         const projectIds = new Set(prjs.map((p) => p.id));
         setProjects(prjs);
@@ -123,6 +126,7 @@ export default function CustomerDetailPage() {
         setRefunds(refs.filter((r) => r.customerId === c.id));
         setExpenses(exps.filter((e) => e.customerId === c.id || (e.projectId && projectIds.has(e.projectId))));
         setReferrals(refPartners.filter((rp) => rp.referredCustomerId === c.id));
+        setProjectPayroll(payrollRows);
         setLoadedTabs({ OVERVIEW: true, PROJECTS: true, INVOICES: true, PAYMENTS: true, EXPENSES: true, REFUNDS: true });
       } catch (error) {
         if (active) setLoadError(error instanceof Error ? error.message : "Customer details could not be loaded.");
@@ -213,7 +217,11 @@ export default function CustomerDetailPage() {
     .reduce((sum, payment) => sum + payment.amountPaise, 0);
   const processedRefunds = refunds.filter((refund) => refund.status === "PROCESSED");
   const issuedInvoices = invoices.filter((invoice) => invoice.status !== "CANCELLED" && invoice.status !== "DRAFT");
-  const customerContributionPaise = grossCollectionsPaise - processedRefunds.filter((refund) => refund.refundMode !== "CREDIT_NOTE").reduce((sum, refund) => sum + refund.refundAmountPaise, 0) - expenses.filter((expense) => expense.paymentStatus !== "REVERSED").reduce((sum, expense) => sum + expense.amountPaise, 0) - referrals.reduce((sum, referral) => sum + referral.earnedPaise, 0);
+  const cashRefundsPaise = processedRefunds.filter((refund) => refund.refundMode !== "CREDIT_NOTE").reduce((sum, refund) => sum + refund.refundAmountPaise, 0);
+  const customerDirectExpensesPaise = expenses.filter((expense) => expense.paymentStatus !== "REVERSED").reduce((sum, expense) => sum + expense.amountPaise, 0);
+  const contractorCostsPaise = projectPayroll.filter((entry) => entry.entryType === "PROJECT_COMPENSATION" || entry.entryType === "INCENTIVE_ACCRUAL").reduce((sum, entry) => sum + entry.amountPaise, 0);
+  const referralCostsPaise = referrals.reduce((sum, referral) => sum + referral.earnedPaise, 0);
+  const customerContributionPaise = grossCollectionsPaise - cashRefundsPaise - customerDirectExpensesPaise - contractorCostsPaise - referralCostsPaise;
   const outstandingPaise = invoices
     .filter((invoice) => invoice.status !== "CANCELLED" && invoice.status !== "DRAFT")
     .reduce((sum, invoice) => sum + invoice.balancePaise, 0);
@@ -359,7 +367,18 @@ export default function CustomerDetailPage() {
         <div className="rounded-xl bg-[#dfeaff] p-4"><p className="text-xs font-semibold text-slate-600">Invoices raised</p><p className="mt-2 text-2xl font-extrabold text-[#102447] tabular-nums">{issuedInvoices.length}</p><p className="mt-1 text-xs text-slate-600">Issued value · {formatPaise(issuedInvoices.reduce((sum, invoice) => sum + invoice.totalPaise, 0))}</p></div>
         <div className="rounded-xl bg-[#dcf5e8] p-4"><p className="text-xs font-semibold text-slate-600">Total collections</p><p className="mt-2 text-2xl font-extrabold text-[#102447] tabular-nums">{formatPaise(grossCollectionsPaise)}</p></div>
         <div className="rounded-xl bg-[#ffead9] p-4"><p className="text-xs font-semibold text-slate-600">Outstanding</p><p className="mt-2 text-2xl font-extrabold text-[#102447] tabular-nums">{formatPaise(outstandingPaise)}</p></div>
-        <div className="rounded-xl bg-[#eee3ff] p-4"><p className="text-xs font-semibold text-slate-600">Customer contribution</p><p className="mt-2 text-2xl font-extrabold text-[#102447] tabular-nums">{formatPaise(customerContributionPaise)}</p><p className="mt-1 text-xs text-slate-600">Collections less customer-linked costs</p></div>
+        <div className="rounded-xl bg-[#eee3ff] p-4"><p className="text-xs font-semibold text-slate-600">Customer contribution</p><p className="mt-2 text-2xl font-extrabold text-[#102447] tabular-nums">{formatPaise(customerContributionPaise)}</p><p className="mt-1 text-xs text-slate-600">Net collections less linked accrued costs</p></div>
+      </section>
+
+      <section className="rounded-xl border border-slate-200 bg-white p-4" aria-label="Customer cost breakdown">
+        <h2 className="text-sm font-bold text-[#0B1F40]">Customer-linked costs and refunds</h2>
+        <div className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+          <div><span className="block text-slate-500">Refunds</span><strong className="mt-1 block text-base tabular-nums text-[#102447]">{formatPaise(cashRefundsPaise)}</strong></div>
+          <div><span className="block text-slate-500">Direct expenses</span><strong className="mt-1 block text-base tabular-nums text-[#102447]">{formatPaise(customerDirectExpensesPaise)}</strong></div>
+          <div><span className="block text-slate-500">Contractor costs accrued</span><strong className="mt-1 block text-base tabular-nums text-[#102447]">{formatPaise(contractorCostsPaise)}</strong></div>
+          <div><span className="block text-slate-500">Referral commissions accrued</span><strong className="mt-1 block text-base tabular-nums text-[#102447]">{formatPaise(referralCostsPaise)}</strong></div>
+        </div>
+        <p className="mt-3 text-[11px] text-slate-500">Contractor costs use project compensation and incentive accrual entries. Payouts are excluded to prevent counting the same cost again.</p>
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-4" aria-label="Customer payment breakdown">

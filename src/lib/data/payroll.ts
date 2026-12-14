@@ -4,7 +4,6 @@ import { z } from "zod";
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { requireMfaStepUpIfEnrolled } from "@/lib/auth/mfa";
 import { recordAudit } from "./audit";
-import { generateNextCode } from "./code-seq";
 import { toBusinessTimestampBounds } from "@/lib/admin-controls/date-range";
 
 export interface WorkerCompConfigEntity {
@@ -296,9 +295,12 @@ export async function upsertWorkerCompensationConfig(
 export async function getWorkerPayrollLedger(options?: {
   workerId?: string;
   projectId?: string;
+  projectIds?: string[];
   division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT";
 }): Promise<WorkerPayrollEntryEntity[]> {
   const { supabase } = await requireAdminSession();
+  const filterProjectIds = [...new Set((options?.projectIds || []).filter(Boolean))];
+  if (options?.projectIds && filterProjectIds.length === 0) return [];
 
   let query = supabase
     .from("worker_payroll_ledger")
@@ -312,6 +314,9 @@ export async function getWorkerPayrollLedger(options?: {
   }
   if (options?.projectId) {
     query = query.eq("project_id", options.projectId);
+  }
+  if (filterProjectIds.length) {
+    query = query.in("project_id", filterProjectIds);
   }
   if (options?.division && options.division !== "COMBINED") {
     query = query.eq("business_division", options.division);
