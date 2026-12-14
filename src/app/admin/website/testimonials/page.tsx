@@ -2,9 +2,11 @@
 
 import { AdminDialog } from "@/components/admin/admin-dialog";
 
-import { useState, useEffect } from "react";
+import { useCallback, useState, useEffect } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
 import { NumericInput } from "@/components/ui/numeric-input";
+import { VideoTestimonialPlayer } from "@/components/video-testimonial-player";
+import { normalizeVideoUrl } from "@/lib/utils/video-source";
 import { VideoTestimonialEntity, WebsiteContentStatus } from "@/types/admin";
 import {
   getVideoTestimonials,
@@ -13,7 +15,6 @@ import {
   deleteVideoTestimonial,
 } from "@/lib/data/website-content";
 import {
-  Video,
   Plus,
   Play,
   Edit2,
@@ -27,7 +28,6 @@ import {
   Database,
   Upload,
   Copy,
-  FileVideo,
   Loader2,
 } from "lucide-react";
 
@@ -36,6 +36,8 @@ export default function WebsiteTestimonialsPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<WebsiteContentStatus | "ALL">("ALL");
   const [notice, setNotice] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
 
   // Video Player Preview Modal
   const [previewVideo, setPreviewVideo] = useState<VideoTestimonialEntity | null>(null);
@@ -97,17 +99,25 @@ export default function WebsiteTestimonialsPage() {
     }
   };
 
-  const loadData = async () => {
-    const list = await getVideoTestimonials({
-      status: statusFilter,
-      search: search.trim() || undefined,
-    });
-    setVideos(list);
-  };
+  const loadData = useCallback(async () => {
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const list = await getVideoTestimonials({
+        status: statusFilter,
+        search: search.trim() || undefined,
+      });
+      setVideos(list);
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : "Could not load video testimonials.");
+    } finally {
+      setIsLoading(false);
+    }
+  }, [search, statusFilter]);
 
   useEffect(() => {
-    loadData();
-  }, [search, statusFilter]);
+    void loadData();
+  }, [loadData]);
 
   const handleOpenAdd = () => {
     setSaveError(null);
@@ -150,13 +160,14 @@ export default function WebsiteTestimonialsPage() {
     setSaveError(null);
 
     try {
+    const videoUrl = normalizeVideoUrl(formData.videoUrl);
     if (editingVideo) {
       await updateVideoTestimonial(editingVideo.id, {
         customerName: formData.customerName,
         companyName: formData.companyName || undefined,
         videoTitle: formData.videoTitle,
         description: formData.description || undefined,
-        videoUrl: formData.videoUrl,
+        videoUrl,
         thumbnailUrl: formData.thumbnailUrl || undefined,
         videoDurationSeconds: Number(formData.videoDurationSeconds),
         displayOrder: Number(formData.displayOrder),
@@ -169,7 +180,7 @@ export default function WebsiteTestimonialsPage() {
         companyName: formData.companyName || undefined,
         videoTitle: formData.videoTitle,
         description: formData.description || undefined,
-        videoUrl: formData.videoUrl,
+        videoUrl,
         thumbnailUrl: formData.thumbnailUrl || undefined,
         videoDurationSeconds: Number(formData.videoDurationSeconds),
         displayOrder: Number(formData.displayOrder),
@@ -191,14 +202,14 @@ export default function WebsiteTestimonialsPage() {
     const nextStatus: WebsiteContentStatus = v.status === "PUBLISHED" ? "DRAFT" : "PUBLISHED";
     await updateVideoTestimonial(v.id, { status: nextStatus });
     setNotice(`Testimonial "${v.videoTitle}" changed to ${nextStatus}.`);
-    loadData();
+    await loadData();
   };
 
   const handleDelete = async (v: VideoTestimonialEntity) => {
     if (confirm(`Are you sure you want to delete "${v.videoTitle}"?`)) {
       await deleteVideoTestimonial(v.id);
       setNotice(`Deleted testimonial "${v.videoTitle}".`);
-      loadData();
+      await loadData();
     }
   };
 
@@ -297,8 +308,17 @@ export default function WebsiteTestimonialsPage() {
         </div>
 
         {/* Video Cards Grid */}
+        {loadError && (
+          <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+            <span>Video testimonials could not be loaded: {loadError}</span>
+            <button type="button" onClick={() => void loadData()} className="shrink-0 rounded-lg bg-white px-3 py-1.5 font-semibold text-rose-700 ring-1 ring-rose-200">Retry</button>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {videos.length === 0 ? (
+          {isLoading ? (
+            <div className="col-span-full rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500" role="status">Loading video testimonials…</div>
+          ) : loadError ? null : videos.length === 0 ? (
             <div className="col-span-full p-8 text-center bg-white rounded-xl border border-slate-200 text-slate-500 text-xs">
               No video testimonials found matching the current filters.
             </div>
@@ -415,27 +435,11 @@ export default function WebsiteTestimonialsPage() {
               </div>
 
               <div className="relative aspect-video bg-black flex items-center justify-center">
-                {previewVideo.videoUrl.includes("youtube") ? (
-                  <iframe
-                    src={previewVideo.videoUrl}
-                    title={previewVideo.videoTitle}
-                    className="w-full h-full border-0"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                    allowFullScreen
-                  />
-                ) : (
-                  <div className="p-8 text-center space-y-3">
-                    <Video size={40} className="mx-auto text-blue-400" />
-                    <p className="text-xs text-slate-300">
-                      External video URL:{" "}
-                      <span className="font-mono text-blue-300">{previewVideo.videoUrl}</span>
-                    </p>
-                  </div>
-                )}
+                <VideoTestimonialPlayer url={previewVideo.videoUrl} title={previewVideo.videoTitle} />
               </div>
 
               <div className="p-4 bg-slate-950/50 flex items-center justify-between text-xs text-slate-400">
-                <span>Safe preview player (sound muted by default)</span>
+                <span>Use the player controls to preview this video.</span>
                 <button
                   onClick={() => setPreviewVideo(null)}
                   className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-white font-medium"
@@ -509,7 +513,7 @@ export default function WebsiteTestimonialsPage() {
                     Upload Video File (MP4, WebM, MOV)
                   </label>
                   <p className="text-[11px] text-slate-500">
-                    Upload from your device. Supported up to 100MB. Automatically populates video link below.
+                    Upload MP4, WebM or MOV to Cenexa storage (up to 100MB), or paste a YouTube/Vimeo link below.
                   </p>
                   <label className="flex flex-col items-center justify-center border-2 border-dashed border-blue-200 hover:border-blue-400 bg-white rounded-lg p-3.5 cursor-pointer transition-colors">
                     <Upload size={18} className="text-blue-500 mb-1" />
@@ -519,7 +523,10 @@ export default function WebsiteTestimonialsPage() {
                     <input
                       type="file"
                       accept="video/mp4,video/webm,video/quicktime"
-                      onChange={handleFileUpload}
+                      onChange={(event) => {
+                        void handleFileUpload(event);
+                        event.currentTarget.value = "";
+                      }}
                       disabled={isUploading}
                       className="hidden"
                     />
@@ -543,8 +550,9 @@ export default function WebsiteTestimonialsPage() {
                     value={formData.videoUrl}
                     onChange={(e) => setFormData({ ...formData, videoUrl: e.target.value })}
                     className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    placeholder="https://... or uploaded storage CDN link"
+                    placeholder="YouTube, Vimeo or uploaded storage URL"
                   />
+                  <p className="mt-1 text-[11px] text-slate-500">You can paste a regular YouTube watch link, youtu.be link, Shorts URL, or Vimeo link. It will be converted to an embeddable player automatically.</p>
                 </div>
 
                 <div>

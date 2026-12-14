@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowRight, Play, Video, X } from "lucide-react";
 import { VideoTestimonialEntity } from "@/types/admin";
 import { getPublicSettings } from "@/lib/public-settings-client";
+import { VideoTestimonialPlayer } from "@/components/video-testimonial-player";
 
 type ReviewContent = { reviewsSectionVisible?: boolean; reviewImageUrl?: string; reviewImageAlt?: string; reviewImageWidth?: number; reviewImageHeight?: number; googleReviewWriteUrl?: string; googleReviewsViewUrl?: string };
 
@@ -196,13 +197,7 @@ export function VideoTestimonialsSection() {
               </button>
             </div>
             <div className="relative aspect-video w-full bg-black">
-              <iframe
-                src={`${activeVideo.url}?autoplay=1&mute=0`}
-                title={activeVideo.title}
-                className="w-full h-full border-0"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-              />
+              <VideoTestimonialPlayer url={activeVideo.url} title={activeVideo.title} autoPlay />
             </div>
           </div>
         </div>

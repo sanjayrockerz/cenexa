@@ -40,8 +40,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const fileExt = file.name.split(".").pop() || "mp4";
-    const fileName = `testimonial-${Date.now()}-${Math.random().toString(36).substring(2, 8)}.${fileExt}`;
+    const fileExtByType: Record<string, string> = {
+      "video/mp4": "mp4",
+      "video/webm": "webm",
+      "video/quicktime": "mov",
+    };
+    const fileExt = fileExtByType[file.type];
+    const fileName = `testimonial-${crypto.randomUUID()}.${fileExt}`;
 
     // 1. If Supabase configured, upload to storage bucket
     if (isSupabaseAdminConfigured()) {
@@ -53,7 +58,8 @@ export async function POST(request: NextRequest) {
             .from("testimonials")
             .upload(fileName, buffer, {
               contentType: file.type,
-              upsert: true,
+              cacheControl: "3600",
+              upsert: false,
             });
 
           if (!error && data) {
