@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { KeyRound, Shield, UserCheck, UserX, Mail } from "lucide-react";
 import { WorkerEntity } from "@/types/admin";
 import {
@@ -56,8 +57,8 @@ export function WorkerAccountsPanel({ workers }: { workers: WorkerEntity[] }) {
         temporaryPassword: password,
         permissions: {
           canViewProjects: true,
-          canViewLeads: true,
-          canViewMeetings: true,
+          canViewLeads: false,
+          canViewMeetings: false,
           canUpdateTaskStatus: true,
           canViewOwnCompensation: canViewOwnComp,
         },
@@ -82,16 +83,19 @@ export function WorkerAccountsPanel({ workers }: { workers: WorkerEntity[] }) {
 
   return (
     <div className="mt-6 bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="text-sm font-bold text-[#0B1F40] flex items-center gap-2">
             <KeyRound size={16} className="text-[#124BFF]" />
-            <span>Restricted Worker Portal Accounts (Sections 2.2 &amp; 12)</span>
+            <span>Worker Accounts</span>
           </h3>
           <p className="text-xs text-slate-500">
-            Admin-provisioned logins mapped to Worker Code. Workers see only their assigned projects, leads &amp; meetings.
+            Manage worker access to assigned projects and approved personal compensation.
           </p>
         </div>
+        <Link href="/worker" className="inline-flex h-9 items-center justify-center rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+          Open Worker Portal
+        </Link>
       </div>
 
       {err && <div className="p-2.5 rounded-xl bg-rose-50 text-rose-700 text-xs">{err}</div>}
@@ -175,7 +179,7 @@ export function WorkerAccountsPanel({ workers }: { workers: WorkerEntity[] }) {
                     </span>
                   </td>
                   <td className="py-2.5 pr-3 flex flex-wrap gap-1.5">
-                    {(["canViewProjects", "canViewLeads", "canViewMeetings", "canViewOwnCompensation"] as const).map((k) => (
+                    {(["canViewProjects", "canViewOwnCompensation"] as const).map((k) => (
                       <button
                         key={k}
                         type="button"
@@ -183,7 +187,7 @@ export function WorkerAccountsPanel({ workers }: { workers: WorkerEntity[] }) {
                         className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${a.permissions[k] ? "bg-blue-50 border-blue-200 text-blue-700" : "bg-slate-50 border-slate-200 text-slate-400"}`}
                       >
                         <Shield size={10} className="inline mr-1" />
-                        {k.replace("canView", "")}
+                        {k === "canViewProjects" ? "Assigned projects" : "Own compensation"}
                       </button>
                     ))}
                   </td>

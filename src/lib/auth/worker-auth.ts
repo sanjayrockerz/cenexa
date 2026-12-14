@@ -37,8 +37,10 @@ function parsePermissions(raw: unknown): WorkerPermissions {
   const p = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   return {
     canViewProjects: p.canViewProjects !== false,
-    canViewLeads: p.canViewLeads !== false,
-    canViewMeetings: p.canViewMeetings !== false,
+    // Retained in the stored JSON only for historical compatibility. These
+    // discontinued modules are never exposed through the active worker portal.
+    canViewLeads: false,
+    canViewMeetings: false,
     canUpdateTaskStatus: p.canUpdateTaskStatus !== false,
     canViewOwnCompensation: p.canViewOwnCompensation === true,
   };
@@ -148,15 +150,9 @@ export async function getWorkerWorkspaceData() {
   if (!supabase) throw new Error("Supabase unavailable.");
 
   const { permissions, workerId } = session.account;
-  const [projRes, leadRes, mtgRes, compRes] = await Promise.all([
+  const [projRes, compRes] = await Promise.all([
     permissions.canViewProjects
       ? supabase.from("projects").select("id, code, name, business_division, status, expected_completion_date").order("created_at", { ascending: false })
-      : Promise.resolve({ data: [] }),
-    permissions.canViewLeads
-      ? supabase.from("leads").select("id, lead_code, name, phone, business_division, stage, next_follow_up_date, remarks").order("created_at", { ascending: false })
-      : Promise.resolve({ data: [] }),
-    permissions.canViewMeetings
-      ? supabase.from("calendar_events").select("id, title, event_type, event_date, event_time, status, notes").order("event_date", { ascending: true })
       : Promise.resolve({ data: [] }),
     permissions.canViewOwnCompensation
       ? supabase.from("worker_compensation").select("monthly_salary_paise, project_compensation_paise, fixed_incentive_paise, percentage_incentive, payout_method").eq("worker_id", workerId).maybeSingle()
@@ -166,8 +162,6 @@ export async function getWorkerWorkspaceData() {
   return {
     session,
     projects: (projRes.data || []) as Record<string, unknown>[],
-    leads: (leadRes.data || []) as Record<string, unknown>[],
-    meetings: (mtgRes.data || []) as Record<string, unknown>[],
     ownCompensation: compRes.data as Record<string, unknown> | null,
   };
 }

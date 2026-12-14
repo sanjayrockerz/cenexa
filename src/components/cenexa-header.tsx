@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, BriefcaseBusiness, Building2, ChevronDown, House, Info, Menu, X } from "lucide-react";
+import { ArrowRight, BriefcaseBusiness, Building2, ChevronDown, House, Info, Menu, UserRound, X } from "lucide-react";
 import { services } from "@/data/site";
 import { Logo } from "./ui";
 import { WhatsAppIcon } from "./landing/shared";
@@ -16,6 +16,7 @@ const expandedLinks = [
   { label: "Industries", href: "/industries", icon: Building2 },
   { label: "About", href: "/about", icon: Info },
   { label: "Internships", href: "/careers", icon: BriefcaseBusiness },
+  { label: "Worker Login", href: "/worker/login", icon: UserRound },
 ] as const;
 
 export function CenexaHeader() {
