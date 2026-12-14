@@ -5,6 +5,8 @@ import type { AdvanceOrderEntity, AdvanceInstalmentEntity } from "@/types/admin"
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
 import { selectNextUnpaidAdvanceInstalment } from "@/lib/utils/advance-schedule";
+import { toBusinessTimestampBounds } from "@/lib/admin-controls/date-range";
+import { summarizeAdvanceRows } from "@/lib/admin-controls/advance-summary";
 
 const advanceInstalmentInputSchema = z.object({
   instalmentNumber: z.number().int().positive().optional(),
@@ -34,6 +36,136 @@ const createAdvanceOrderSchema = z.object({
 });
 
 export type CreateAdvanceOrderInput = z.input<typeof createAdvanceOrderSchema>;
+
+const advanceListSchema = z.object({
+  division: z.enum(["COMBINED", "WEB_DEV", "DIGITAL_MKT"]).optional(),
+  status: z.enum(["ALL", "OPEN", "PARTLY_PAID", "SETTLED", "CANCELLED"]).optional(),
+  customerId: z.string().uuid().optional(), advanceId: z.string().uuid().optional(),
+  query: z.string().max(200).optional(), dateFrom: z.string().optional(), dateTo: z.string().optional(),
+  page: z.number().int().min(1).max(100000).optional(), limit: z.number().int().min(1).max(200).optional(),
+});
+export type AdvanceListOptions = z.infer<typeof advanceListSchema>;
+
+export async function getAdvancePage(input: AdvanceListOptions = {}): Promise<{ advances: AdvanceOrderEntity[]; total: number; totalPages: number }> {
+  const options = advanceListSchema.parse(input);
+  const { supabase } = await requireAdminSession();
+  const bounds = toBusinessTimestampBounds({ from: options.dateFrom, to: options.dateTo });
+  const page = options.page || 1, limit = options.limit || 20;
+  const raw = (options.query || "").trim();
+  const search = raw.replace(/[,*()\\"%_]/g, " ").replace(/\s+/g, " ").trim();
+  if (raw && !search) return { advances: [], total: 0, totalPages: 1 };
+  let customerIds: string[] = [], invoiceIds: string[] = [];
+  if (search) {
+    const pattern = `%${search}%`;
+    const [customers, invoices] = await Promise.all([
+      supabase.from("customers").select("id").or(`company_name.ilike.${pattern},code.ilike.${pattern}`).limit(201),
+      supabase.from("invoices").select("id").ilike("invoice_number", pattern).limit(201),
+    ]);
+    if (customers.error || invoices.error) throw new Error("Unable to search advance customers or invoices.");
+    if ((customers.data?.length || 0) > 200 || (invoices.data?.length || 0) > 200) throw new Error("Search matches too many related records. Enter a more specific term.");
+    customerIds = (customers.data || []).map((row) => String(row.id));
+    invoiceIds = (invoices.data || []).map((row) => String(row.id));
+  }
+  let query = supabase.from("advance_orders").select("*", { count: "exact" }).order("created_at", { ascending: false }).order("id", { ascending: false });
+  if (options.division && options.division !== "COMBINED") query = query.eq("business_division", options.division);
+  if (options.customerId) query = query.eq("customer_id", options.customerId);
+  if (options.advanceId) query = query.eq("id", options.advanceId);
+  if (options.status === "PARTLY_PAID") query = query.in("status", ["PARTLY_PAID", "PARTIALLY_PAID"]);
+  else if (options.status && options.status !== "ALL") query = query.eq("status", options.status);
+  if (bounds.from) query = query.gte("created_at", bounds.from);
+  if (bounds.toExclusive) query = query.lt("created_at", bounds.toExclusive);
+  if (search) {
+    const clauses = [`advance_number.ilike.%${search}%`, `notes.ilike.%${search}%`];
+    if (customerIds.length) clauses.push(`customer_id.in.(${customerIds.join(",")})`);
+    if (invoiceIds.length) clauses.push(`invoice_id.in.(${invoiceIds.join(",")})`);
+    query = query.or(clauses.join(","));
+  }
+  const { data, error, count } = await query.range((page - 1) * limit, page * limit - 1);
+  if (error) throw new Error(`Failed to fetch advance orders: ${error.message}`);
+  const rows = (data || []) as Record<string, unknown>[];
+  const advanceIds = rows.map((row) => String(row.id));
+  const relatedCustomers = [...new Set(rows.map((row) => String(row.customer_id)))];
+  const relatedInvoices = [...new Set(rows.flatMap((row) => row.invoice_id ? [String(row.invoice_id)] : []))];
+  const [customers, invoices] = await Promise.all([
+    relatedCustomers.length ? supabase.from("customers").select("id, company_name").in("id", relatedCustomers) : Promise.resolve({ data: [], error: null }),
+    relatedInvoices.length ? supabase.from("invoices").select("id, invoice_number").in("id", relatedInvoices) : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (customers.error || invoices.error) throw new Error("Unable to load advance customer or invoice details.");
+  const customerMap = new Map((customers.data || []).map((row) => [String(row.id), String(row.company_name)]));
+  const invoiceMap = new Map((invoices.data || []).map((row) => [String(row.id), String(row.invoice_number)]));
+  const instalmentMap = new Map<string, AdvanceInstalmentEntity[]>();
+  if (advanceIds.length) {
+    for (let offset = 0; ; offset += 200) {
+      const result = await supabase.from("advance_instalments").select("id, advance_id, instalment_number, amount_paise, due_date, status, paid_date, payment_id").in("advance_id", advanceIds).order("due_date", { ascending: true }).order("id", { ascending: true }).range(offset, offset + 199);
+      if (result.error) throw new Error("Unable to load advance instalments.");
+      for (const row of (result.data || []) as Record<string, unknown>[]) {
+        const id = String(row.advance_id), instalments = instalmentMap.get(id) || [];
+        instalments.push({ id: String(row.id), advanceId: id, instalmentNumber: Number(row.instalment_number), amountPaise: Number(row.amount_paise), dueDate: String(row.due_date), status: String(row.status) as AdvanceInstalmentEntity["status"], paidDate: row.paid_date ? String(row.paid_date) : undefined, paymentId: row.payment_id ? String(row.payment_id) : undefined });
+        instalmentMap.set(id, instalments);
+      }
+      if ((result.data?.length || 0) < 200) break;
+    }
+  }
+  const advances = rows.map((row): AdvanceOrderEntity => {
+    const id = String(row.id), instalments = instalmentMap.get(id) || [];
+    const next = selectNextUnpaidAdvanceInstalment(instalments);
+    const status = String(row.status || "OPEN");
+    return { id, advanceNumber: String(row.advance_number), customerId: String(row.customer_id), customerName: customerMap.get(String(row.customer_id)) || "Unknown Customer", invoiceId: row.invoice_id ? String(row.invoice_id) : undefined, invoiceNumber: row.invoice_id ? invoiceMap.get(String(row.invoice_id)) : undefined, projectId: row.project_id ? String(row.project_id) : undefined, agreementId: row.agreement_id ? String(row.agreement_id) : undefined, businessDivision: String(row.business_division) as AdvanceOrderEntity["businessDivision"], totalOrderValuePaise: Number(row.total_order_value_paise || 0), receivedPaise: Number(row.received_paise || 0), balancePaise: Number(row.balance_paise || 0), status: status === "CANCELLED" ? "CANCELLED" : status === "SETTLED" ? "SETTLED" : status === "PARTIALLY_PAID" || status === "PARTLY_PAID" ? "PARTLY_PAID" : "OPEN", nextDueDate: next?.dueDate, nextDueAmountPaise: next?.amountPaise, instalments, notes: row.notes ? String(row.notes) : undefined, createdAt: String(row.created_at), updatedAt: String(row.updated_at) };
+  });
+  const total = count ?? 0;
+  return { advances, total, totalPages: Math.max(1, Math.ceil(total / limit)) };
+}
+
+export async function getAdvancesForExport(input: AdvanceListOptions = {}): Promise<AdvanceOrderEntity[]> {
+  const first = await getAdvancePage({ ...input, page: 1, limit: 200 });
+  const result = [...first.advances];
+  for (let page = 2; page <= first.totalPages; page += 1) result.push(...(await getAdvancePage({ ...input, page, limit: 200 })).advances);
+  return result;
+}
+
+/** Aggregate cards over the same authorized filters without loading customer, invoice, or instalment detail. */
+export async function getAdvanceSummary(input: AdvanceListOptions = {}): Promise<{ orderValuePaise: number; receivedPaise: number; balancePaise: number }> {
+  const options = advanceListSchema.parse(input);
+  const { supabase } = await requireAdminSession();
+  const bounds = toBusinessTimestampBounds({ from: options.dateFrom, to: options.dateTo });
+  const raw = (options.query || "").trim();
+  const search = raw.replace(/[,*()\\"%_]/g, " ").replace(/\s+/g, " ").trim();
+  if (raw && !search) return { orderValuePaise: 0, receivedPaise: 0, balancePaise: 0 };
+  let customerIds: string[] = [], invoiceIds: string[] = [];
+  if (search) {
+    const pattern = `%${search}%`;
+    const [customers, invoices] = await Promise.all([
+      supabase.from("customers").select("id").or(`company_name.ilike.${pattern},code.ilike.${pattern}`).limit(201),
+      supabase.from("invoices").select("id").ilike("invoice_number", pattern).limit(201),
+    ]);
+    if (customers.error || invoices.error) throw new Error("Unable to search advance customers or invoices.");
+    if ((customers.data?.length || 0) > 200 || (invoices.data?.length || 0) > 200) throw new Error("Search matches too many related records. Enter a more specific term.");
+    customerIds = (customers.data || []).map((row) => String(row.id));
+    invoiceIds = (invoices.data || []).map((row) => String(row.id));
+  }
+  let query = supabase.from("advance_orders").select("status,total_order_value_paise,received_paise,balance_paise").order("id", { ascending: true });
+  if (options.division && options.division !== "COMBINED") query = query.eq("business_division", options.division);
+  if (options.customerId) query = query.eq("customer_id", options.customerId);
+  if (options.advanceId) query = query.eq("id", options.advanceId);
+  if (options.status === "PARTLY_PAID") query = query.in("status", ["PARTLY_PAID", "PARTIALLY_PAID"]);
+  else if (options.status && options.status !== "ALL") query = query.eq("status", options.status);
+  if (bounds.from) query = query.gte("created_at", bounds.from);
+  if (bounds.toExclusive) query = query.lt("created_at", bounds.toExclusive);
+  if (search) {
+    const clauses = [`advance_number.ilike.%${search}%`, `notes.ilike.%${search}%`];
+    if (customerIds.length) clauses.push(`customer_id.in.(${customerIds.join(",")})`);
+    if (invoiceIds.length) clauses.push(`invoice_id.in.(${invoiceIds.join(",")})`);
+    query = query.or(clauses.join(","));
+  }
+  const rows: Record<string, unknown>[] = [];
+  for (let offset = 0; ; offset += 500) {
+    const { data, error } = await query.range(offset, offset + 499);
+    if (error) throw new Error(`Unable to calculate advance totals: ${error.message}`);
+    rows.push(...(data || []) as Record<string, unknown>[]);
+    if ((data?.length || 0) < 500) break;
+  }
+  return summarizeAdvanceRows(rows as { status: string; total_order_value_paise: number | string | null; received_paise: number | string | null; balance_paise: number | string | null }[]);
+}
 
 export interface AdvanceRelationshipOptions {
   projects: Array<{ id: string; code: string; name: string; businessDivision: "WEB_DEV" | "DIGITAL_MKT" }>;

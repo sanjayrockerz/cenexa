@@ -3,7 +3,7 @@
 import { z } from "zod";
 import type { WorkerEntity } from "@/types/admin";
 import { requireAdminSession } from "@/lib/auth/require-admin";
-import { requireMfaStepUpIfEnrolled } from "@/lib/auth/mfa";
+import { toBusinessTimestampBounds } from "@/lib/admin-controls/date-range";
 import { recordAudit } from "./audit";
 
 type BusinessDivisionCode = "WEB_DEV" | "DIGITAL_MKT";
@@ -34,6 +34,35 @@ const workerSchema = z.object({
 });
 
 export type WorkerInput = z.infer<typeof workerSchema>;
+
+export async function getWorkerDirectoryMetrics() {
+  const { supabase } = await requireAdminSession();
+  const [total, active, fullTime, contractors] = await Promise.all([
+    supabase.from("workers").select("id", { count: "exact", head: true }).neq("status", "ARCHIVED"),
+    supabase.from("workers").select("id", { count: "exact", head: true }).eq("status", "ACTIVE"),
+    supabase.from("workers").select("id", { count: "exact", head: true }).eq("status", "ACTIVE").eq("engagement_type", "FULL_TIME"),
+    supabase.from("workers").select("id", { count: "exact", head: true }).eq("status", "ACTIVE").eq("engagement_type", "CONTRACT"),
+  ]);
+  for (const result of [total, active, fullTime, contractors]) {
+    const error = (result as { error?: { message: string } | null }).error;
+    if (error) throw new Error(`Failed to load worker summary: ${error.message}`);
+  }
+  return {
+    total: (total as { count: number | null }).count || 0,
+    active: (active as { count: number | null }).count || 0,
+    fullTime: (fullTime as { count: number | null }).count || 0,
+    contractors: (contractors as { count: number | null }).count || 0,
+  };
+}
+
+async function requireCompensationReadAccess() {
+  const { session, supabase } = await requireAdminSession();
+  const role = session.profile.role;
+  if (role !== "SUPER_ADMIN" && role !== "FINANCE_ADMIN") {
+    return null;
+  }
+  return supabase;
+}
 
 function mapWorkerRow(
   row: Record<string, unknown>,
@@ -75,26 +104,54 @@ export async function getWorkers(options?: {
   division?: BusinessDivisionCode | "ALL" | "COMBINED";
   status?: "ACTIVE" | "INACTIVE" | "ARCHIVED" | "ALL";
   includeCompensation?: boolean;
+  dateFrom?: string;
+  dateTo?: string;
 }): Promise<WorkerEntity[]> {
   const { supabase } = await requireAdminSession();
 
   let query = supabase
     .from("workers")
     .select("*")
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false });
 
   if (options?.status && options.status !== "ALL") {
     query = query.eq("status", options.status);
   }
 
-  const { data: rows, error } = await query;
-  if (error) {
-    throw new Error(`Failed to fetch workers: ${error.message}`);
+  // Joining dates are calendar dates, not timestamps. Validate the range and
+  // compare the stored dates inclusively in the database.
+  toBusinessTimestampBounds({ from: options?.dateFrom, to: options?.dateTo });
+  if (options?.dateFrom) query = query.gte("joining_date", options.dateFrom);
+  if (options?.dateTo) query = query.lte("joining_date", options.dateTo);
+
+  const rawSearch = (options?.search || options?.query || "").trim();
+  const safeSearch = rawSearch.replace(/[,*()\\"%_]/g, " ").replace(/\s+/g, " ").trim();
+  if (rawSearch && !safeSearch) return [];
+  if (safeSearch) {
+    const pattern = `%${safeSearch}%`;
+    query = query.or(`full_name.ilike.${pattern},code.ilike.${pattern},designation.ilike.${pattern},email.ilike.${pattern},phone.ilike.${pattern}`);
   }
 
-  const { data: divRows } = await supabase
+  const rows: Record<string, unknown>[] = [];
+  const pageSize = 200;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await query.range(offset, offset + pageSize - 1);
+    if (error) throw new Error(`Failed to fetch workers: ${error.message}`);
+    const page = (data || []) as Record<string, unknown>[];
+    rows.push(...page);
+    if (page.length < pageSize) break;
+  }
+
+  const workerIds = rows.map((row) => String(row.id));
+  const idChunks = Array.from({ length: Math.ceil(workerIds.length / pageSize) }, (_, index) => workerIds.slice(index * pageSize, (index + 1) * pageSize));
+  const divisionResults = await Promise.all(idChunks.map((ids) => supabase
     .from("worker_business_divisions")
-    .select("worker_id, division_code");
+    .select("worker_id, division_code")
+    .in("worker_id", ids)));
+  const divisionError = divisionResults.find((result) => result.error)?.error;
+  if (divisionError) throw new Error(`Failed to load worker divisions: ${divisionError.message}`);
+  const divRows = divisionResults.flatMap((result) => result.data || []);
 
   const divMap = new Map<string, BusinessDivisionCode[]>();
   for (const d of (divRows || []) as { worker_id: string; division_code: BusinessDivisionCode }[]) {
@@ -105,13 +162,14 @@ export async function getWorkers(options?: {
 
   const compMap = new Map<string, Record<string, unknown>>();
   if (options?.includeCompensation) {
-    const mfa = await requireMfaStepUpIfEnrolled();
-    if (!mfa.allowed) {
-      throw new Error(mfa.requiresEnrollment ? "MFA_ENROLLMENT_REQUIRED" : "MFA_STEP_UP_REQUIRED");
-    }
-    const { data: compRows } = await supabase.from("worker_compensation").select("*");
-    for (const c of (compRows || []) as Record<string, unknown>[]) {
-      compMap.set(String(c.worker_id), c);
+    const compensationSupabase = await requireCompensationReadAccess();
+    if (compensationSupabase) {
+      const compensationResults = await Promise.all(idChunks.map((ids) => compensationSupabase.from("worker_compensation").select("*").in("worker_id", ids)));
+      const compensationError = compensationResults.find((result) => result.error)?.error;
+      if (compensationError) throw new Error(`Failed to load worker compensation: ${compensationError.message}`);
+      for (const c of compensationResults.flatMap((result) => result.data || []) as Record<string, unknown>[]) {
+        compMap.set(String(c.worker_id), c);
+      }
     }
   }
 
@@ -125,18 +183,6 @@ export async function getWorkers(options?: {
 
   if (options?.division && options.division !== "ALL" && options.division !== "COMBINED") {
     list = list.filter((w) => w.businessDivisions.includes(options.division as BusinessDivisionCode));
-  }
-
-  const searchTerm = options?.search || options?.query;
-  if (searchTerm) {
-    const q = searchTerm.toLowerCase();
-    list = list.filter(
-      (w) =>
-        w.fullName.toLowerCase().includes(q) ||
-        w.code.toLowerCase().includes(q) ||
-        w.designation.toLowerCase().includes(q) ||
-        w.email.toLowerCase().includes(q)
-    );
   }
 
   return list;
@@ -170,16 +216,15 @@ export async function getWorkerById(
 
   let compRow: Record<string, unknown> | null = null;
   if (includeCompensation) {
-    const mfa = await requireMfaStepUpIfEnrolled();
-    if (!mfa.allowed) {
-      throw new Error(mfa.requiresEnrollment ? "MFA_ENROLLMENT_REQUIRED" : "MFA_STEP_UP_REQUIRED");
+    const compensationSupabase = await requireCompensationReadAccess();
+    if (compensationSupabase) {
+      const { data: c } = await compensationSupabase
+        .from("worker_compensation")
+        .select("*")
+        .eq("worker_id", id)
+        .maybeSingle();
+      if (c) compRow = c as unknown as Record<string, unknown>;
     }
-    const { data: c } = await supabase
-      .from("worker_compensation")
-      .select("*")
-      .eq("worker_id", id)
-      .maybeSingle();
-    if (c) compRow = c as unknown as Record<string, unknown>;
   }
 
   return mapWorkerRow(data as Record<string, unknown>, divs, compRow);

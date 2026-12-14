@@ -24,6 +24,9 @@ export async function GET(
   }
 
   const r = refRow as Record<string, unknown>;
+  if (r.status !== "PROCESSED") {
+    return NextResponse.json({ error: "A cancelled refund cannot be downloaded as a valid voucher." }, { status: 409 });
+  }
   const [{ data: cus }, { data: settings }, invRes, advRes, payRes] = await Promise.all([
     supabase.from("customers").select("*").eq("id", String(r.customer_id)).maybeSingle(),
     supabase.from("agency_settings").select("*").limit(1).maybeSingle(),

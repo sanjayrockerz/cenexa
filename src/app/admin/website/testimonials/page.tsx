@@ -1,5 +1,7 @@
 "use client";
 
+import { AdminDialog } from "@/components/admin/admin-dialog";
+
 import { useState, useEffect } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
 import { NumericInput } from "@/components/ui/numeric-input";
@@ -48,6 +50,8 @@ export default function WebsiteTestimonialsPage() {
 
   // Create / Edit Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [editingVideo, setEditingVideo] = useState<VideoTestimonialEntity | null>(null);
   const [formData, setFormData] = useState({
     customerName: "",
@@ -106,6 +110,7 @@ export default function WebsiteTestimonialsPage() {
   }, [search, statusFilter]);
 
   const handleOpenAdd = () => {
+    setSaveError(null);
     setEditingVideo(null);
     setFormData({
       customerName: "",
@@ -122,6 +127,7 @@ export default function WebsiteTestimonialsPage() {
   };
 
   const handleOpenEdit = (v: VideoTestimonialEntity) => {
+    setSaveError(null);
     setEditingVideo(v);
     setFormData({
       customerName: v.customerName,
@@ -139,8 +145,11 @@ export default function WebsiteTestimonialsPage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.customerName.trim() || !formData.videoTitle.trim() || !formData.videoUrl.trim()) return;
+    if (isSaving || isUploading || !formData.customerName.trim() || !formData.videoTitle.trim() || !formData.videoUrl.trim()) return;
+    setIsSaving(true);
+    setSaveError(null);
 
+    try {
     if (editingVideo) {
       await updateVideoTestimonial(editingVideo.id, {
         customerName: formData.customerName,
@@ -170,7 +179,12 @@ export default function WebsiteTestimonialsPage() {
     }
 
     setIsModalOpen(false);
-    loadData();
+    await loadData().catch(() => setNotice("Testimonial saved. Refresh the page to reload the list."));
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "Could not save the testimonial.");
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleToggleStatus = async (v: VideoTestimonialEntity) => {
@@ -435,21 +449,25 @@ export default function WebsiteTestimonialsPage() {
 
         {/* Create / Edit Modal */}
         {isModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto">
-              <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+          <AdminDialog open onClose={() => { if (!isSaving && !isUploading) setIsModalOpen(false); }} size="large" label={editingVideo ? "Edit video testimonial" : "Add video testimonial"}>
+              <div className="admin-dialog__header">
                 <h3 className="font-bold text-slate-900 text-sm">
                   {editingVideo ? "Edit Video Testimonial" : "Add Video Testimonial"}
                 </h3>
                 <button
+                  type="button"
                   onClick={() => setIsModalOpen(false)}
+                  disabled={isSaving || isUploading}
+                  aria-label="Close testimonial form"
                   className="text-slate-400 hover:text-slate-600 font-bold"
                 >
                   ✕
                 </button>
               </div>
 
-              <form onSubmit={handleSave} className="space-y-4 pt-4 text-xs">
+              <form onSubmit={handleSave} className="admin-dialog__form">
+                <div className="admin-dialog__body space-y-4 text-xs">
+                {saveError && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-rose-700">{saveError}</p>}
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Customer Name *</label>
                   <input
@@ -578,24 +596,26 @@ export default function WebsiteTestimonialsPage() {
                   </select>
                 </div>
 
-                <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
+                </div>
+                <div className="admin-dialog__footer">
                   <button
                     type="button"
                     onClick={() => setIsModalOpen(false)}
+                    disabled={isSaving || isUploading}
                     className="px-4 py-2 border border-slate-200 text-slate-600 hover:bg-slate-50 rounded-lg font-semibold"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
+                    disabled={isSaving || isUploading}
                     className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold shadow-sm"
                   >
-                    {editingVideo ? "Save Changes" : "Create Testimonial"}
+                    {isSaving ? "Saving..." : editingVideo ? "Save Changes" : "Create Testimonial"}
                   </button>
                 </div>
               </form>
-            </div>
-          </div>
+          </AdminDialog>
         )}
         {/* SQL Queries & Migration Modal */}
         {isSqlModalOpen && (

@@ -3,7 +3,10 @@
 import type { ReferralPartnerEntity } from "@/types/admin";
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
+import { aggregateReferralMonthlyActivity, type ReferralMonthlySummary } from "@/lib/admin-controls/referral-monthly";
 import { generateNextCode } from "./code-seq";
+import { z } from "zod";
+import { toBusinessTimestampBounds } from "@/lib/admin-controls/date-range";
 
 export interface ExtendedReferralPartnerEntity extends ReferralPartnerEntity {
   referrerCustomerId?: string;
@@ -11,6 +14,67 @@ export interface ExtendedReferralPartnerEntity extends ReferralPartnerEntity {
   capPaise?: number;
   effectiveFrom?: string;
   effectiveTo?: string;
+}
+
+const referralListSchema = z.object({
+  status: z.enum(["ALL", "ACTIVE", "SETTLED"]).optional(), query: z.string().max(200).optional(),
+  dateFrom: z.string().optional(), dateTo: z.string().optional(),
+  page: z.number().int().min(1).max(100000).optional(), limit: z.number().int().min(1).max(200).optional(),
+});
+export type ReferralListOptions = z.infer<typeof referralListSchema>;
+
+export async function getReferralPartnerPage(input: ReferralListOptions = {}): Promise<{ partners: ExtendedReferralPartnerEntity[]; total: number; totalPages: number }> {
+  const options = referralListSchema.parse(input);
+  const { supabase } = await requireAdminSession();
+  const bounds = toBusinessTimestampBounds({ from: options.dateFrom, to: options.dateTo });
+  const page = options.page || 1, limit = options.limit || 20;
+  const raw = (options.query || "").trim();
+  const search = raw.replace(/[,*()\\"%_]/g, " ").replace(/\s+/g, " ").trim();
+  if (raw && !search) return { partners: [], total: 0, totalPages: 1 };
+  let customerIds: string[] = [];
+  if (search) {
+    const pattern = `%${search}%`;
+    const customers = await supabase.from("customers").select("id").or(`company_name.ilike.${pattern},code.ilike.${pattern}`).limit(201);
+    if (customers.error) throw new Error("Unable to search referral customers.");
+    if ((customers.data?.length || 0) > 200) throw new Error("Search matches too many customers. Enter a more specific term.");
+    customerIds = (customers.data || []).map((row) => String(row.id));
+  }
+  let query = supabase.from("referral_partners").select("*", { count: "exact" }).order("created_at", { ascending: false }).order("id", { ascending: false });
+  if (options.status && options.status !== "ALL") query = query.eq("status", options.status);
+  if (bounds.from) query = query.gte("created_at", bounds.from);
+  if (bounds.toExclusive) query = query.lt("created_at", bounds.toExclusive);
+  if (search) {
+    const clauses = [`partner_code.ilike.%${search}%`, `partner_name.ilike.%${search}%`, `contact_phone.ilike.%${search}%`, `contact_email.ilike.%${search}%`, `referred_customer_name.ilike.%${search}%`];
+    if (customerIds.length) { clauses.push(`referrer_customer_id.in.(${customerIds.join(",")})`); clauses.push(`referred_customer_id.in.(${customerIds.join(",")})`); }
+    query = query.or(clauses.join(","));
+  }
+  const { data, error, count } = await query.range((page - 1) * limit, page * limit - 1);
+  if (error) throw new Error(`Failed to fetch referral partners: ${error.message}`);
+  const rows = (data || []) as Record<string, unknown>[];
+  const referredIds = [...new Set(rows.flatMap((row) => row.referred_customer_id ? [String(row.referred_customer_id)] : []))];
+  const customerRows = referredIds.length ? await supabase.from("customers").select("id, company_name").in("id", referredIds) : { data: [], error: null };
+  if (customerRows.error) throw new Error("Unable to load referral customer names.");
+  const customerMap = new Map((customerRows.data || []).map((row) => [String(row.id), String(row.company_name)]));
+  const partners = rows.map((row): ExtendedReferralPartnerEntity => ({
+    id: String(row.id), partnerCode: String(row.partner_code), partnerName: String(row.partner_name),
+    contactPhone: row.contact_phone ? String(row.contact_phone) : undefined, contactEmail: row.contact_email ? String(row.contact_email) : undefined,
+    referrerCustomerId: row.referrer_customer_id ? String(row.referrer_customer_id) : undefined,
+    referredCustomerId: row.referred_customer_id ? String(row.referred_customer_id) : undefined,
+    referredCustomerName: row.referred_customer_id ? customerMap.get(String(row.referred_customer_id)) || "Customer" : row.referred_customer_name ? String(row.referred_customer_name) : "General Referral",
+    commissionType: String(row.commission_type) as ReferralPartnerEntity["commissionType"], commissionValue: Number(row.commission_value || 0),
+    policyType: String(row.policy_type || "FIRST_ORDER") as ExtendedReferralPartnerEntity["policyType"], capPaise: row.cap_paise === null || row.cap_paise === undefined ? undefined : Number(row.cap_paise),
+    effectiveFrom: row.effective_from ? String(row.effective_from) : undefined, effectiveTo: row.effective_to ? String(row.effective_to) : undefined,
+    earnedPaise: Number(row.earned_paise || 0), paidPaise: Number(row.paid_paise || 0), balancePaise: Number(row.balance_paise || 0), status: String(row.status) as ReferralPartnerEntity["status"], createdAt: String(row.created_at),
+  }));
+  const total = count ?? 0;
+  return { partners, total, totalPages: Math.max(1, Math.ceil(total / limit)) };
+}
+
+export async function getReferralPartnersForExport(input: ReferralListOptions = {}): Promise<ExtendedReferralPartnerEntity[]> {
+  const first = await getReferralPartnerPage({ ...input, page: 1, limit: 200 });
+  const result = [...first.partners];
+  for (let page = 2; page <= first.totalPages; page += 1) result.push(...(await getReferralPartnerPage({ ...input, page, limit: 200 })).partners);
+  return result;
 }
 
 export interface ReferralCommissionEvent {
@@ -47,17 +111,24 @@ export async function getReferralPayouts(): Promise<ReferralPayoutRecord[]> {
 export async function getReferralPartners(referredCustomerId?: string): Promise<ExtendedReferralPartnerEntity[]> {
   const { supabase } = await requireAdminSession();
 
-  let query = supabase.from("referral_partners").select("*").order("created_at", { ascending: false });
+  let query = supabase.from("referral_partners").select("*").order("created_at", { ascending: false }).order("id", { ascending: false });
   if (referredCustomerId) query = query.eq("referred_customer_id", referredCustomerId);
 
-  const [{ data: rows, error }, { data: cusRows }] = await Promise.all([
-    query,
-    referredCustomerId
-      ? supabase.from("customers").select("id, company_name").eq("id", referredCustomerId)
-      : supabase.from("customers").select("id, company_name"),
-  ]);
+  const rows: Record<string, unknown>[] = [];
+  const pageSize = 200;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await query.range(offset, offset + pageSize - 1);
+    if (error) throw new Error(`Failed to fetch referral partners: ${error.message}`);
+    rows.push(...((data || []) as Record<string, unknown>[]));
+    if ((data || []).length < pageSize) break;
+  }
 
-  if (error) throw new Error(`Failed to fetch referral partners: ${error.message}`);
+  const customerIds = [...new Set(rows.flatMap((row) => row.referred_customer_id ? [String(row.referred_customer_id)] : []))];
+  const customerChunks = Array.from({ length: Math.ceil(customerIds.length / pageSize) }, (_, index) => customerIds.slice(index * pageSize, (index + 1) * pageSize));
+  const customerResults = await Promise.all(customerChunks.map((ids) => supabase.from("customers").select("id, company_name").in("id", ids)));
+  const customerError = customerResults.find((result) => result.error)?.error;
+  if (customerError) throw new Error(`Failed to fetch referral customers: ${customerError.message}`);
+  const cusRows = customerResults.flatMap((result) => result.data || []);
 
   const cusMap = new Map<string, string>(
     ((cusRows || []) as { id: string; company_name: string }[]).map((c) => [c.id, c.company_name])
@@ -177,15 +248,26 @@ export async function createReferralPartner(input: {
   return list.find((p) => p.id === id)!;
 }
 
-export async function getReferralCommissionEvents(): Promise<ReferralCommissionEvent[]> {
+export async function getReferralCommissionEvents(options?: { dateFrom?: string; dateTo?: string }): Promise<ReferralCommissionEvent[]> {
   const { supabase } = await requireAdminSession();
-  const { data, error } = await supabase
-    .from("referral_commissions")
-    .select("id, partner_id, payment_id, invoice_id, event_type, amount_paise, notes, event_date, created_at")
-    .order("event_date", { ascending: false })
-    .order("created_at", { ascending: false });
-  if (error) throw new Error(`Failed to fetch referral commission ledger: ${error.message}`);
-  return ((data || []) as Record<string, unknown>[]).map((row) => ({
+  toBusinessTimestampBounds({ from: options?.dateFrom, to: options?.dateTo });
+  const rows: Record<string, unknown>[] = [];
+  const pageSize = 200;
+  for (let offset = 0; ; offset += pageSize) {
+    let query = supabase
+      .from("referral_commissions")
+      .select("id, partner_id, payment_id, invoice_id, event_type, amount_paise, notes, event_date, created_at")
+      .order("event_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false });
+    if (options?.dateFrom) query = query.gte("event_date", options.dateFrom);
+    if (options?.dateTo) query = query.lte("event_date", options.dateTo);
+    const { data, error } = await query.range(offset, offset + pageSize - 1);
+    if (error) throw new Error(`Failed to fetch referral commission ledger: ${error.message}`);
+    rows.push(...(data || []) as Record<string, unknown>[]);
+    if ((data || []).length < pageSize) break;
+  }
+  return rows.map((row) => ({
     id: String(row.id),
     partnerId: String(row.partner_id),
     paymentId: row.payment_id ? String(row.payment_id) : undefined,
@@ -198,40 +280,31 @@ export async function getReferralCommissionEvents(): Promise<ReferralCommissionE
   }));
 }
 
-export interface ReferralMonthlySummary {
-  month: string;
-  earnedPaise: number;
-  paidPaise: number;
-  pendingPaise: number;
-}
-
 export async function getReferralMonthlySummary(): Promise<ReferralMonthlySummary[]> {
   const { supabase } = await requireAdminSession();
-  const [{ data: commissions, error: commissionError }, { data: payouts, error: payoutError }] = await Promise.all([
-    supabase.from("referral_commissions").select("amount_paise, event_type, event_date"),
-    supabase.from("referral_payouts").select("amount_paise, payout_date"),
-  ]);
-  if (commissionError || payoutError) throw new Error(commissionError?.message || payoutError?.message || "Failed to load referral monthly summary.");
+  const readCommissions = async () => {
+    const rows: { amount_paise: number; event_type: string; event_date: string }[] = [];
+    for (let offset = 0; ; offset += 200) {
+      const result = await supabase.from("referral_commissions").select("amount_paise, event_type, event_date").order("id").range(offset, offset + 199);
+      if (result.error) throw new Error(`Failed to load referral commissions: ${result.error.message}`);
+      rows.push(...(result.data || []));
+      if ((result.data?.length || 0) < 200) break;
+    }
+    return rows;
+  };
+  const readPayouts = async () => {
+    const rows: { amount_paise: number; payout_date: string }[] = [];
+    for (let offset = 0; ; offset += 200) {
+      const result = await supabase.from("referral_payouts").select("amount_paise, payout_date").order("id").range(offset, offset + 199);
+      if (result.error) throw new Error(`Failed to load referral payouts: ${result.error.message}`);
+      rows.push(...(result.data || []));
+      if ((result.data?.length || 0) < 200) break;
+    }
+    return rows;
+  };
+  const [commissions, payouts] = await Promise.all([readCommissions(), readPayouts()]);
 
-  const months = new Map<string, { earnedPaise: number; paidPaise: number }>();
-  for (const row of (commissions || []) as { amount_paise: number; event_type: string; event_date: string }[]) {
-    const month = String(row.event_date).slice(0, 7);
-    const current = months.get(month) || { earnedPaise: 0, paidPaise: 0 };
-    current.earnedPaise += row.event_type === "REVERSAL_ADJUSTMENT" ? -Number(row.amount_paise || 0) : Number(row.amount_paise || 0);
-    months.set(month, current);
-  }
-  for (const row of (payouts || []) as { amount_paise: number; payout_date: string }[]) {
-    const month = String(row.payout_date).slice(0, 7);
-    const current = months.get(month) || { earnedPaise: 0, paidPaise: 0 };
-    current.paidPaise += Number(row.amount_paise || 0);
-    months.set(month, current);
-  }
-  return [...months.entries()].sort(([a], [b]) => b.localeCompare(a)).map(([month, values]) => ({
-    month,
-    earnedPaise: values.earnedPaise,
-    paidPaise: values.paidPaise,
-    pendingPaise: Math.max(0, values.earnedPaise - values.paidPaise),
-  }));
+  return aggregateReferralMonthlyActivity(commissions, payouts);
 }
 
 export async function accrueReferralCommission(input: {

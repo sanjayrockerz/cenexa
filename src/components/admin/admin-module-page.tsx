@@ -6,7 +6,7 @@ interface StatItem {
   value: string;
   change?: string;
   description?: string;
-  tone?: "blue" | "purple" | "green" | "orange";
+  tone?: "blue" | "purple" | "green" | "orange" | "red" | "neutral";
   icon?: React.ReactNode;
 }
 
@@ -17,6 +17,7 @@ interface AdminModulePageProps {
   stats?: StatItem[];
   primaryActionLabel?: string;
   onPrimaryAction?: () => void;
+  headerActions?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -27,6 +28,7 @@ export function AdminModulePage({
   stats,
   primaryActionLabel = "Add Record",
   onPrimaryAction,
+  headerActions,
   children,
 }: AdminModulePageProps) {
   return (
@@ -36,28 +38,28 @@ export function AdminModulePage({
           <h1 className="text-[26px] font-extrabold tracking-[-0.045em] text-[#101b3d]">{title}</h1>
           <p className="mt-0.5 text-[12px] text-[#526182]">{description}</p>
         </div>
-        <div className="flex items-center gap-2 self-start">
-          <button
+        {(onPrimaryAction || headerActions) && <div className="flex flex-wrap items-center gap-2 self-start">
+          {headerActions}
+          {onPrimaryAction && <button
             type="button"
             onClick={onPrimaryAction}
             className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-[#155dfc] px-4 text-[13px] font-bold text-white shadow-[0_6px_14px_rgba(21,93,252,.18)] transition hover:bg-[#0f4bd4]"
           >
             <Plus size={16} strokeWidth={2.4} /> {primaryActionLabel}
-          </button>
-        </div>
+          </button>}
+        </div>}
       </div>
 
       {stats && stats.length > 0 && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {stats.map((s) => (
-            <div key={s.label} className={`relative min-h-[108px] overflow-hidden rounded-[12px] border p-4 shadow-[0_6px_16px_rgba(38,56,104,.04)] ${s.tone === "purple" ? "border-[#eadfff] bg-gradient-to-br from-[#fbf7ff] to-[#eee5ff]" : s.tone === "green" ? "border-[#d7f2e2] bg-gradient-to-br from-[#f4fff8] to-[#d9f7e7]" : s.tone === "orange" ? "border-[#f6dfca] bg-gradient-to-br from-[#fffaf6] to-[#ffe8d8]" : "border-[#dce8ff] bg-gradient-to-br from-[#f4f8ff] to-[#dce9ff]"}`}>
-              <div className={`absolute -bottom-8 -right-5 h-14 w-32 rounded-[50%] border-t-[10px] opacity-45 ${s.tone === "purple" ? "border-[#d9c9ff]" : s.tone === "green" ? "border-[#b4efd0]" : s.tone === "orange" ? "border-[#ffd2b5]" : "border-[#bfd5ff]"}`} />
-              <div className="relative z-10 flex items-center justify-between">
-                <div className={`grid h-8 w-8 place-items-center rounded-[9px] ${s.tone === "purple" ? "bg-[#eadcff] text-[#7a43db]" : s.tone === "green" ? "bg-[#cdf5dc] text-[#0e9f55]" : s.tone === "orange" ? "bg-[#ffe0c4] text-[#f47716]" : "bg-[#d7e7ff] text-[#155dfc]"}`}>{s.icon}</div>
-                <span className="text-[11px] font-semibold text-[#526182]">{s.label}</span>
+            <div key={s.label} className={`min-h-[104px] rounded-[12px] border p-4 shadow-[0_2px_8px_rgba(38,56,104,.035)] ${s.tone === "purple" ? "border-[#e4d8fb] bg-[#e9e0fc]" : s.tone === "green" ? "border-[#ccebd9] bg-[#dcf5e8]" : s.tone === "orange" ? "border-[#f4ddc9] bg-[#fce9d9]" : s.tone === "red" ? "border-[#f4d0d5] bg-[#fce2e5]" : s.tone === "neutral" ? "border-[#e2e8f0] bg-[#f1f5f9]" : "border-[#d3e0fb] bg-[#e0eaff]"}`}>
+              <div className="flex items-start justify-between gap-3">
+                <span className="text-[13px] font-semibold leading-5 text-[#475569]">{s.label}</span>
+                {s.icon ? <span aria-hidden="true" className={`grid h-8 w-8 shrink-0 place-items-center rounded-[9px] ${s.tone === "purple" ? "bg-white/70 text-[#713bd1]" : s.tone === "green" ? "bg-white/70 text-[#128347]" : s.tone === "orange" ? "bg-white/70 text-[#c84d09]" : s.tone === "red" ? "bg-white/70 text-[#c52026]" : s.tone === "neutral" ? "bg-white/70 text-[#475569]" : "bg-white/70 text-[#155dfc]"}`}>{s.icon}</span> : null}
               </div>
-              <div className="relative z-10 mt-2 text-[28px] font-extrabold tracking-[-.055em] text-[#101b3d] tabular-nums">{s.value}</div>
-              <p className="relative z-10 mt-0.5 max-w-[190px] truncate text-[11px] leading-4 text-[#526182]">{s.description || s.change}</p>
+              <div className={`mt-1 text-[25px] font-bold leading-8 tracking-[-.035em] tabular-nums ${s.tone === "red" ? "text-[#b42318]" : "text-[#17233d]"}`}>{s.value}</div>
+              {(s.description || s.change) && <p className="mt-0.5 truncate text-[11px] leading-4 text-[#526182]">{s.description || s.change}</p>}
             </div>
           ))}
         </div>

@@ -9,6 +9,7 @@ import type {
 } from "@/types/admin";
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
+import { toBusinessTimestampBounds } from "@/lib/admin-controls/date-range";
 
 type BusinessDivisionCode = "WEB_DEV" | "DIGITAL_MKT";
 type BillingTimeline = "ONE_TIME" | "WEEKLY" | "MONTHLY" | "YEARLY";
@@ -56,6 +57,98 @@ const projectSchema = z.object({
 
 export type ProjectInput = z.infer<typeof projectSchema>;
 
+const projectExportSchema = z.object({
+  query: z.string().max(200).optional(),
+  division: z.enum(["COMBINED", "WEB_DEV", "DIGITAL_MKT"]).optional(),
+  status: z.enum(["ALL", "PLANNED", "IN_PROGRESS", "ON_HOLD", "COMPLETED", "CANCELLED"]).optional(),
+  dateFrom: z.string().optional(), dateTo: z.string().optional(),
+  page: z.number().int().min(1).max(100000),
+});
+export type ProjectExportOptions = Omit<z.infer<typeof projectExportSchema>, "page">;
+export interface ProjectExportRow { code: string; name: string; customerName: string; division: string; services: string; workers: string; status: string; startDate: string; targetDate: string; agreedValuePaise: number }
+
+/** Authenticated page for exports. Relationship matches above the safe URL limit fail explicitly. */
+export async function getProjectExportPage(input: ProjectExportOptions & { page: number }): Promise<{ rows: ProjectExportRow[]; totalPages: number }> {
+  const options = projectExportSchema.parse(input);
+  toBusinessTimestampBounds({ from: options.dateFrom, to: options.dateTo });
+  const { supabase } = await requireAdminSession();
+  const raw = (options.query || "").trim();
+  const term = raw.replace(/[,*()\\"%_]/g, " ").replace(/\s+/g, " ").trim();
+  if (raw && !term) return { rows: [], totalPages: 1 };
+  let relatedIds: string[] = [];
+  if (term) {
+    const pattern = `%${term}%`;
+    const matches = await Promise.all([
+      supabase.from("customers").select("id", { count: "exact" }).or(`company_name.ilike.${pattern},code.ilike.${pattern}`).limit(201),
+      supabase.from("workers").select("id", { count: "exact" }).ilike("full_name", pattern).limit(201),
+      supabase.from("services").select("id", { count: "exact" }).ilike("name", pattern).limit(201),
+    ]);
+    if (matches.some((item) => item.error)) throw new Error("Unable to search project relationships.");
+    if (matches.some((item) => item.count == null || item.count > 200 || item.count !== (item.data?.length || 0))) throw new Error("Search matches too many related records; enter a more specific search.");
+    const [customers, workers, services] = matches.map((item) => (item.data || []).map((row) => String(row.id)));
+    const relations = await Promise.all([
+      customers.length ? supabase.from("projects").select("id", { count: "exact" }).in("customer_id", customers).limit(201) : Promise.resolve({ data: [], error: null, count: 0 }),
+      workers.length ? supabase.from("project_assignments").select("project_id", { count: "exact" }).in("worker_id", workers).limit(201) : Promise.resolve({ data: [], error: null, count: 0 }),
+      services.length ? supabase.from("project_services").select("project_id", { count: "exact" }).in("service_id", services).limit(201) : Promise.resolve({ data: [], error: null, count: 0 }),
+    ]);
+    if (relations.some((item) => item.error)) throw new Error("Unable to search project relationships.");
+    if (relations.some((item) => item.count == null || item.count > 200 || item.count !== (item.data?.length || 0))) throw new Error("Search matches too many related projects; enter a more specific search.");
+    relatedIds = [...new Set(relations.flatMap((item, index) => (item.data || []).map((row) => String(index === 0 ? (row as { id: string }).id : (row as { project_id: string }).project_id))))];
+    if (relatedIds.length > 200) throw new Error("Search matches too many related projects; enter a more specific search.");
+  }
+  let query = supabase.from("projects").select("id, code, name, customer_id, business_division, status, start_date, expected_completion_date, agreed_value_paise", { count: "exact" }).order("created_at", { ascending: false }).order("id", { ascending: false });
+  if (options.division && options.division !== "COMBINED") query = query.eq("business_division", options.division);
+  if (options.status && options.status !== "ALL") query = query.eq("status", options.status);
+  if (options.dateFrom) query = query.gte("start_date", options.dateFrom);
+  if (options.dateTo) query = query.lte("start_date", options.dateTo);
+  if (term) query = query.or([`name.ilike.%${term}%`, `code.ilike.%${term}%`, ...(relatedIds.length ? [`id.in.(${relatedIds.join(",")})`] : [])].join(","));
+  const limit = 100;
+  const result = await query.range((options.page - 1) * limit, options.page * limit - 1);
+  if (result.error) throw new Error(`Unable to export projects: ${result.error.message}`);
+  const projects = result.data || [];
+  if (result.count == null || projects.length < Math.max(0, Math.min(limit, result.count - (options.page - 1) * limit))) throw new Error("Project export could not read a complete page. Contact your administrator.");
+  const ids = projects.map((row) => String(row.id));
+  const customerIds = [...new Set(projects.map((row) => String(row.customer_id)))];
+  const customers = customerIds.length ? await supabase.from("customers").select("id, company_name", { count: "exact" }).in("id", customerIds) : { data: [], error: null, count: 0 };
+  if (customers.error || customers.count == null || customers.count !== (customers.data?.length || 0)) throw new Error("Unable to load complete project customers for export.");
+  const customerMap = new Map((customers.data || []).map((row) => [String(row.id), String(row.company_name)]));
+  const serviceRows: Array<{ project_id: string; service_id: string }> = [];
+  const assignmentRows: Array<{ project_id: string; worker_id: string }> = [];
+  for (let offset = 0; ids.length; offset += 200) {
+    const response = await supabase.from("project_services").select("project_id, service_id", { count: "exact" }).in("project_id", ids).order("id").range(offset, offset + 199);
+    if (response.error || response.count == null || (response.data?.length || 0) < Math.max(0, Math.min(200, response.count - offset))) throw new Error("Project export could not read complete service records.");
+    serviceRows.push(...(response.data || []));
+    if (offset + (response.data?.length || 0) >= response.count) break;
+  }
+  for (let offset = 0; ids.length; offset += 200) {
+    const response = await supabase.from("project_assignments").select("project_id, worker_id", { count: "exact" }).in("project_id", ids).order("project_id").order("worker_id").range(offset, offset + 199);
+    if (response.error || response.count == null || (response.data?.length || 0) < Math.max(0, Math.min(200, response.count - offset))) throw new Error("Project export could not read complete team records.");
+    assignmentRows.push(...(response.data || []));
+    if (offset + (response.data?.length || 0) >= response.count) break;
+  }
+  const names = async (table: "services" | "workers", ids: string[]) => {
+    const result = new Map<string, string>();
+    for (let i = 0; i < ids.length; i += 100) {
+      const response = table === "services" ? await supabase.from("services").select("id, name", { count: "exact" }).in("id", ids.slice(i, i + 100)) : await supabase.from("workers").select("id, full_name", { count: "exact" }).in("id", ids.slice(i, i + 100));
+      if (response.error || response.count == null || response.count !== (response.data?.length || 0)) throw new Error(`Unable to load complete ${table} for export.`);
+      for (const row of response.data || []) result.set(String(row.id), String("name" in row ? row.name : row.full_name));
+    }
+    return result;
+  };
+  const [serviceNames, workerNames] = await Promise.all([names("services", [...new Set(serviceRows.map((row) => row.service_id))]), names("workers", [...new Set(assignmentRows.map((row) => row.worker_id))])]);
+  return { totalPages: Math.max(1, Math.ceil((result.count || 0) / limit)), rows: projects.map((row) => ({
+    code: String(row.code), name: String(row.name), customerName: customerMap.get(String(row.customer_id)) || "Unavailable", division: String(row.business_division), status: String(row.status), startDate: String(row.start_date), targetDate: String(row.expected_completion_date), agreedValuePaise: Number(row.agreed_value_paise),
+    services: serviceRows.filter((item) => item.project_id === row.id).map((item) => serviceNames.get(item.service_id) || "Unavailable").join("; "), workers: assignmentRows.filter((item) => item.project_id === row.id).map((item) => workerNames.get(item.worker_id) || "Unavailable").join("; "),
+  })) };
+}
+
+export async function getProjectsForExport(input: ProjectExportOptions): Promise<ProjectExportRow[]> {
+  const first = await getProjectExportPage({ ...input, page: 1 });
+  const rows = [...first.rows];
+  for (let page = 2; page <= first.totalPages; page += 1) rows.push(...(await getProjectExportPage({ ...input, page })).rows);
+  return rows;
+}
+
 export async function getProjects(options?: {
   search?: string;
   query?: string;
@@ -86,20 +179,27 @@ export async function getProjects(options?: {
 
   const searchTerm = (options?.search || options?.query || "").trim();
   if (searchTerm) {
-    const safeSearch = searchTerm.replace(/[%,]/g, " ");
-    const [{ data: matchingCustomers }, { data: matchingWorkers }] = await Promise.all([
+    const safeSearch = searchTerm.replace(/[,*()\\"%_]/g, " ").replace(/\s+/g, " ").trim();
+    if (!safeSearch) return [];
+    const [customerResult, workerResult, serviceResult] = await Promise.all([
       supabase.from("customers").select("id").or(`company_name.ilike.%${safeSearch}%,code.ilike.%${safeSearch}%`).limit(5000),
       supabase.from("workers").select("id").ilike("full_name", `%${safeSearch}%`).limit(5000),
+      supabase.from("services").select("id").ilike("name", `%${safeSearch}%`).limit(5000),
     ]);
-    const customerIds = ((matchingCustomers || []) as { id: string }[]).map((row) => row.id);
-    const workerIds = ((matchingWorkers || []) as { id: string }[]).map((row) => row.id);
-    const [{ data: customerProjects }, { data: workerProjects }] = await Promise.all([
+    if (customerResult.error || workerResult.error || serviceResult.error) throw new Error("Failed to search project relationships.");
+    const customerIds = ((customerResult.data || []) as { id: string }[]).map((row) => row.id);
+    const workerIds = ((workerResult.data || []) as { id: string }[]).map((row) => row.id);
+    const serviceIds = ((serviceResult.data || []) as { id: string }[]).map((row) => row.id);
+    const [customerProjects, workerProjects, serviceProjects] = await Promise.all([
       customerIds.length ? supabase.from("projects").select("id").in("customer_id", customerIds) : Promise.resolve({ data: [] }),
       workerIds.length ? supabase.from("project_assignments").select("project_id").in("worker_id", workerIds) : Promise.resolve({ data: [] }),
+      serviceIds.length ? supabase.from("project_services").select("project_id").in("service_id", serviceIds) : Promise.resolve({ data: [] }),
     ]);
+    if ("error" in customerProjects && customerProjects.error || "error" in workerProjects && workerProjects.error || "error" in serviceProjects && serviceProjects.error) throw new Error("Failed to search project relationships.");
     const relationIds = [
-      ...((customerProjects || []) as { id: string }[]).map((row) => row.id),
-      ...((workerProjects || []) as { project_id: string }[]).map((row) => row.project_id),
+      ...((customerProjects.data || []) as { id: string }[]).map((row) => row.id),
+      ...((workerProjects.data || []) as { project_id: string }[]).map((row) => row.project_id),
+      ...((serviceProjects.data || []) as { project_id: string }[]).map((row) => row.project_id),
     ];
     const clauses = [`name.ilike.%${safeSearch}%`, `code.ilike.%${safeSearch}%`];
     if (relationIds.length) clauses.push(`id.in.(${[...new Set(relationIds)].join(",")})`);
@@ -288,84 +388,60 @@ export async function updateProjectStatus(
   id: string,
   newStatus: ProjectEntity["status"]
 ): Promise<{ success: boolean; project?: ProjectEntity; error?: string }> {
-  const { supabase } = await requireAdminSession();
-
-  const patch: Record<string, unknown> = {
-    status: newStatus,
-    updated_at: new Date().toISOString(),
-  };
-  if (newStatus === "COMPLETED") {
-    patch.actual_completion_date = new Date().toISOString().split("T")[0];
-  }
-
-  const { error } = await supabase.from("projects").update(patch as never).eq("id", id);
+  const { session, supabase } = await requireAdminSession();
+  const { error } = await supabase.rpc("update_project_status_atomic", {
+    p_project_id: id,
+    p_status: newStatus,
+    p_actor_id: session.profile.id,
+  } as never);
   if (error) return { success: false, error: error.message };
-
-  await recordAudit({
-    action: "UPDATE_PROJECT_STATUS",
-    entityType: "PROJECT",
-    entityId: id,
-    metadata: { newStatus },
-  });
-
   return { success: true, project: (await getProjectById(id)) || undefined };
 }
 
 export async function updateProject(
   id: string,
-  input: Partial<ProjectInput>
+  input: Partial<ProjectInput>,
+  expectedUpdatedAt: string
 ): Promise<{ success: boolean; project?: ProjectEntity; error?: string }> {
-  const { supabase } = await requireAdminSession();
+  const { session, supabase } = await requireAdminSession();
+  if (!expectedUpdatedAt) return { success: false, error: "Reload the project before saving changes." };
+  if (input.services !== undefined) {
+    return { success: false, error: "Contracted service prices are historical snapshots and cannot be replaced by this project edit." };
+  }
 
-  const patch: Record<string, unknown> = {
-    updated_at: new Date().toISOString(),
-  };
+  // Replacing milestone rows destroys their IDs and may detach billing history.
+  // The existing input does not carry milestone IDs, so only accept an
+  // unchanged snapshot here. Use the dedicated milestone actions for edits.
+  if (input.milestones !== undefined) {
+    const { data, error, count } = await supabase.from("project_milestones")
+      .select("title,target_date,status", { count: "exact" }).eq("project_id", id);
+    if (error) return { success: false, error: "Could not verify existing milestones. No changes were saved." };
+    const existing = (data || []) as Array<{ title: string; target_date: string; status: string }>;
+    const key = (title: string, date: string, status: string) => JSON.stringify([title, date, status]);
+    const before = existing.map((m) => key(m.title, m.target_date, m.status)).sort();
+    const after = input.milestones.map((m) => key(m.title, m.targetDate, m.status || "PENDING")).sort();
+    if (count !== existing.length || before.length !== after.length || before.some((value, index) => value !== after[index])) {
+      return { success: false, error: "Update milestones using the project timeline controls; existing milestone records cannot be replaced." };
+    }
+  }
+
+  const patch: Record<string, unknown> = {};
   if (input.name !== undefined) patch.name = input.name.trim();
-  if (input.description !== undefined) patch.description = input.description.trim();
+  if (input.description !== undefined) patch.description = input.description.trim() || null;
   if (input.startDate !== undefined) patch.start_date = input.startDate;
-  if (input.expectedCompletionDate !== undefined) {
-    patch.expected_completion_date = input.expectedCompletionDate;
-  }
+  if (input.expectedCompletionDate !== undefined) patch.expected_completion_date = input.expectedCompletionDate;
   if (input.notes !== undefined) patch.notes = input.notes.trim() || null;
-
-  const { error } = await supabase.from("projects").update(patch as never).eq("id", id);
+  const assignments = input.assignedWorkers === undefined ? null :
+    [...new Map(input.assignedWorkers.map((worker) => [worker.workerId, worker])).values()]
+      .map((worker) => ({ workerId: worker.workerId, role: worker.role }));
+  const { error } = await supabase.rpc("update_project_atomic", {
+    p_project_id: id,
+    p_patch: patch,
+    p_assignments: assignments,
+    p_expected_updated_at: expectedUpdatedAt,
+    p_actor_id: session.profile.id,
+  } as never);
   if (error) return { success: false, error: error.message };
-
-  if (input.milestones) {
-    await supabase.from("project_milestones").delete().eq("project_id", id);
-    if (input.milestones.length > 0) {
-      await supabase.from("project_milestones").insert(
-        input.milestones.map((m) => ({
-          project_id: id,
-          title: m.title,
-          target_date: m.targetDate,
-          status: m.status || "PENDING",
-        })) as never
-      );
-    }
-  }
-
-  if (input.assignedWorkers) {
-    await supabase.from("project_assignments").delete().eq("project_id", id);
-    const assignmentByWorker = new Map(input.assignedWorkers.map((worker) => [worker.workerId, worker]));
-    if (assignmentByWorker.size > 0) {
-      await supabase.from("project_assignments").insert(
-        [...assignmentByWorker.values()].map((w) => ({
-          project_id: id,
-          worker_id: w.workerId,
-          role: w.role,
-        })) as never
-      );
-    }
-  }
-
-  await recordAudit({
-    action: "UPDATE_PROJECT",
-    entityType: "PROJECT",
-    entityId: id,
-    metadata: { updatedFields: Object.keys(input) },
-  });
-
   return { success: true, project: (await getProjectById(id)) || undefined };
 }
 
@@ -375,49 +451,14 @@ export async function reassignProjectManager(
   reason?: string
 ): Promise<{ success: boolean; error?: string }> {
   const { session, supabase } = await requireAdminSession();
-
-  const { data: wrk } = await supabase
-    .from("workers")
-    .select("id, status")
-    .eq("id", newWorkerId)
-    .maybeSingle();
-
-  if (!wrk || (wrk as { status: string }).status !== "ACTIVE") {
-    return { success: false, error: "A project manager must be an active worker." };
-  }
-
-  const { data: prj } = await supabase
-    .from("projects")
-    .select("id, customer_id, project_manager_id")
-    .eq("id", projectId)
-    .maybeSingle();
-
-  if (!prj) return { success: false, error: "Project not found." };
-  const prjRow = prj as { id: string; customer_id: string; project_manager_id: string | null };
-
-  const { error: updErr } = await supabase
-    .from("projects")
-    .update({ project_manager_id: newWorkerId, updated_at: new Date().toISOString() } as never)
-    .eq("id", projectId);
-
-  if (updErr) return { success: false, error: updErr.message };
-
-  await supabase.from("customer_responsibility_history").insert({
-    customer_id: prjRow.customer_id,
-    responsibility_type: "PROJECT_MANAGER",
-    previous_worker_id: prjRow.project_manager_id,
-    new_worker_id: newWorkerId,
-    reason: reason?.trim() || null,
-    actor_admin_id: session.profile.id,
+  if ((reason || "").trim().length < 3) return { success: false, error: "A reason of at least 3 characters is required for a manager change." };
+  const { error } = await supabase.rpc("reassign_project_manager_atomic", {
+    p_project_id: projectId,
+    p_new_worker_id: newWorkerId,
+    p_reason: reason?.trim() || null,
+    p_actor_id: session.profile.id,
   } as never);
-
-  await recordAudit({
-    action: "REASSIGN_PROJECT_MANAGER",
-    entityType: "PROJECT",
-    entityId: projectId,
-    metadata: { previousWorkerId: prjRow.project_manager_id, newWorkerId, reason },
-  });
-
+  if (error) return { success: false, error: error.message };
   return { success: true };
 }
 
@@ -426,33 +467,15 @@ export async function updateProjectMilestoneStatus(
   milestoneId: string,
   status: "PENDING" | "IN_PROGRESS" | "COMPLETED"
 ): Promise<{ success: boolean; createdOccurrences?: number; error?: string }> {
-  const { supabase } = await requireAdminSession();
-  const { error } = await supabase
-    .from("project_milestones")
-    .update({ status } as never)
-    .eq("id", milestoneId)
-    .eq("project_id", projectId);
-
+  const { session, supabase } = await requireAdminSession();
+  const { data, error } = await supabase.rpc("update_project_milestone_atomic", {
+    p_project_id: projectId,
+    p_milestone_id: milestoneId,
+    p_status: status,
+    p_actor_id: session.profile.id,
+  } as never);
   if (error) return { success: false, error: error.message };
-
-  let createdOccurrences = 0;
-  if (status === "COMPLETED") {
-    const { data: occCount, error: occErr } = await supabase.rpc(
-      "create_milestone_billing_occurrence",
-      { p_milestone_id: milestoneId } as never
-    );
-    if (occErr) {
-      return { success: false, error: `Milestone saved, but billing trigger failed: ${occErr.message}` };
-    }
-    createdOccurrences = Number(occCount || 0);
-  }
-
-  await recordAudit({
-    action: "UPDATE_PROJECT_MILESTONE",
-    entityType: "PROJECT",
-    entityId: projectId,
-    metadata: { milestoneId, status, createdOccurrences },
-  });
+  const createdOccurrences = Number(data || 0);
   return { success: true, createdOccurrences };
 }
 
@@ -509,54 +532,29 @@ export async function addProjectWorkerAssignment(
   workerId: string,
   role: string
 ): Promise<{ success: boolean; error?: string }> {
-  const { supabase } = await requireAdminSession();
+  const { session, supabase } = await requireAdminSession();
   if (!workerId || !role.trim()) {
     return { success: false, error: "Active worker and responsibility role are required." };
   }
-  const { data: wrk } = await supabase.from("workers").select("id, status").eq("id", workerId).maybeSingle();
-  if (!wrk || (wrk as { status: string }).status !== "ACTIVE") {
-    return { success: false, error: "Only active workers can be assigned to a project." };
-  }
-  const { data: existing } = await supabase
-    .from("project_assignments")
-    .select("id")
-    .eq("project_id", projectId)
-    .eq("worker_id", workerId)
-    .maybeSingle();
-  if (existing) {
-    return { success: false, error: "This worker is already assigned to the project." };
-  }
-  const { error } = await supabase.from("project_assignments").insert({
-    project_id: projectId,
-    worker_id: workerId,
-    role: role.trim(),
+  const { error } = await supabase.rpc("mutate_project_assignment_atomic", {
+    p_project_id: projectId, p_worker_id: workerId, p_role: role.trim(),
+    p_action: "ADD", p_reason: null, p_actor_id: session.profile.id,
   } as never);
   if (error) return { success: false, error: error.message };
-  await recordAudit({
-    action: "ASSIGN_PROJECT_WORKER",
-    entityType: "PROJECT",
-    entityId: projectId,
-    metadata: { workerId, role: role.trim() },
-  });
   return { success: true };
 }
 
 export async function removeProjectWorkerAssignment(
   projectId: string,
-  workerId: string
+  workerId: string,
+  reason: string
 ): Promise<{ success: boolean; error?: string }> {
-  const { supabase } = await requireAdminSession();
-  const { error } = await supabase
-    .from("project_assignments")
-    .delete()
-    .eq("project_id", projectId)
-    .eq("worker_id", workerId);
+  const { session, supabase } = await requireAdminSession();
+  if (reason.trim().length < 3) return { success: false, error: "A removal reason of at least 3 characters is required." };
+  const { error } = await supabase.rpc("mutate_project_assignment_atomic", {
+    p_project_id: projectId, p_worker_id: workerId, p_role: null, p_reason: reason.trim(),
+    p_action: "REMOVE", p_actor_id: session.profile.id,
+  } as never);
   if (error) return { success: false, error: error.message };
-  await recordAudit({
-    action: "REMOVE_PROJECT_WORKER",
-    entityType: "PROJECT",
-    entityId: projectId,
-    metadata: { workerId },
-  });
   return { success: true };
 }

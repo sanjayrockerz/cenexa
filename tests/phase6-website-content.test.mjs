@@ -282,7 +282,8 @@ const sidebarText = readFileSync(sidebarFile, "utf-8");
 assert(sidebarText.includes("WEBSITE CONTENT"), "Sidebar includes 'WEBSITE CONTENT' section");
 assert(sidebarText.includes("/admin/website/reviews"), "Sidebar links to Google Reviews management");
 assert(sidebarText.includes("/admin/website/testimonials"), "Sidebar links to Video Testimonials management");
-assert(sidebarText.includes("/admin/website/settings"), "Sidebar links to Website Settings");
+assert(!sidebarText.includes("/admin/website/settings"), "Website Settings is removed from administrator navigation");
+assert(readFileSync(resolve("src/app/admin/website/settings/page.tsx"), "utf-8").includes('redirect("/admin/website/reviews")'), "retired Website Settings route redirects safely");
 
 // ----------------------------------------------------------------------------
 // 6. Public Homepage Integration Verification

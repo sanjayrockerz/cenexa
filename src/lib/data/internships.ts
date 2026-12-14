@@ -4,6 +4,7 @@ import { z } from "zod";
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
 import { generateNextCode } from "./code-seq";
+import { toBusinessTimestampBounds } from "@/lib/admin-controls/date-range";
 
 export type InternshipStatus = "NEW" | "SHORTLISTED" | "INTERVIEW" | "SELECTED" | "REJECTED";
 
@@ -39,33 +40,61 @@ const createApplicantSchema = z.object({
 
 export type CreateInternshipApplicationInput = z.infer<typeof createApplicantSchema>;
 
+const internshipListSchema = z.object({
+  query: z.string().max(200).optional(), status: z.enum(["ALL", "NEW", "SHORTLISTED", "INTERVIEW", "SELECTED", "REJECTED"]).optional(),
+  dateFrom: z.string().optional(), dateTo: z.string().optional(),
+  page: z.number().int().min(1).max(100000).optional(), limit: z.number().int().min(1).max(200).optional(),
+});
+export type InternshipListOptions = z.infer<typeof internshipListSchema>;
+
+function mapInternship(r: Record<string, unknown>): InternshipApplicationEntity {
+  return { id: String(r.id), applicationCode: String(r.application_code), fullName: String(r.full_name), roleApplied: String(r.role_applied), college: r.college ? String(r.college) : "", phone: String(r.phone), email: String(r.email), appliedDate: String(r.applied_date), status: String(r.status) as InternshipStatus, rating: r.rating ? String(r.rating) : "0.0", portfolioUrl: r.portfolio_url ? String(r.portfolio_url) : undefined, resumePath: r.resume_path ? String(r.resume_path) : undefined, notes: r.notes ? String(r.notes) : undefined, createdAt: String(r.created_at) };
+}
+
+export async function getInternshipPage(input: InternshipListOptions = {}): Promise<{ applicants: InternshipApplicationEntity[]; total: number; totalPages: number }> {
+  const options = internshipListSchema.parse(input);
+  const { supabase } = await requireAdminSession();
+  toBusinessTimestampBounds({ from: options.dateFrom, to: options.dateTo });
+  const page = options.page || 1, limit = options.limit || 20;
+  const raw = (options.query || "").trim();
+  const search = raw.replace(/[,*()\\"%_]/g, " ").replace(/\s+/g, " ").trim();
+  if (raw && !search) return { applicants: [], total: 0, totalPages: 1 };
+  let query = supabase.from("internship_applications").select("*", { count: "exact" }).order("applied_date", { ascending: false }).order("created_at", { ascending: false }).order("id", { ascending: false });
+  if (options.status && options.status !== "ALL") query = query.eq("status", options.status);
+  if (options.dateFrom) query = query.gte("applied_date", options.dateFrom);
+  if (options.dateTo) query = query.lte("applied_date", options.dateTo);
+  if (search) {
+    const pattern = `%${search}%`;
+    query = query.or(`application_code.ilike.${pattern},full_name.ilike.${pattern},role_applied.ilike.${pattern},college.ilike.${pattern},phone.ilike.${pattern},email.ilike.${pattern}`);
+  }
+  const { data, error, count } = await query.range((page - 1) * limit, page * limit - 1);
+  if (error) throw new Error(`Failed to fetch internship applications: ${error.message}`);
+  const total = count ?? 0;
+  return { applicants: ((data || []) as Record<string, unknown>[]).map(mapInternship), total, totalPages: Math.max(1, Math.ceil(total / limit)) };
+}
+
+type InternshipExportRow = Pick<InternshipApplicationEntity, "applicationCode" | "fullName" | "roleApplied" | "college" | "phone" | "email" | "appliedDate" | "status">;
+export async function getInternshipsForExport(input: InternshipListOptions = {}): Promise<InternshipExportRow[]> {
+  const first = await getInternshipPage({ ...input, page: 1, limit: 200 });
+  const result = [...first.applicants];
+  for (let page = 2; page <= first.totalPages; page += 1) result.push(...(await getInternshipPage({ ...input, page, limit: 200 })).applicants);
+  return result.map(({ applicationCode, fullName, roleApplied, college, phone, email, appliedDate, status }) => ({ applicationCode, fullName, roleApplied, college, phone, email, appliedDate, status }));
+}
+
 export async function getInternshipApplications(): Promise<InternshipApplicationEntity[]> {
   const { supabase } = await requireAdminSession();
   const { data, error } = await supabase
     .from("internship_applications")
     .select("*")
     .order("created_at", { ascending: false });
+  if (error) throw new Error(`Failed to fetch internship applications: ${error.message}`);
+  return ((data || []) as Record<string, unknown>[]).map(mapInternship);
+}
 
-  if (error) {
-    throw new Error(`Failed to fetch internship applications: ${error.message}`);
-  }
-
-  return ((data || []) as Record<string, unknown>[]).map((r) => ({
-    id: String(r.id),
-    applicationCode: String(r.application_code),
-    fullName: String(r.full_name),
-    roleApplied: String(r.role_applied),
-    college: r.college ? String(r.college) : "",
-    phone: String(r.phone),
-    email: String(r.email),
-    appliedDate: String(r.applied_date),
-    status: String(r.status) as InternshipStatus,
-    rating: r.rating ? String(r.rating) : "0.0",
-    portfolioUrl: r.portfolio_url ? String(r.portfolio_url) : undefined,
-    resumePath: r.resume_path ? String(r.resume_path) : undefined,
-    notes: r.notes ? String(r.notes) : undefined,
-    createdAt: String(r.created_at),
-  }));
+async function getInternshipById(supabase: Awaited<ReturnType<typeof requireAdminSession>>["supabase"], id: string): Promise<InternshipApplicationEntity | null> {
+  const { data, error } = await supabase.from("internship_applications").select("*").eq("id", id).maybeSingle();
+  if (error) throw new Error(`Failed to reload internship application: ${error.message}`);
+  return data ? mapInternship(data as Record<string, unknown>) : null;
 }
 
 export async function createInternshipApplication(
@@ -106,8 +135,9 @@ export async function createInternshipApplication(
     metadata: { applicationCode: code, fullName: parsed.fullName },
   });
 
-  const all = await getInternshipApplications();
-  return all.find((a) => a.id === id)!;
+  const applicant = await getInternshipById(supabase, id);
+  if (!applicant) throw new Error("Application was saved but could not be reloaded.");
+  return applicant;
 }
 
 export async function updateInternshipApplicationStatus(
@@ -140,8 +170,7 @@ export async function updateInternshipApplicationStatus(
     metadata: { status },
   });
 
-  const all = await getInternshipApplications();
-  return all.find((a) => a.id === id) || null;
+  return getInternshipById(supabase, id);
 }
 
 export async function updateInternshipResume(
@@ -171,6 +200,5 @@ export async function updateInternshipResume(
     metadata: { resumePath: resumePath.trim() },
   });
 
-  const all = await getInternshipApplications();
-  return all.find((a) => a.id === id) || null;
+  return getInternshipById(supabase, id);
 }

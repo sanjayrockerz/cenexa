@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { AdminDialog } from "@/components/admin/admin-dialog";
+
+import { useState, useEffect, useMemo, useRef } from "react";
 import { RotateCcw, Plus, FileText, Download, Search, AlertCircle } from "lucide-react";
 import {
   RefundEntity,
@@ -10,16 +12,17 @@ import {
   formatPaise,
   rupeesToPaise,
 } from "@/types/admin";
-import { getRefunds, createRefund, createAdvanceRefund, reversePaymentEntry } from "@/lib/data/refunds";
+import { getRefundPage, getRefundsForExport, createRefund, createAdvanceRefund, reversePaymentEntry } from "@/lib/data/refunds";
 import { getInvoices } from "@/lib/data/invoices";
 import { getPayments } from "@/lib/data/payments";
 import { getAdvanceOrders } from "@/lib/data/advances";
 import { NumericInput } from "@/components/ui/numeric-input";
-import { PAYMENT_METHOD_OPTIONS, type NewPaymentMethod } from "@/lib/admin-controls/payment-methods";
+import { PAYMENT_METHOD_OPTIONS, paymentMethodLabel, type NewPaymentMethod } from "@/lib/admin-controls/payment-methods";
 import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
 import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
-import { buildCsv } from "@/lib/admin-controls/csv";
+import { downloadReport, type ReportFormat } from "@/lib/admin-controls/report-export";
 import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
+import { clearPersistentRequestKey, getPersistentRequestKey } from "@/lib/admin-controls/request-key";
 
 const REFUND_METHOD_OPTIONS = [...PAYMENT_METHOD_OPTIONS, { value: "CREDIT_NOTE", label: "Credit Note" }];
 
@@ -32,6 +35,14 @@ export default function RefundsPage() {
 
   // Filters
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [listLoading, setListLoading] = useState(true);
+  const [listError, setListError] = useState("");
+  const listRequest = useRef(0);
   const [modeFilter, setModeFilter] = useState("ALL");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -50,14 +61,29 @@ export default function RefundsPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const loadData = async () => {
-    const [refs, invs, pays, advs] = await Promise.all([
-      getRefunds(division),
+  const dateRangeResult = useMemo(() => {
+    try { return { range: normalizeAdminDateRange(datePreset, new Date(), { from: fromDate, to: toDate }), error: "" }; }
+    catch (error) { return { range: {}, error: error instanceof Error ? error.message : "Invalid date range." }; }
+  }, [datePreset, fromDate, toDate]);
+  const fetchRefunds = async () => {
+    const request = ++listRequest.current;
+    if (dateRangeResult.error) { setListError(dateRangeResult.error); setListLoading(false); return; }
+    if (searchQuery !== debouncedSearch) { setListLoading(true); return; }
+    setListLoading(true);
+    try {
+      const result = await getRefundPage({ division, customerId: customerFilter || undefined, status: statusFilter as "ALL" | "PROCESSED" | "CANCELLED", mode: modeFilter as "ALL" | "BANK_TRANSFER" | "CASH" | "CREDIT_NOTE", query: debouncedSearch, dateFrom: dateRangeResult.range.from, dateTo: dateRangeResult.range.to, page, limit: 20 });
+      if (request !== listRequest.current) return;
+      if (page > result.totalPages) { setPage(result.totalPages); return; }
+      setRefunds(result.refunds); setTotal(result.total); setTotalPages(result.totalPages); setListError("");
+    } catch (error) { if (request === listRequest.current) setListError(error instanceof Error ? error.message : "Unable to load refunds."); }
+    finally { if (request === listRequest.current) setListLoading(false); }
+  };
+  const loadLookups = async () => {
+    const [invs, pays, advs] = await Promise.all([
       getInvoices({ division }),
       getPayments(division),
       getAdvanceOrders(division),
     ]);
-    setRefunds(refs);
     setInvoices(invs);
     setPayments(pays);
     setAdvances(advs);
@@ -66,50 +92,28 @@ export default function RefundsPage() {
     if (pays.length > 0 && !selectedPaymentId) setSelectedPaymentId(pays[0].id);
     if (advs.length > 0 && !selectedAdvanceId) setSelectedAdvanceId(advs[0].id);
   };
+  const loadData = async () => { await Promise.all([loadLookups(), fetchRefunds()]); };
 
   useEffect(() => {
-    loadData();
+    void loadLookups();
   }, [division]);
 
   useAdminRefresh(loadData);
 
-  const dateRangeResult = useMemo(() => {
-    try { return { range: normalizeAdminDateRange(datePreset, new Date(), { from: fromDate, to: toDate }), error: "" }; }
-    catch (error) { return { range: {}, error: error instanceof Error ? error.message : "Invalid date range." }; }
-  }, [datePreset, fromDate, toDate]);
+  useEffect(() => { const timer = window.setTimeout(() => setDebouncedSearch(searchQuery), 300); return () => window.clearTimeout(timer); }, [searchQuery]);
+  useEffect(() => { void fetchRefunds(); return () => { listRequest.current += 1; }; }, [division, customerFilter, statusFilter, modeFilter, searchQuery, debouncedSearch, dateRangeResult, page]);
 
-  const filteredRefunds = refunds.filter((r) => {
-    if (dateRangeResult.error) return false;
-    if (modeFilter !== "ALL" && r.refundMode !== modeFilter) return false;
-    if (customerFilter && r.customerId !== customerFilter) return false;
-    if (dateRangeResult.range.from && r.processedAt.slice(0, 10) < dateRangeResult.range.from) return false;
-    if (dateRangeResult.range.to && r.processedAt.slice(0, 10) > dateRangeResult.range.to) return false;
-    const dt = r.processedAt.slice(0, 10);
-    if (fromDate && dt < fromDate) return false;
-    if (toDate && dt > toDate) return false;
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
-      if (
-        !r.refundNumber.toLowerCase().includes(q) &&
-        !r.invoiceNumber.toLowerCase().includes(q) &&
-        !r.customerName.toLowerCase().includes(q) &&
-        !r.reason.toLowerCase().includes(q)
-      ) {
-        return false;
-      }
-    }
-    return true;
-  });
+  const searchPending = searchQuery !== debouncedSearch;
+  const filteredRefunds = listLoading || listError || searchPending ? [] : refunds;
 
-  const totalRefundedPaise = filteredRefunds.reduce((acc, curr) => acc + curr.refundAmountPaise, 0);
-  const exportRefunds = () => {
-    const csv = buildCsv([
-      ["Refund Reference", "Date Processed", "Customer", "Invoice", "Refund Method", "Reason", "Amount (INR)"],
-      ...filteredRefunds.map((refund) => [refund.refundNumber, refund.processedAt, refund.customerName, refund.invoiceNumber, refund.refundMode, refund.reason, (refund.refundAmountPaise / 100).toFixed(2)]),
-    ]);
-    const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
-    const anchor = document.createElement("a"); anchor.href = url; anchor.download = "cenexa-refunds-filtered.csv"; anchor.click(); URL.revokeObjectURL(url);
-  };
+  const totalRefundedPaise = filteredRefunds.filter((refund) => refund.status === "PROCESSED").reduce((acc, curr) => acc + curr.refundAmountPaise, 0);
+  const exportRefunds = (format: ReportFormat) => { void (async () => {
+    if (dateRangeResult.error) { setListError(dateRangeResult.error); return; }
+    try {
+      const rows = await getRefundsForExport({ division, customerId: customerFilter || undefined, status: statusFilter as "ALL" | "PROCESSED" | "CANCELLED", mode: modeFilter as "ALL" | "BANK_TRANSFER" | "CASH" | "CREDIT_NOTE", query: searchQuery, dateFrom: dateRangeResult.range.from, dateTo: dateRangeResult.range.to });
+      await downloadReport("cenexa-refunds-filtered.csv", [["Refund Reference", "Date Processed", "Customer", "Invoice", "Status", "Refund Method", "Reason", "Amount (INR)"], ...rows.map((refund) => [refund.refundNumber, refund.processedAt, refund.customerName, refund.invoiceNumber, refund.status === "PROCESSED" ? "Processed" : "Cancelled", paymentMethodLabel(refund.refundMode), refund.reason, (refund.refundAmountPaise / 100)])], format);
+    } catch (error) { setListError(error instanceof Error ? error.message : "Unable to export refunds."); }
+  })(); };
   const selectedInvoice = invoices.find((i) => i.id === selectedInvoiceId);
   const eligibleInvoicePayments = payments.filter((p) => p.invoiceId === selectedInvoiceId);
 
@@ -136,7 +140,9 @@ export default function RefundsPage() {
           refundAmountPaise: amtPaise,
           refundMode,
           reason,
+          idempotencyKey: getPersistentRequestKey("cenexa:admin:pending-invoice-refund"),
         });
+        clearPersistentRequestKey("cenexa:admin:pending-invoice-refund");
       } else if (actionMode === "ADVANCE_REFUND") {
         if (!selectedAdvanceId) throw new Error("Select an advance order.");
         await createAdvanceRefund({
@@ -144,7 +150,9 @@ export default function RefundsPage() {
           refundAmountPaise: amtPaise,
           refundMode,
           reason,
+          idempotencyKey: getPersistentRequestKey("cenexa:admin:pending-advance-refund"),
         });
+        clearPersistentRequestKey("cenexa:admin:pending-advance-refund");
       } else {
         if (!selectedPaymentId) throw new Error("Select a payment to reverse.");
         await reversePaymentEntry({ paymentId: selectedPaymentId, reason });
@@ -188,27 +196,28 @@ export default function RefundsPage() {
       {/* KPI */}
       <div className="grid grid-cols-1 gap-4">
         <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
-          <div className="text-[11px] font-semibold text-slate-400">Filtered Refunds Issued</div>
-          <div className="text-2xl font-bold font-mono text-rose-600 mt-1">{formatPaise(totalRefundedPaise)}</div>
-          <div className="text-[10px] text-slate-400 mt-1">Net collections &amp; referral accruals adjusted</div>
+          <div className="text-[11px] font-semibold text-slate-400">Processed refunds on this page</div>
+          <div className="text-2xl font-bold font-mono text-rose-600 mt-1">{listLoading || listError || searchPending ? "—" : formatPaise(totalRefundedPaise)}</div>
+          <div className="text-[10px] text-slate-400 mt-1">{listLoading || listError || searchPending ? "Loading refunds" : `${total} matching records across all pages`}</div>
         </div>
 
       </div>
 
       <AdminFilterToolbar
-        search={searchQuery} onSearchChange={setSearchQuery} searchPlaceholder="Search refund, customer, invoice or reason…"
+        search={searchQuery} onSearchChange={(value) => { if (value !== searchQuery) { listRequest.current += 1; setListLoading(true); } setSearchQuery(value); setPage(1); }} searchPlaceholder="Search refund, customer, invoice or reason…"
         datePreset={datePreset}
-        onDatePresetChange={(preset) => { setDatePreset(preset); if (preset !== "CUSTOM") { const range = normalizeAdminDateRange(preset); setFromDate(range.from || ""); setToDate(range.to || ""); } }}
+        onDatePresetChange={(preset) => { setDatePreset(preset); setPage(1); if (preset !== "CUSTOM") { const range = normalizeAdminDateRange(preset); setFromDate(range.from || ""); setToDate(range.to || ""); } }}
         dateFrom={fromDate} dateTo={toDate}
-        onDateFromChange={(value) => { setFromDate(value); setDatePreset("CUSTOM"); }}
-        onDateToChange={(value) => { setToDate(value); setDatePreset("CUSTOM"); }}
-        customerId={customerFilter} onCustomerChange={setCustomerFilter}
-        division={division} onDivisionChange={setDivision}
-        paymentMethod={modeFilter} paymentMethods={REFUND_METHOD_OPTIONS} onPaymentMethodChange={setModeFilter}
-        onClear={() => { setSearchQuery(""); setDatePreset("ALL"); setFromDate(""); setToDate(""); setCustomerFilter(""); setDivision("COMBINED"); setModeFilter("ALL"); }}
+        onDateFromChange={(value) => { setFromDate(value); setDatePreset("CUSTOM"); setPage(1); }}
+        onDateToChange={(value) => { setToDate(value); setDatePreset("CUSTOM"); setPage(1); }}
+        customerId={customerFilter} onCustomerChange={(value) => { setCustomerFilter(value); setPage(1); }}
+        division={division} onDivisionChange={(value) => { setDivision(value); setPage(1); }}
+        status={statusFilter} statuses={[{ value: "PROCESSED", label: "Processed" }, { value: "CANCELLED", label: "Cancelled" }]} onStatusChange={(value) => { setStatusFilter(value); setPage(1); }}
+        paymentMethod={modeFilter} paymentMethods={REFUND_METHOD_OPTIONS} onPaymentMethodChange={(value) => { setModeFilter(value); setPage(1); }}
+        onClear={() => { setSearchQuery(""); setDatePreset("ALL"); setFromDate(""); setToDate(""); setCustomerFilter(""); setDivision("COMBINED"); setModeFilter("ALL"); setStatusFilter("ALL"); setPage(1); }}
         onExport={exportRefunds}
       />
-      {dateRangeResult.error && <p role="alert" className="text-xs font-medium text-rose-700">{dateRangeResult.error}</p>}
+      {listError && <p role="alert" className="text-xs font-medium text-rose-700">{listError}</p>}
 
       {/* Refunds Table */}
       <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
@@ -237,16 +246,17 @@ export default function RefundsPage() {
                   <td className="py-3 px-3 font-semibold text-slate-900">{ref.customerName}</td>
                   <td className="py-3 px-3">
                     <span className="px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-bold text-slate-600">
-                      {ref.businessDivision.replace("_", " ")}
+                      {ref.businessDivision === "WEB_DEV" ? "Web Development" : "Digital Marketing"}
                     </span>
                   </td>
-                  <td className="py-3 px-3 text-slate-600">{ref.refundMode.replace("_", " ")}</td>
+                  <td className="py-3 px-3 text-slate-600">{paymentMethodLabel(ref.refundMode)}{ref.status === "CANCELLED" ? " · Cancelled" : ""}</td>
                   <td className="py-3 px-3 text-slate-600 max-w-xs truncate">{ref.reason}</td>
-                  <td className="py-3 px-3 text-slate-500">{ref.processedAt.split("T")[0]}</td>
+                  <td className="py-3 px-3 text-slate-500">{new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium" }).format(new Date(ref.processedAt))}</td>
                   <td className="py-3 px-3 text-right font-mono font-bold text-rose-600">
                     -{formatPaise(ref.refundAmountPaise)}
                   </td>
                   <td className="py-3 px-3 text-center">
+                    {ref.status === "PROCESSED" ? (
                     <a
                       href={`/api/admin/refunds/${ref.id}/pdf`}
                       target="_blank"
@@ -255,13 +265,14 @@ export default function RefundsPage() {
                     >
                       <Download size={12} /> PDF
                     </a>
+                    ) : <span className="text-xs text-slate-500">Cancelled</span>}
                   </td>
                 </tr>
               ))}
               {filteredRefunds.length === 0 && (
                 <tr>
                   <td colSpan={9} className="py-10 text-center space-y-3">
-                    <p className="text-slate-500">No refunds or credit notes recorded yet.</p>
+                    <p className="text-slate-500">{listLoading || searchPending ? "Loading refunds…" : listError ? "Refunds could not be loaded." : "No refunds match the current filters."}</p>
                     <div>
                       <button
                         type="button"
@@ -279,17 +290,19 @@ export default function RefundsPage() {
         </div>
       </div>
 
+      <div className="flex items-center justify-between text-xs text-slate-600"><span>Page {page} of {totalPages}</span><div className="flex gap-2"><button type="button" disabled={page <= 1 || listLoading || searchPending} onClick={() => setPage((current) => current - 1)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 disabled:opacity-40">Previous</button><button type="button" disabled={page >= totalPages || listLoading || searchPending} onClick={() => setPage((current) => current + 1)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 disabled:opacity-40">Next</button></div></div>
+
       {/* Issue Refund / Reversal Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-100 shadow-xl w-full max-w-md overflow-hidden">
-            <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex justify-between items-center">
+        <AdminDialog open onClose={() => { if (!submitting) setIsModalOpen(false); }} size="medium" label="Process refund or reversal">
+            <div className="admin-dialog__header">
               <h3 className="font-bold text-[#0B1F40] text-sm">Process Refund / Credit Note / Reversal</h3>
-              <button type="button" onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-slate-600 text-xs font-bold">✕</button>
+              <button type="button" onClick={() => setIsModalOpen(false)} disabled={submitting} aria-label="Close refund form" className="grid h-9 w-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100">✕</button>
             </div>
-            <form onSubmit={handleSubmit} className="p-5 space-y-3 text-xs">
+            <form onSubmit={handleSubmit} className="admin-dialog__form">
+              <div className="admin-dialog__body space-y-3 text-xs">
               {formError && (
-                <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 flex items-center gap-2">
+                <div role="alert" className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 flex items-center gap-2">
                   <AlertCircle size={14} className="flex-shrink-0" />
                   <span>{formError}</span>
                 </div>
@@ -431,8 +444,9 @@ export default function RefundsPage() {
                 />
               </div>
 
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 rounded-lg border border-slate-200 font-semibold">
+              </div>
+              <div className="admin-dialog__footer">
+                <button type="button" onClick={() => setIsModalOpen(false)} disabled={submitting} className="px-4 py-2 rounded-lg border border-slate-200 font-semibold">
                   Cancel
                 </button>
                 <button type="submit" disabled={submitting} className="px-4 py-2 rounded-lg bg-rose-600 text-white font-bold disabled:opacity-50">
@@ -440,8 +454,7 @@ export default function RefundsPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </AdminDialog>
       )}
     </div>
   );

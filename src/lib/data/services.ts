@@ -63,7 +63,8 @@ export async function getServices(options?: {
   let query = supabase
     .from("services")
     .select("*")
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false });
 
   if (options?.status && options.status !== "ALL") {
     query = query.eq("status", options.status);
@@ -72,16 +73,32 @@ export async function getServices(options?: {
     query = query.eq("business_division", options.division);
   }
 
-  const { data: rows, error } = await query;
-  if (error) {
-    throw new Error(`Failed to fetch services: ${error.message}`);
+  // Apply search before fetching rows so matches are not limited to the first
+  // page returned by PostgREST. Remove filter-language metacharacters.
+  const rawSearch = (options?.search || options?.query || "").trim();
+  const safeSearch = rawSearch.replace(/[,*()\\"%_]/g, " ").replace(/\s+/g, " ").trim();
+  if (rawSearch && !safeSearch) return [];
+  if (safeSearch) {
+    const pattern = `%${safeSearch}%`;
+    query = query.or(`name.ilike.${pattern},code.ilike.${pattern},description.ilike.${pattern}`);
+  }
+
+  const rows: Record<string, unknown>[] = [];
+  const pageSize = 200;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await query.range(offset, offset + pageSize - 1);
+    if (error) throw new Error(`Failed to fetch services: ${error.message}`);
+    const page = (data || []) as Record<string, unknown>[];
+    rows.push(...page);
+    if (page.length < pageSize) break;
   }
 
   const serviceIds = ((rows || []) as { id: string }[]).map((row) => row.id);
-  const { data: tlRows, error: timelinesError } = serviceIds.length
-    ? await supabase.from("service_billing_timelines").select("service_id, timeline, price_paise").in("service_id", serviceIds)
-    : { data: [], error: null };
+  const idChunks = Array.from({ length: Math.ceil(serviceIds.length / pageSize) }, (_, index) => serviceIds.slice(index * pageSize, (index + 1) * pageSize));
+  const timelineResults = await Promise.all(idChunks.map((ids) => supabase.from("service_billing_timelines").select("service_id, timeline, price_paise").in("service_id", ids)));
+  const timelinesError = timelineResults.find((result) => result.error)?.error;
   if (timelinesError) throw new Error(`Failed to fetch service billing timelines: ${timelinesError.message}`);
+  const tlRows = timelineResults.flatMap((result) => result.data || []);
 
   const tlMap = new Map<string, ServiceTimelineOption[]>();
   for (const t of (tlRows || []) as {
@@ -94,20 +111,9 @@ export async function getServices(options?: {
     tlMap.set(t.service_id, arr);
   }
 
-  let list = ((rows || []) as Record<string, unknown>[]).map((r) =>
+  const list = ((rows || []) as Record<string, unknown>[]).map((r) =>
     mapServiceRow(r, tlMap.get(String(r.id)) || [])
   );
-
-  const searchTerm = options?.search || options?.query;
-  if (searchTerm) {
-    const q = searchTerm.toLowerCase();
-    list = list.filter(
-      (s) =>
-        s.name.toLowerCase().includes(q) ||
-        s.code.toLowerCase().includes(q) ||
-        s.description.toLowerCase().includes(q)
-    );
-  }
 
   return list;
 }

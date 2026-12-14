@@ -5,6 +5,7 @@ import { requireAdminSession } from "@/lib/auth/require-admin";
 import { requireMfaStepUpIfEnrolled } from "@/lib/auth/mfa";
 import { recordAudit } from "./audit";
 import { generateNextCode } from "./code-seq";
+import { toBusinessTimestampBounds } from "@/lib/admin-controls/date-range";
 
 export interface WorkerCompConfigEntity {
   id: string;
@@ -68,6 +69,74 @@ export interface WorkerPayrollSummary {
   advanceRecoveryPaise: number;
   outstandingAdvancePaise: number;
   outstandingLiabilityPaise: number;
+}
+
+const payrollListSchema = z.object({
+  division: z.enum(["COMBINED", "WEB_DEV", "DIGITAL_MKT"]).optional(),
+  projectId: z.string().uuid().optional(),
+  entryType: z.enum(["ALL", "SALARY_ACCRUAL", "PROJECT_COMPENSATION", "INCENTIVE_ACCRUAL", "ADVANCE_GIVEN", "ADVANCE_RECOVERY", "ADJUSTMENT", "PAYOUT"]).optional(),
+  query: z.string().max(200).optional(), dateFrom: z.string().optional(), dateTo: z.string().optional(),
+  page: z.number().int().min(1).max(100000).optional(), limit: z.number().int().min(1).max(200).optional(),
+});
+export type PayrollListOptions = z.infer<typeof payrollListSchema>;
+
+export async function getPayrollLedgerPage(input: PayrollListOptions = {}): Promise<{ entries: WorkerPayrollEntryEntity[]; total: number; totalPages: number }> {
+  const options = payrollListSchema.parse(input);
+  const { supabase } = await requireAdminSession();
+  toBusinessTimestampBounds({ from: options.dateFrom, to: options.dateTo });
+  const page = options.page || 1, limit = options.limit || 20;
+  const raw = (options.query || "").trim();
+  const search = raw.replace(/[,*()\\"%_]/g, " ").replace(/\s+/g, " ").trim();
+  if (raw && !search) return { entries: [], total: 0, totalPages: 1 };
+  let workerIds: string[] = [], projectIds: string[] = [];
+  if (search) {
+    const pattern = `%${search}%`;
+    const [workers, projects] = await Promise.all([
+      supabase.from("workers").select("id").or(`full_name.ilike.${pattern},code.ilike.${pattern}`).limit(201),
+      supabase.from("projects").select("id").or(`name.ilike.${pattern},code.ilike.${pattern}`).limit(201),
+    ]);
+    if (workers.error || projects.error) throw new Error("Unable to search payroll workers or projects.");
+    if ((workers.data?.length || 0) > 200 || (projects.data?.length || 0) > 200) throw new Error("Search matches too many related records. Enter a more specific term.");
+    workerIds = (workers.data || []).map((row) => String(row.id));
+    projectIds = (projects.data || []).map((row) => String(row.id));
+  }
+  let query = supabase.from("worker_payroll_ledger").select("*", { count: "exact" }).order("entry_date", { ascending: false }).order("created_at", { ascending: false }).order("id", { ascending: false });
+  if (options.division && options.division !== "COMBINED") query = query.eq("business_division", options.division);
+  if (options.projectId) query = query.eq("project_id", options.projectId);
+  if (options.entryType && options.entryType !== "ALL") query = query.eq("entry_type", options.entryType);
+  if (options.dateFrom) query = query.gte("entry_date", options.dateFrom);
+  if (options.dateTo) query = query.lte("entry_date", options.dateTo);
+  if (search) {
+    const clauses = [`entry_code.ilike.%${search}%`, `reference_note.ilike.%${search}%`, `notes.ilike.%${search}%`];
+    if (workerIds.length) clauses.push(`worker_id.in.(${workerIds.join(",")})`);
+    if (projectIds.length) clauses.push(`project_id.in.(${projectIds.join(",")})`);
+    query = query.or(clauses.join(","));
+  }
+  const { data, error, count } = await query.range((page - 1) * limit, page * limit - 1);
+  if (error) throw new Error(`Failed to fetch payroll entries: ${error.message}`);
+  const rows = (data || []) as Record<string, unknown>[];
+  const rowWorkerIds = [...new Set(rows.map((row) => String(row.worker_id)))];
+  const rowProjectIds = [...new Set(rows.flatMap((row) => row.project_id ? [String(row.project_id)] : []))];
+  const [workers, projects] = await Promise.all([
+    rowWorkerIds.length ? supabase.from("workers").select("id, full_name, status").in("id", rowWorkerIds) : Promise.resolve({ data: [], error: null }),
+    rowProjectIds.length ? supabase.from("projects").select("id, name").in("id", rowProjectIds) : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (workers.error || projects.error) throw new Error("Unable to load payroll worker or project details.");
+  const workerMap = new Map((workers.data || []).map((worker) => [String(worker.id), worker]));
+  const projectMap = new Map((projects.data || []).map((project) => [String(project.id), String(project.name)]));
+  const entries = rows.map((row): WorkerPayrollEntryEntity => {
+    const worker = workerMap.get(String(row.worker_id));
+    return { id: String(row.id), entryCode: String(row.entry_code), workerId: String(row.worker_id), workerName: worker?.full_name || "Unknown Worker", workerStatus: worker?.status || "Unknown", projectId: row.project_id ? String(row.project_id) : undefined, projectName: row.project_id ? projectMap.get(String(row.project_id)) : undefined, businessDivision: String(row.business_division) as WorkerPayrollEntryEntity["businessDivision"], entryType: String(row.entry_type) as PayrollEntryType, periodMonth: row.period_month ? String(row.period_month) : undefined, amountPaise: Number(row.amount_paise || 0), paymentMethod: row.payment_method ? String(row.payment_method) : undefined, referenceNote: row.reference_note ? String(row.reference_note) : undefined, notes: row.notes ? String(row.notes) : undefined, actorEmail: row.actor_email ? String(row.actor_email) : undefined, entryDate: String(row.entry_date), createdAt: String(row.created_at) };
+  });
+  const total = count ?? 0;
+  return { entries, total, totalPages: Math.max(1, Math.ceil(total / limit)) };
+}
+
+export async function getPayrollLedgerForExport(input: PayrollListOptions = {}): Promise<WorkerPayrollEntryEntity[]> {
+  const first = await getPayrollLedgerPage({ ...input, page: 1, limit: 200 });
+  const result = [...first.entries];
+  for (let page = 2; page <= first.totalPages; page += 1) result.push(...(await getPayrollLedgerPage({ ...input, page, limit: 200 })).entries);
+  return result;
 }
 
 const compConfigSchema = z.object({
@@ -235,7 +304,8 @@ export async function getWorkerPayrollLedger(options?: {
     .from("worker_payroll_ledger")
     .select("*")
     .order("entry_date", { ascending: false })
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false });
 
   if (options?.workerId) {
     query = query.eq("worker_id", options.workerId);
@@ -247,15 +317,24 @@ export async function getWorkerPayrollLedger(options?: {
     query = query.eq("business_division", options.division);
   }
 
-  const [{ data: rows, error }, { data: wrkRows }, { data: prjRows }] = await Promise.all([
-    query,
-    supabase.from("workers").select("id, full_name, status"),
-    supabase.from("projects").select("id, name"),
-  ]);
-
-  if (error) {
-    throw new Error(`Failed to fetch worker payroll ledger: ${error.message}`);
+  const rows: Record<string, unknown>[] = [];
+  for (let offset = 0; ; offset += 200) {
+    const result = await query.range(offset, offset + 199);
+    if (result.error) throw new Error(`Failed to fetch worker payroll ledger: ${result.error.message}`);
+    const batch = (result.data || []) as Record<string, unknown>[];
+    rows.push(...batch);
+    if (batch.length < 200) break;
   }
+  const workerIds = [...new Set(rows.map((row) => String(row.worker_id)))];
+  const projectIds = [...new Set(rows.flatMap((row) => row.project_id ? [String(row.project_id)] : []))];
+  const chunks = (ids: string[]) => Array.from({ length: Math.ceil(ids.length / 200) }, (_, index) => ids.slice(index * 200, index * 200 + 200));
+  const [workerResults, projectResults] = await Promise.all([
+    Promise.all(chunks(workerIds).map((ids) => supabase.from("workers").select("id, full_name, status").in("id", ids))),
+    Promise.all(chunks(projectIds).map((ids) => supabase.from("projects").select("id, name").in("id", ids))),
+  ]);
+  if (workerResults.some((result) => result.error) || projectResults.some((result) => result.error)) throw new Error("Failed to load payroll worker or project details.");
+  const wrkRows = workerResults.flatMap((result) => result.data || []);
+  const prjRows = projectResults.flatMap((result) => result.data || []);
 
   const wrkMap = new Map<string, { full_name: string; status: string }>();
   for (const w of (wrkRows || []) as { id: string; full_name: string; status: string }[]) {
@@ -272,7 +351,7 @@ export async function getWorkerPayrollLedger(options?: {
       entryCode: String(r.entry_code),
       workerId: String(r.worker_id),
       workerName: w?.full_name || "Unknown Worker",
-      workerStatus: w?.status || "ACTIVE",
+      workerStatus: w?.status || "Unknown",
       projectId: r.project_id ? String(r.project_id) : undefined,
       projectName: r.project_id ? prjMap.get(String(r.project_id)) : undefined,
       businessDivision: String(r.business_division) as WorkerPayrollEntryEntity["businessDivision"],
@@ -294,11 +373,27 @@ export async function getWorkerPayrollSummaries(
 ): Promise<WorkerPayrollSummary[]> {
   const { supabase } = await requireAdminSession();
 
-  const [{ data: wrkRows }, { data: compRows }, entries] = await Promise.all([
-    supabase.from("workers").select("id, code, full_name, status").order("code"),
-    supabase.from("worker_compensation").select("worker_id, monthly_salary_paise"),
-    getWorkerPayrollLedger({ division }),
-  ]);
+  const getAllWorkers = async () => {
+    const rows: { id: string; code: string; full_name: string; status: string }[] = [];
+    for (let offset = 0; ; offset += 200) {
+      const result = await supabase.from("workers").select("id, code, full_name, status").order("code").order("id").range(offset, offset + 199);
+      if (result.error) throw new Error(`Failed to load payroll workers: ${result.error.message}`);
+      rows.push(...(result.data || []));
+      if ((result.data?.length || 0) < 200) break;
+    }
+    return rows;
+  };
+  const getAllCompensation = async () => {
+    const rows: { worker_id: string; monthly_salary_paise: number }[] = [];
+    for (let offset = 0; ; offset += 200) {
+      const result = await supabase.from("worker_compensation").select("worker_id, monthly_salary_paise").order("worker_id").range(offset, offset + 199);
+      if (result.error) throw new Error(`Failed to load payroll compensation: ${result.error.message}`);
+      rows.push(...(result.data || []));
+      if ((result.data?.length || 0) < 200) break;
+    }
+    return rows;
+  };
+  const [wrkRows, compRows, entries] = await Promise.all([getAllWorkers(), getAllCompensation(), getWorkerPayrollLedger({ division })]);
 
   const compMap = new Map<string, number>(
     ((compRows || []) as { worker_id: string; monthly_salary_paise: number }[]).map((c) => [

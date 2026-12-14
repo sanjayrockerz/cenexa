@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { AdminShell } from "@/components/admin/admin-shell";
+import "./admin-workspace.css";
 
 // Prevent private admin data from ever being statically cached or pre-rendered
 export const dynamic = "force-dynamic";

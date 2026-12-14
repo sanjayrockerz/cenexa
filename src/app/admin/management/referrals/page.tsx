@@ -1,27 +1,71 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { AdminDialog } from "@/components/admin/admin-dialog";
+
+import { useState, useEffect, useRef, useMemo } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
 import { formatPaise, rupeesToPaise, ReferralPartnerEntity, CustomerEntity } from "@/types/admin";
 import {
   getReferralPartners,
+  getReferralPartnerPage,
+  getReferralPartnersForExport,
   createReferralPartner,
   recordReferralPayout,
   getReferralMonthlySummary,
-  type ReferralMonthlySummary,
 } from "@/lib/data/referrals";
+import type { ReferralMonthlySummary } from "@/lib/admin-controls/referral-monthly";
 import { getCustomers } from "@/lib/data/customers";
 import { NumericInput } from "@/components/ui/numeric-input";
-import { Plus, X, HandCoins } from "lucide-react";
+import { Plus, X, HandCoins, Users, TrendingUp, Wallet, Clock3 } from "lucide-react";
 import { orderPaymentMethods } from "@/lib/admin-controls/payment-methods";
+import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
+import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
+import { downloadReport, type ReportFormat } from "@/lib/admin-controls/report-export";
+import { displayLabel } from "@/lib/admin-controls/display-labels";
+import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
 
 export default function ReferralsPage() {
   const [partners, setPartners] = useState<ReferralPartnerEntity[]>([]);
+  const [partnerPage, setPartnerPage] = useState<ReferralPartnerEntity[]>([]);
+  const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "SETTLED">("ALL");
+  const [datePreset, setDatePreset] = useState<AdminDatePreset>("ALL");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [listLoading, setListLoading] = useState(true);
+  const [listError, setListError] = useState("");
+  const listRequest = useRef(0);
   const [customers, setCustomers] = useState<CustomerEntity[]>([]);
   const [loading, setLoading] = useState(true);
+  const [summaryLoaded, setSummaryLoaded] = useState(false);
   const [monthlySummary, setMonthlySummary] = useState<ReferralMonthlySummary[]>([]);
   const [actionError, setActionError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const dateRange = useMemo(() => {
+    try { return { range: normalizeAdminDateRange(datePreset, new Date(), { from: dateFrom, to: dateTo }), error: "" }; }
+    catch (error) { return { range: {}, error: error instanceof Error ? error.message : "Invalid date range." }; }
+  }, [datePreset, dateFrom, dateTo]);
+  const fetchPartnerPage = async () => {
+    const request = ++listRequest.current;
+    if (dateRange.error) { setListError(dateRange.error); setListLoading(false); return; }
+    if (query !== debouncedQuery) { setListLoading(true); return; }
+    setListLoading(true);
+    try {
+      const result = await getReferralPartnerPage({ query: debouncedQuery, status: statusFilter, dateFrom: dateRange.range.from, dateTo: dateRange.range.to, page, limit: 20 });
+      if (request !== listRequest.current) return;
+      if (page > result.totalPages) { setPage(result.totalPages); return; }
+      setPartnerPage(result.partners); setTotal(result.total); setTotalPages(result.totalPages); setListError("");
+    } catch (error) { if (request === listRequest.current) setListError(error instanceof Error ? error.message : "Unable to load referral partners."); }
+    finally { if (request === listRequest.current) setListLoading(false); }
+  };
+  useAdminRefresh(() => { void fetchPartnerPage(); void loadData().catch((error) => setActionError(error instanceof Error ? error.message : "Could not refresh referral totals.")); });
+  useEffect(() => { const timer = window.setTimeout(() => setDebouncedQuery(query), 300); return () => window.clearTimeout(timer); }, [query]);
+  useEffect(() => { void fetchPartnerPage(); return () => { listRequest.current += 1; }; }, [query, debouncedQuery, statusFilter, dateRange, page]);
 
   // Add Partner Modal
   const [isAddPartnerOpen, setIsAddPartnerOpen] = useState(false);
@@ -43,7 +87,11 @@ export default function ReferralsPage() {
   const [payoutMode, setPayoutMode] = useState<"BANK_TRANSFER" | "CASH">("BANK_TRANSFER");
   const [payoutNote, setPayoutNote] = useState("");
   const payoutRequestKey = useRef<string | null>(null);
+  const pendingPayout = useRef<Parameters<typeof recordReferralPayout> | null>(null);
+  const [payoutRequestStarted, setPayoutRequestStarted] = useState(false);
   const partnerRequestKey = useRef<string | null>(null);
+  const pendingPartner = useRef<Parameters<typeof createReferralPartner>[0] | null>(null);
+  const [partnerRequestStarted, setPartnerRequestStarted] = useState(false);
 
   const loadData = async () => {
     setLoading(true);
@@ -51,11 +99,12 @@ export default function ReferralsPage() {
       const [data, customerResult, summary] = await Promise.all([
         getReferralPartners(),
         getCustomers({ status: "ACTIVE", limit: 100 }),
-        getReferralMonthlySummary().catch(() => []),
+        getReferralMonthlySummary(),
       ]);
       setPartners(data);
       setCustomers(customerResult.customers);
       setMonthlySummary(summary);
+      setSummaryLoaded(true);
       return data;
     } finally {
       setLoading(false);
@@ -84,7 +133,7 @@ export default function ReferralsPage() {
     setSaving(true);
     setActionError(null);
     try {
-      const created = await createReferralPartner({
+      const payload: Parameters<typeof createReferralPartner>[0] = pendingPartner.current || {
         partnerName,
         contactPhone: partnerPhone,
         contactEmail: partnerEmail,
@@ -96,9 +145,15 @@ export default function ReferralsPage() {
         policyType,
         capPaise: policyType === "CAPPED" ? rupeesToPaise(capRupees) : undefined,
         idempotencyKey: partnerRequestKey.current || (partnerRequestKey.current = crypto.randomUUID()),
-      });
+      };
+      pendingPartner.current = payload;
+      setPartnerRequestStarted(true);
+      const created = await createReferralPartner(payload);
       partnerRequestKey.current = null;
+      pendingPartner.current = null;
+      setPartnerRequestStarted(false);
       setPartners((current) => [created, ...current]);
+      void fetchPartnerPage();
       setIsAddPartnerOpen(false);
       setPartnerName("");
       setPartnerPhone("");
@@ -113,21 +168,36 @@ export default function ReferralsPage() {
     }
   };
 
+  const startSeparatePartner = () => {
+    if (saving || !window.confirm("Check referral partners and audit history first. The previous request may already have been recorded. Start a separate partner anyway?")) return;
+    pendingPartner.current = null;
+    partnerRequestKey.current = null;
+    setPartnerRequestStarted(false);
+    setPartnerName("");
+    setPartnerPhone("");
+    setPartnerEmail("");
+    setReferredClient("");
+    setReferredCustomerId("");
+    setReferrerCustomerId("");
+    setActionError(null);
+  };
+
   const handleRecordPayout = async (e: React.FormEvent) => {
     e.preventDefault();
     if (saving) return;
     setSaving(true);
     setActionError(null);
     try {
-      const updated = await recordReferralPayout(
-        selectedPartnerId,
-        rupeesToPaise(payoutRupees),
-        payoutMode,
-        payoutNote || "Commission settlement",
-        payoutRequestKey.current || (payoutRequestKey.current = crypto.randomUUID())
-      );
+      const payload: Parameters<typeof recordReferralPayout> = pendingPayout.current || [selectedPartnerId, rupeesToPaise(payoutRupees), payoutMode, payoutNote || "Commission settlement", payoutRequestKey.current || (payoutRequestKey.current = crypto.randomUUID())];
+      pendingPayout.current = payload;
+      setPayoutRequestStarted(true);
+      const updated = await recordReferralPayout(...payload);
       payoutRequestKey.current = null;
+      pendingPayout.current = null;
+      setPayoutRequestStarted(false);
       if (updated) setPartners((current) => current.map((p) => (p.id === updated.id ? updated : p)));
+      void fetchPartnerPage();
+      void getReferralMonthlySummary().then((summary) => { setMonthlySummary(summary); setSummaryLoaded(true); }).catch(() => setSummaryLoaded(false));
       setIsPayoutOpen(false);
       setSelectedPartnerId("");
       setPayoutNote("");
@@ -138,20 +208,44 @@ export default function ReferralsPage() {
     }
   };
 
+  const startSeparatePayout = () => {
+    if (saving || !window.confirm("Check referral payouts and audit history first. The previous request may already have been recorded. Start a separate payout anyway?")) return;
+    pendingPayout.current = null;
+    payoutRequestKey.current = null;
+    setPayoutRequestStarted(false);
+    setSelectedPartnerId("");
+    setPayoutRupees(0);
+    setPayoutNote("");
+    setActionError(null);
+  };
+
   const totalEarnedPaise = partners.reduce((s, p) => s + p.earnedPaise, 0);
   const totalPaidPaise = partners.reduce((s, p) => s + p.paidPaise, 0);
   const totalBalancePaise = partners.reduce((s, p) => s + p.balancePaise, 0);
+  const searchPending = query !== debouncedQuery;
+  const displayedPartners = listLoading || listError || searchPending ? [] : partnerPage;
+  const exportPartners = (format: ReportFormat) => { void (async () => {
+    if (dateRange.error) { setListError(dateRange.error); return; }
+    try {
+      const rows = await getReferralPartnersForExport({ query, status: statusFilter, dateFrom: dateRange.range.from, dateTo: dateRange.range.to });
+      await downloadReport("cenexa-referral-partners.csv", [["Partner code", "Partner", "Phone", "Email", "Referred customer", "Commission type", "Commission value", "Earned (INR)", "Paid (INR)", "Pending (INR)", "Status", "Registered"], ...rows.map((partner) => [partner.partnerCode, partner.partnerName, partner.contactPhone, partner.contactEmail, partner.referredCustomerName, displayLabel(partner.commissionType), partner.commissionValue, (partner.earnedPaise / 100), (partner.paidPaise / 100), (partner.balancePaise / 100), displayLabel(partner.status), partner.createdAt])], format);
+    } catch (error) { setListError(error instanceof Error ? error.message : "Unable to export referral partners."); }
+  })(); };
 
   return (
     <AdminModulePage
-      title="Referral partner commissions"
-      description="Track client and partner referral shares, triggered strictly on realized payment collections."
+      title="Referrals"
+      description="Manage partners, commissions and payouts."
       badge="MANAGEMENT / REFERRALS"
+      headerActions={<>
+        <button type="button" onClick={() => setIsPayoutOpen(true)} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"><HandCoins size={14} className="text-emerald-600" />Record Payout</button>
+        <button type="button" onClick={() => setIsAddPartnerOpen(true)} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#124BFF] px-3 font-bold text-xs text-white hover:bg-blue-700"><Plus size={14} />Add Partner</button>
+      </>}
       stats={[
-        { label: "Active Partners", value: String(partners.length) },
-        { label: "Commission Earned", value: formatPaise(totalEarnedPaise) },
-        { label: "Commission Paid Out", value: formatPaise(totalPaidPaise) },
-        { label: "Pending Payout", value: formatPaise(totalBalancePaise), change: "To be settled" },
+        { label: "Active Partners", value: loading || !summaryLoaded ? "—" : String(partners.filter((partner) => partner.status === "ACTIVE").length), tone: "blue" as const, icon: <Users size={18} /> },
+        { label: "Commission Earned", value: loading || !summaryLoaded ? "—" : formatPaise(totalEarnedPaise), tone: "purple" as const, icon: <TrendingUp size={18} /> },
+        { label: "Paid Out", value: loading || !summaryLoaded ? "—" : formatPaise(totalPaidPaise), tone: "green" as const, icon: <Wallet size={18} /> },
+        { label: "Pending Payout", value: loading || !summaryLoaded ? "—" : formatPaise(totalBalancePaise), description: "Current partner balances", tone: "orange" as const, icon: <Clock3 size={18} /> },
       ]}
     >
       <div className="space-y-4">
@@ -160,43 +254,23 @@ export default function ReferralsPage() {
             {actionError}
           </div>
         )}
-        {/* Action Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3 rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-xs text-slate-500 font-medium">
-            Commissions are accrued when client payments clear, protecting agency cash flow.
-          </span>
+        <p className="text-[11px] text-slate-500">Commissions accrue only when eligible customer payments are received. Partner balances show the current amount available for payout.</p>
 
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setIsPayoutOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 font-bold text-xs transition-colors"
-            >
-              <HandCoins size={14} className="text-emerald-600" /> Record Payout
-            </button>
-            <button
-              onClick={() => setIsAddPartnerOpen(true)}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#124BFF] hover:bg-blue-700 text-white font-bold text-xs shadow-2xs transition-colors"
-            >
-              <Plus size={14} /> Add Referral Partner
-            </button>
-          </div>
-        </div>
+        <section className="rounded-xl border border-slate-200 bg-white p-4">
+          <div className="mb-3"><h2 className="text-sm font-bold text-[#0B1F40]">Commission activity</h2><p className="mt-1 text-[11px] text-slate-500">Earnings and payouts by month recorded; current balances are shown above.</p></div>
+          {!summaryLoaded ? <div role="status" className="rounded-lg bg-slate-50 px-3 py-5 text-center text-xs text-slate-500">{loading ? "Loading referral activity…" : "Referral activity is unavailable."}</div> : monthlySummary.length === 0 ? <div className="rounded-lg bg-slate-50 px-3 py-5 text-center text-xs text-slate-500">No eligible commission receipts yet.</div> : <div className="space-y-3">{(() => { const max = Math.max(1, ...monthlySummary.flatMap((row) => [row.earnedPaise, row.paidPaise])); return monthlySummary.slice(-8).map((row) => <div key={row.month} className="grid grid-cols-[68px_1fr] items-center gap-3 text-[11px]"><span className="font-medium text-slate-600">{row.month}</span><div className="space-y-1.5"><div className="flex items-center gap-2"><span className="w-[42px] text-slate-500">Earned</span><div className="h-2 flex-1 rounded-full bg-slate-100"><div className="h-full rounded-full bg-violet-600" style={{ width: `${row.earnedPaise / max * 100}%` }} /></div><strong className="w-24 text-right tabular-nums">{formatPaise(row.earnedPaise)}</strong></div><div className="flex items-center gap-2"><span className="w-[42px] text-slate-500">Paid</span><div className="h-2 flex-1 rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-600" style={{ width: `${row.paidPaise / max * 100}%` }} /></div><strong className="w-24 text-right tabular-nums">{formatPaise(row.paidPaise)}</strong></div></div></div>); })()}</div>}
+          <div className="mt-3 flex gap-4 border-t border-slate-100 pt-3 text-[11px] text-slate-500"><span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-violet-600" />Commission earned</span><span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-emerald-600" />Paid out</span></div>
+        </section>
 
-        <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-          <div className="px-4 py-3 border-b border-slate-100">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-[#0B1F40]">Monthly referral earnings</h2>
-            <p className="text-[11px] text-slate-500 mt-1">Eligible receipts accrue automatically; payouts remain administrator-controlled.</p>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
-              <thead><tr className="bg-slate-50 text-slate-500 font-bold text-[10px] uppercase"><th className="px-4 py-2">Month</th><th className="px-4 py-2 text-right">Earned</th><th className="px-4 py-2 text-right">Paid</th><th className="px-4 py-2 text-right">Pending</th></tr></thead>
-              <tbody className="divide-y divide-slate-100">
-                {monthlySummary.length === 0 ? <tr><td colSpan={4} className="px-4 py-4 text-center text-slate-400">No eligible commission receipts yet.</td></tr> : monthlySummary.map((row) => <tr key={row.month}><td className="px-4 py-2 font-mono font-semibold">{row.month}</td><td className="px-4 py-2 text-right font-semibold text-emerald-700">{formatPaise(row.earnedPaise)}</td><td className="px-4 py-2 text-right text-slate-600">{formatPaise(row.paidPaise)}</td><td className="px-4 py-2 text-right font-bold text-amber-700">{formatPaise(row.pendingPaise)}</td></tr>)}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
+        <AdminFilterToolbar
+          search={query} onSearchChange={(value) => { if (value !== query) { listRequest.current += 1; setListLoading(true); } setQuery(value); setPage(1); }} searchPlaceholder="Search partner, customer, code or contact…"
+          datePreset={datePreset} onDatePresetChange={(value) => { setDatePreset(value); setPage(1); }} dateFrom={dateFrom} dateTo={dateTo}
+          onDateFromChange={(value) => { setDateFrom(value); setPage(1); }} onDateToChange={(value) => { setDateTo(value); setPage(1); }}
+          status={statusFilter} statuses={[{ value: "ACTIVE", label: "Active" }, { value: "SETTLED", label: "Settled" }]} onStatusChange={(value) => { setStatusFilter(value as typeof statusFilter); setPage(1); }}
+          onClear={() => { setQuery(""); setStatusFilter("ALL"); setDatePreset("ALL"); setDateFrom(""); setDateTo(""); setPage(1); }} onExport={exportPartners}
+        />
+        <p className="text-xs text-slate-500">Filters apply to partner registration date and the table below. Commission totals and monthly earnings above are all-time.</p>
+        {listError && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">{listError}</p>}
         {/* Partners Ledger Table */}
         <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
           <div className="overflow-x-auto">
@@ -215,16 +289,16 @@ export default function ReferralsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {loading ? (
+                {listLoading || searchPending ? (
                   <tr>
                     <td colSpan={9} className="py-8 text-center text-slate-400">
                       Loading referral records...
                     </td>
                   </tr>
-                ) : partners.length === 0 ? (
+                ) : displayedPartners.length === 0 ? (
                   <tr>
                     <td colSpan={9} className="py-10 text-center space-y-3">
-                      <p className="text-slate-500">No referral partners registered.</p>
+                      <p className="text-slate-500">{listError ? "Referral partners could not be loaded." : "No referral partners match the current filters."}</p>
                       <div>
                         <button
                           type="button"
@@ -237,7 +311,7 @@ export default function ReferralsPage() {
                     </td>
                   </tr>
                 ) : (
-                  partners.map((p) => (
+                  displayedPartners.map((p) => (
                     <tr key={p.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="py-3 px-3 font-mono font-bold text-blue-700">{p.partnerCode}</td>
                       <td className="py-3 px-3">
@@ -269,7 +343,7 @@ export default function ReferralsPage() {
                               : "bg-amber-50 text-amber-700 border border-amber-200"
                           }`}
                         >
-                          {p.status}
+                          {displayLabel(p.status)}
                         </span>
                       </td>
                       <td className="py-3 px-3 text-right">
@@ -277,8 +351,10 @@ export default function ReferralsPage() {
                           <button
                             type="button"
                             onClick={() => {
-                              setSelectedPartnerId(p.id);
-                              setPayoutRupees(Math.round(p.balancePaise / 100));
+                              if (!pendingPayout.current) {
+                                setSelectedPartnerId(p.id);
+                                setPayoutRupees(Math.round(p.balancePaise / 100));
+                              }
                               setIsPayoutOpen(true);
                             }}
                             className="px-2.5 py-1 rounded bg-[#124BFF] hover:bg-blue-700 text-white font-bold text-[10px] shadow-2xs"
@@ -296,24 +372,30 @@ export default function ReferralsPage() {
             </table>
           </div>
         </div>
+        <div className="flex items-center justify-between text-xs text-slate-600"><span>{listLoading || listError || searchPending ? "Loading partners" : `${total} matching partners · Page ${page} of ${totalPages}`}</span><div className="flex gap-2"><button type="button" disabled={page <= 1 || listLoading || searchPending} onClick={() => setPage((current) => current - 1)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 disabled:opacity-40">Previous</button><button type="button" disabled={page >= totalPages || listLoading || searchPending} onClick={() => setPage((current) => current + 1)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 disabled:opacity-40">Next</button></div></div>
       </div>
 
       {/* Add Partner Modal */}
       {isAddPartnerOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-100 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+        <AdminDialog open onClose={() => { if (!saving) setIsAddPartnerOpen(false); }} size="large" label="Add referral partner">
+            <div className="admin-dialog__header">
               <h3 className="font-bold text-base text-[#0B1F40]">Add Referral Partner</h3>
               <button
                 type="button"
                 onClick={() => setIsAddPartnerOpen(false)}
-                className="text-slate-400 hover:text-slate-600"
+                disabled={saving}
+                aria-label="Close referral partner form"
+                className="grid h-9 w-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100"
               >
                 <X size={18} />
               </button>
             </div>
 
-            <form onSubmit={handleCreatePartner} className="space-y-3.5 text-xs">
+            <form onSubmit={handleCreatePartner} className="admin-dialog__form">
+              <div className="admin-dialog__body space-y-3.5 text-xs">
+              {actionError && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-rose-700">{actionError}</p>}
+              {partnerRequestStarted && <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">The previous request may have completed. Its details are locked; retry the same request or check partners and audit history before starting another.<button type="button" disabled={saving} onClick={startSeparatePartner} className="ml-2 font-bold underline">Start a separate partner</button></div>}
+              <fieldset disabled={partnerRequestStarted} className="space-y-3.5">
               <div>
                 <label className="block text-slate-600 font-semibold mb-1">Partner Full Name *</label>
                 <input
@@ -439,10 +521,13 @@ export default function ReferralsPage() {
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+              </fieldset>
+              </div>
+              <div className="admin-dialog__footer">
                 <button
                   type="button"
                   onClick={() => setIsAddPartnerOpen(false)}
+                  disabled={saving}
                   className="px-4 py-2 rounded-lg border border-slate-200 text-slate-600 font-semibold hover:bg-slate-50"
                 >
                   Cancel
@@ -452,30 +537,34 @@ export default function ReferralsPage() {
                   disabled={saving}
                   className="px-5 py-2 rounded-lg bg-[#124BFF] hover:bg-blue-700 text-white font-bold shadow-2xs"
                 >
-                  {saving ? "Saving…" : "Save Partner"}
+                  {saving ? "Saving…" : partnerRequestStarted ? "Retry saving" : "Save Partner"}
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </AdminDialog>
       )}
 
       {/* Record Payout Modal */}
       {isPayoutOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-100 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+        <AdminDialog open onClose={() => { if (!saving) setIsPayoutOpen(false); }} size="medium" label="Record referral payout">
+            <div className="admin-dialog__header">
               <h3 className="font-bold text-base text-[#0B1F40]">Record Referral Payout</h3>
               <button
                 type="button"
                 onClick={() => setIsPayoutOpen(false)}
-                className="text-slate-400 hover:text-slate-600"
+                disabled={saving}
+                aria-label="Close payout form"
+                className="grid h-9 w-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100"
               >
                 <X size={18} />
               </button>
             </div>
 
-            <form onSubmit={handleRecordPayout} className="space-y-3.5 text-xs">
+            <form onSubmit={handleRecordPayout} className="admin-dialog__form">
+              <div className="admin-dialog__body space-y-3.5 text-xs">
+              {actionError && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-rose-700">{actionError}</p>}
+              {payoutRequestStarted && <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">The previous request may have completed. Its details are locked; retry the same request or check payouts and audit history before starting another.<button type="button" disabled={saving} onClick={startSeparatePayout} className="ml-2 font-bold underline">Start a separate payout</button></div>}
+              <fieldset disabled={payoutRequestStarted} className="space-y-3.5">
               <div>
                 <label className="block text-slate-600 font-semibold mb-1">Referral Partner *</label>
                 <select
@@ -527,10 +616,13 @@ export default function ReferralsPage() {
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+              </fieldset>
+              </div>
+              <div className="admin-dialog__footer">
                 <button
                   type="button"
                   onClick={() => setIsPayoutOpen(false)}
+                  disabled={saving}
                   className="px-4 py-2 rounded-lg border border-slate-200 text-slate-600 font-semibold hover:bg-slate-50"
                 >
                   Cancel
@@ -540,12 +632,11 @@ export default function ReferralsPage() {
                   disabled={saving}
                   className="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-2xs"
                 >
-                  {saving ? "Saving…" : "Confirm Settlement"}
+                  {saving ? "Saving…" : payoutRequestStarted ? "Retry saving" : "Confirm Settlement"}
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </AdminDialog>
       )}
     </AdminModulePage>
   );

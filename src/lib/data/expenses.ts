@@ -5,6 +5,8 @@ import type { CompanyExpenseEntity } from "@/types/admin";
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
 import { generateNextCode } from "./code-seq";
+import { toBusinessTimestampBounds } from "@/lib/admin-controls/date-range";
+import { summarizeExpenses } from "@/lib/admin-controls/expense-summary";
 
 export interface ExtendedExpenseEntity extends CompanyExpenseEntity {
   customerId?: string;
@@ -60,6 +62,82 @@ const createExpenseSchema = z
 
 export type CreateExpenseInput = z.input<typeof createExpenseSchema>;
 
+const expenseListSchema = z.object({
+  division: z.enum(["COMBINED", "WEB_DEV", "DIGITAL_MKT"]).optional(),
+  customerId: z.string().uuid().optional(),
+  status: z.enum(["ALL", "PAID", "INCURRED_UNPAID", "PART_PAID", "REVERSED"]).optional(),
+  category: z.enum(["ALL", "RENT", "SOFTWARE", "OWN_ADS", "TRAVEL", "UTILITIES", "SALARIES", "TOOLS", "OTHER"]).optional(),
+  query: z.string().max(200).optional(), dateFrom: z.string().optional(), dateTo: z.string().optional(),
+  page: z.number().int().min(1).max(100000).optional(), limit: z.number().int().min(1).max(200).optional(),
+});
+export type ExpenseListOptions = z.infer<typeof expenseListSchema>;
+
+export async function getExpensePage(input: ExpenseListOptions = {}): Promise<{ expenses: ExtendedExpenseEntity[]; total: number; totalPages: number }> {
+  const options = expenseListSchema.parse(input);
+  const { supabase } = await requireAdminSession();
+  toBusinessTimestampBounds({ from: options.dateFrom, to: options.dateTo });
+  const page = options.page || 1;
+  const limit = options.limit || 20;
+  const rawSearch = (options.query || "").trim();
+  const search = rawSearch.replace(/[,*()\\"%_]/g, " ").replace(/\s+/g, " ").trim();
+  if (rawSearch && !search) return { expenses: [], total: 0, totalPages: 1 };
+  let matchingCustomers: string[] = [];
+  let matchingProjects: string[] = [];
+  if (search) {
+    const pattern = `%${search}%`;
+    const [customers, projects] = await Promise.all([
+      supabase.from("customers").select("id").or(`company_name.ilike.${pattern},code.ilike.${pattern}`).limit(201),
+      supabase.from("projects").select("id").or(`name.ilike.${pattern},code.ilike.${pattern}`).limit(201),
+    ]);
+    if (customers.error || projects.error) throw new Error("Could not search related expense records.");
+    if ((customers.data?.length || 0) > 200 || (projects.data?.length || 0) > 200) throw new Error("Search matches too many related records. Enter a more specific term.");
+    matchingCustomers = (customers.data || []).map((row) => String(row.id));
+    matchingProjects = (projects.data || []).map((row) => String(row.id));
+    if (matchingCustomers.length) {
+      const linked = await supabase.from("projects").select("id").in("customer_id", matchingCustomers).limit(201);
+      if (linked.error) throw new Error("Could not search customer project expenses.");
+      if ((linked.data?.length || 0) > 200) throw new Error("Search matches too many related projects. Enter a more specific term.");
+      matchingProjects = [...new Set([...matchingProjects, ...(linked.data || []).map((row) => String(row.id))])];
+    }
+  }
+  let query = supabase.from("company_expenses").select("*", { count: "exact" })
+    .order("expense_date", { ascending: false }).order("created_at", { ascending: false }).order("id", { ascending: false });
+  if (options.division && options.division !== "COMBINED") query = query.in("business_division", [options.division, "SHARED"]);
+  if (options.customerId) {
+    const customerProjects = await supabase.from("projects").select("id").eq("customer_id", options.customerId).limit(201);
+    if (customerProjects.error) throw new Error("Could not load customer projects for expense filtering.");
+    if ((customerProjects.data?.length || 0) > 200) throw new Error("Customer has too many projects to filter safely. Narrow the request.");
+    const ids = (customerProjects.data || []).map((row) => String(row.id));
+    query = ids.length ? query.or(`customer_id.eq.${options.customerId},project_id.in.(${ids.join(",")})`) : query.eq("customer_id", options.customerId);
+  }
+  if (options.status && options.status !== "ALL") query = query.eq("payment_status", options.status);
+  if (options.category && options.category !== "ALL") query = query.eq("category", options.category);
+  if (options.dateFrom) query = query.gte("expense_date", options.dateFrom);
+  if (options.dateTo) query = query.lte("expense_date", options.dateTo);
+  if (search) {
+    const clauses = [`expense_number.ilike.%${search}%`, `vendor_name.ilike.%${search}%`, `reference_number.ilike.%${search}%`, `notes.ilike.%${search}%`, `category.ilike.%${search}%`];
+    if (matchingCustomers.length) clauses.push(`customer_id.in.(${matchingCustomers.join(",")})`);
+    if (matchingProjects.length) clauses.push(`project_id.in.(${matchingProjects.join(",")})`);
+    query = query.or(clauses.join(","));
+  }
+  const { data, error, count } = await query.range((page - 1) * limit, page * limit - 1);
+  if (error) throw new Error(`Failed to fetch expenses: ${error.message}`);
+  const total = count ?? 0;
+  return { expenses: await mapExpenseRows(supabase, (data || []) as Record<string, unknown>[]), total, totalPages: Math.max(1, Math.ceil(total / limit)) };
+}
+
+export async function getExpensesForExport(input: ExpenseListOptions = {}): Promise<ExtendedExpenseEntity[]> {
+  const first = await getExpensePage({ ...input, page: 1, limit: 200 });
+  const rows = [...first.expenses];
+  for (let page = 2; page <= first.totalPages; page += 1) rows.push(...(await getExpensePage({ ...input, page, limit: 200 })).expenses);
+  return rows;
+}
+
+export async function getExpenseSummary(input: Omit<ExpenseListOptions, "page" | "limit"> = {}): Promise<{ incurredPaise: number; paidPaise: number; payablePaise: number }> {
+  const rows = await getExpensesForExport(input);
+  return summarizeExpenses(rows, input.division || "COMBINED");
+}
+
 export async function getExpenses(
   division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT",
   customerId?: string,
@@ -99,13 +177,17 @@ export async function getExpenses(
   const { data, error } = await query;
   if (error) throw new Error(`Failed to fetch expenses: ${error.message}`);
 
-  const expenseRows = (data || []) as Record<string, unknown>[];
+  return mapExpenseRows(supabase, (data || []) as Record<string, unknown>[]);
+}
+
+async function mapExpenseRows(supabase: Awaited<ReturnType<typeof requireAdminSession>>["supabase"], expenseRows: Record<string, unknown>[]): Promise<ExtendedExpenseEntity[]> {
   const customerIds = [...new Set(expenseRows.map((row) => row.customer_id ? String(row.customer_id) : "").filter(Boolean))];
   const linkedProjectIds = [...new Set(expenseRows.map((row) => row.project_id ? String(row.project_id) : "").filter(Boolean))];
-  const [{ data: cusRows }, { data: prjRows }] = await Promise.all([
-    customerIds.length ? supabase.from("customers").select("id, company_name").in("id", customerIds) : Promise.resolve({ data: [] }),
-    linkedProjectIds.length ? supabase.from("projects").select("id, name").in("id", linkedProjectIds) : Promise.resolve({ data: [] }),
+  const [{ data: cusRows, error: customerError }, { data: prjRows, error: projectError }] = await Promise.all([
+    customerIds.length ? supabase.from("customers").select("id, company_name").in("id", customerIds) : Promise.resolve({ data: [], error: null }),
+    linkedProjectIds.length ? supabase.from("projects").select("id, name").in("id", linkedProjectIds) : Promise.resolve({ data: [], error: null }),
   ]);
+  if (customerError || projectError) throw new Error("Failed to load expense customer or project details.");
 
   const cusMap = new Map<string, string>(
     ((cusRows || []) as { id: string; company_name: string }[]).map((c) => [c.id, c.company_name])

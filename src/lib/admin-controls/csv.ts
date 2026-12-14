@@ -2,7 +2,7 @@ export type CsvValue = string | number | null | undefined;
 
 export function csvCell(value: CsvValue): string {
   let text = value == null ? "" : String(value);
-  if (/^[\s\u0000-\u001f]*[=+@\-]/.test(text)) text = `'${text}`;
+  if (typeof value !== "number" && /^[\s\u0000-\u001f]*[=+@\-]/.test(text)) text = `'${text}`;
   return `"${text.replaceAll('"', '""')}"`;
 }
 
@@ -17,5 +17,5 @@ export function downloadCsv(filename: string, rows: CsvValue[][]): void {
   anchor.href = url;
   anchor.download = filename;
   anchor.click();
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

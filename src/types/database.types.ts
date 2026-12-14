@@ -1463,6 +1463,15 @@ isOneToOne: false
 "create_invoice_atomic":
 { Args: { "p_actor_id": string,"p_advance_id": string | null,"p_idempotency_key": string,"p_invoice": Json,"p_items": Json,"p_splits": Json }; Returns: Json
                            },
+"create_emi_plan_atomic":
+{ Args: { "p_actor_id": string,"p_idempotency_key": string,"p_plan": Json }; Returns: Json
+                           },
+"mark_emi_instalment_paid_atomic":
+{ Args: { "p_actor_id": string,"p_emi_id": string,"p_instalment_id": string,"p_paid_date": string | null }; Returns: undefined
+                           },
+"amend_emi_schedule_atomic":
+{ Args: { "p_actor_id": string,"p_emi_id": string,"p_reason": string,"p_updates": Json }; Returns: undefined
+                           },
 "create_service_atomic":
 { Args: { "p_actor_id": string,"p_idempotency_key": string,"p_service": Json,"p_timelines": Json }; Returns: Json
                            },
@@ -1528,6 +1537,12 @@ isOneToOne: false
                            } |
 { Args: { "p_amount_paise": number,"p_invoice_id": string,"p_payment_id"?: string,"p_reason": string,"p_refund_mode": string }; Returns: string
                            },
+"process_refund_idempotent":
+{ Args: { "p_actor_id": string,"p_amount_paise": number,"p_idempotency_key": string,"p_invoice_id": string,"p_payment_id": string | null,"p_reason": string,"p_refund_mode": string }; Returns: Json
+                           },
+"process_advance_refund_idempotent":
+{ Args: { "p_actor_id": string,"p_advance_id": string,"p_amount_paise": number,"p_idempotency_key": string,"p_reason": string,"p_refund_mode": string }; Returns: Json
+                           },
 "reassign_agreement_owner":
 { Args: { "p_agreement_id": string,"p_new_worker_id": string,"p_reason"?: string }; Returns: undefined
                            },
@@ -1536,6 +1551,9 @@ isOneToOne: false
                            },
 "reassign_project_manager":
 { Args: { "p_new_worker_id": string,"p_project_id": string,"p_reason"?: string }; Returns: undefined
+                           },
+"reassign_project_manager_atomic":
+{ Args: { "p_actor_id": string,"p_new_worker_id": string,"p_project_id": string,"p_reason": string }; Returns: undefined
                            },
 "record_pass_through_spend_atomic":
 { Args: { "p_amount_paise": number,"p_customer_id": string,"p_customer_name": string,"p_description": string,"p_idempotency_key": string,"p_platform_vendor": string,"p_project_id": string,"p_project_name": string,"p_receipt_path": string,"p_receipt_ref": string,"p_spend_date": string }; Returns: string
@@ -1563,6 +1581,18 @@ isOneToOne: false
                            },
 "update_service_atomic":
 { Args: { "p_patch": Json,"p_service_id": string,"p_timelines": Json }; Returns: undefined
+                           },
+"update_project_atomic":
+{ Args: { "p_actor_id": string,"p_assignments": Json | null,"p_expected_updated_at": string,"p_patch": Json,"p_project_id": string }; Returns: undefined
+                           },
+"update_project_status_atomic":
+{ Args: { "p_actor_id": string,"p_project_id": string,"p_status": string }; Returns: undefined
+                           },
+"update_project_milestone_atomic":
+{ Args: { "p_actor_id": string,"p_milestone_id": string,"p_project_id": string,"p_status": string }; Returns: number
+                           },
+"mutate_project_assignment_atomic":
+{ Args: { "p_action": string,"p_actor_id": string,"p_project_id": string,"p_reason": string | null,"p_role": string | null,"p_worker_id": string }; Returns: undefined
                            }
           }
           Enums: {

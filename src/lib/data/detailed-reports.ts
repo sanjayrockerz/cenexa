@@ -3,12 +3,14 @@
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { requireMfaStepUpIfEnrolled } from "@/lib/auth/mfa";
 import { getFinancialOperationalMetrics } from "@/lib/data/dashboard-metrics";
-import { getInvoices } from "@/lib/data/invoices";
-import { getPayments } from "@/lib/data/payments";
-import { getAdvanceOrders } from "@/lib/data/advances";
+import { getInvoicesForExport } from "@/lib/data/invoices";
+import { getPaymentsForExport } from "@/lib/data/payments";
+import { getAdvancesForExport } from "@/lib/data/advances";
 import { getCreditAgingReport, getEmiPlans } from "@/lib/data/credit-emi";
-import { getRefunds } from "@/lib/data/refunds";
-import { getExpenses } from "@/lib/data/expenses";
+import { getRefundsForExport } from "@/lib/data/refunds";
+import { processedRefunds } from "@/lib/admin-controls/refund-status";
+import { timestampInBusinessRange } from "@/lib/admin-controls/date-range";
+import { getExpensesForExport } from "@/lib/data/expenses";
 import { getWorkerPayrollSummaries } from "@/lib/data/payroll";
 import { getReferralPartners } from "@/lib/data/referrals";
 import { getClientSpends } from "@/lib/data/client-spend";
@@ -57,7 +59,6 @@ export async function getDetailedReportDataset(params: {
   fromDate?: string;
   toDate?: string;
 }) {
-  const { supabase } = await requireAdminSession();
   const { from, to } = resolveDateRange(params.period, params.fromDate, params.toDate);
   const inRange = (dt?: string) => Boolean(dt && dt.slice(0, 10) >= from && dt.slice(0, 10) <= to);
 
@@ -91,17 +92,17 @@ export async function getDetailedReportDataset(params: {
 
   if (params.reportKind === "GST") {
     const [invoices, refunds] = await Promise.all([
-      getInvoices({ division: params.division }),
-      getRefunds(params.division),
+      getInvoicesForExport({ division: params.division, status: "ALL", dateFrom: from, dateTo: to }),
+      getRefundsForExport({ division: params.division, dateFrom: from, dateTo: to }),
     ]);
-    const issued = invoices.filter((i) => i.status !== "DRAFT" && i.status !== "CANCELLED" && inRange(i.issueDate));
+    const issued = invoices.filter((i) => i.status !== "DRAFT" && i.status !== "CANCELLED");
     const gstInvoices = issued.filter((i) => i.gstEnabled);
     const nonGstInvoices = issued.filter((i) => !i.gstEnabled);
     const taxable = gstInvoices.reduce((s, i) => s + Math.max(0, i.subtotalPaise - (i.discountPaise || 0)), 0);
     const cgst = gstInvoices.reduce((s, i) => s + (i.cgstPaise || 0), 0);
     const sgst = gstInvoices.reduce((s, i) => s + (i.sgstPaise || 0), 0);
     const igst = gstInvoices.reduce((s, i) => s + (i.igstPaise || 0), 0);
-    const refundAdj = refunds.filter((r) => inRange(r.processedAt)).reduce((s, r) => s + r.refundAmountPaise, 0);
+    const refundAdj = processedRefunds(refunds).filter((r) => timestampInBusinessRange(r.processedAt, { from, to })).reduce((s, r) => s + r.refundAmountPaise, 0);
 
     return {
       title: "GST & Non-GST Tax Report",
@@ -134,18 +135,18 @@ export async function getDetailedReportDataset(params: {
 
   if (params.reportKind === "REVENUE_COLLECTION") {
     const [invoices, payments] = await Promise.all([
-      getInvoices({ division: params.division }),
-      getPayments(params.division),
+      getInvoicesForExport({ division: params.division, status: "ALL", dateFrom: from, dateTo: to }),
+      getPaymentsForExport({ division: params.division, dateFrom: from, dateTo: to }),
     ]);
-    const invs = invoices.filter((i) => i.status !== "DRAFT" && i.status !== "CANCELLED" && inRange(i.issueDate));
-    const pays = payments.filter((p) => inRange(p.paymentDate));
+    const invs = invoices.filter((i) => i.status !== "DRAFT" && i.status !== "CANCELLED");
+    const pays = payments;
     return {
       title: "Revenue & Collection Report",
       period: { from, to },
       summary: [
         { label: "Invoiced Value", amountPaise: invs.reduce((s, i) => s + i.totalPaise, 0) },
         { label: "Actual Collections", amountPaise: pays.reduce((s, p) => s + p.amountPaise, 0) },
-        { label: "Outstanding Balance", amountPaise: invs.reduce((s, i) => s + i.balancePaise, 0) },
+      { label: "Outstanding Balance (issued invoices in period)", amountPaise: invs.reduce((s, i) => s + i.balancePaise, 0) },
       ],
       columns: ["Receipt / Ref", "Date", "Customer", "Division", "Payment Mode", "Allocation Type", "Amount"],
       rows: pays.map((p) => [
@@ -161,7 +162,7 @@ export async function getDetailedReportDataset(params: {
   }
 
   if (params.reportKind === "ADVANCES") {
-    const advs = (await getAdvanceOrders(params.division)).filter((a) => inRange(a.createdAt));
+    const advs = await getAdvancesForExport({ division: params.division, dateFrom: from, dateTo: to });
     return {
       title: "Advance Orders Report",
       period: { from, to },
@@ -207,7 +208,7 @@ export async function getDetailedReportDataset(params: {
   }
 
   if (params.reportKind === "EMI") {
-    const plans = await getEmiPlans(params.division);
+    const plans = await getEmiPlans(params.division, undefined, { dateFrom: from, dateTo: to });
     const allInst = plans.flatMap((p) => p.instalments);
     const today = new Date().toISOString().slice(0, 10);
     return {
@@ -233,7 +234,7 @@ export async function getDetailedReportDataset(params: {
   }
 
   if (params.reportKind === "REFUNDS") {
-    const refs = (await getRefunds(params.division)).filter((r) => inRange(r.processedAt));
+    const refs = processedRefunds(await getRefundsForExport({ division: params.division, dateFrom: from, dateTo: to }));
     return {
       title: "Refunds & Credit Adjustments Report",
       period: { from, to },
@@ -254,37 +255,25 @@ export async function getDetailedReportDataset(params: {
   }
 
   if (params.reportKind === "EXPENSES_BUDGET") {
-    const [exps, { data: budgets }] = await Promise.all([
-      getExpenses(params.division),
-      supabase.from("expense_budgets").select("*"),
-    ]);
-    const filtered = exps.filter((e) => inRange(e.expenseDate));
-    const budgetMap = new Map<string, number>();
-    for (const b of (budgets || []) as { category: string; budget_paise: number }[]) {
-      budgetMap.set(b.category, (budgetMap.get(b.category) || 0) + Number(b.budget_paise || 0));
-    }
+    const filtered = await getExpensesForExport({ division: params.division, dateFrom: from, dateTo: to });
     const catTotals = new Map<string, number>();
     for (const e of filtered) {
       catTotals.set(e.category, (catTotals.get(e.category) || 0) + e.amountPaise);
     }
-    const totalBudget = Array.from(budgetMap.values()).reduce((s, v) => s + v, 0);
     const totalActual = filtered.reduce((s, e) => s + e.amountPaise, 0);
     return {
-      title: "Expenses & Budget vs Actual Report",
+      title: "Expenses Report",
       period: { from, to },
       summary: [
-        { label: "Total Budget", amountPaise: totalBudget },
         { label: "Actual Expenses", amountPaise: totalActual },
-        { label: "Budget Variance", amountPaise: totalBudget - totalActual },
       ],
-      columns: ["Expense No.", "Date", "Category", "Vendor", "Division", "Recurring", "Status", "Amount"],
+      columns: ["Expense No.", "Date", "Category", "Vendor", "Division", "Status", "Amount"],
       rows: filtered.map((e) => [
         e.expenseNumber,
         e.expenseDate,
         e.category,
         e.vendorName,
         e.businessDivision,
-        e.isRecurring ? e.recurringFrequency || "YES" : "NO",
         e.paymentStatus,
         (e.amountPaise / 100).toFixed(2),
       ]),

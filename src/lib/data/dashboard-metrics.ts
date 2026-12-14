@@ -4,8 +4,12 @@ import { getCustomers } from "./customers";
 import { getProjects } from "./projects";
 import { getWorkers } from "./workers";
 import { getInvoices } from "./invoices";
+import { getInvoicesForExport } from "./invoices";
+import { getPaymentsForExport } from "./payments";
 import { getPayments } from "./payments";
+import { getExpensesForExport } from "./expenses";
 import { getExpenses } from "./expenses";
+import { getRefundsForExport } from "./refunds";
 import { getRefunds } from "./refunds";
 import { getInquiries } from "./inquiries";
 import { getCalendarEvents } from "./calendar";
@@ -14,10 +18,11 @@ import { getAuditLogs } from "./audit";
 import { getAdvanceOrders } from "./advances";
 import { getCreditAgingReport, getEmiPlans } from "./credit-emi";
 import { getWorkerPayrollLedger, getWorkerPayrollSummaries } from "./payroll";
-import { getReferralPartners, getReferralPayouts } from "./referrals";
+import { getReferralCommissionEvents, getReferralPayouts } from "./referrals";
 import { formatPaise } from "@/types/admin";
 import { reconcileFinancialMovements } from "./financial-movements";
-import type { AdminDateRange } from "@/lib/admin-controls/date-range";
+import { timestampInBusinessRange, type AdminDateRange } from "@/lib/admin-controls/date-range";
+import { processedRefunds } from "@/lib/admin-controls/refund-status";
 
 function inDateRange(value: string | undefined, range: AdminDateRange): boolean {
   if (!value) return false;
@@ -82,9 +87,11 @@ export interface FinancialOperationalMetrics {
   };
   sourceData: {
     invoices: Awaited<ReturnType<typeof getInvoices>>;
+    outstandingInvoices: Awaited<ReturnType<typeof getInvoices>>;
     payments: Awaited<ReturnType<typeof getPayments>>;
     expenses: Awaited<ReturnType<typeof getExpenses>>;
     refunds: Awaited<ReturnType<typeof getRefunds>>;
+    costActivity: Array<{ activityDate: string; amountPaise: number }>;
   };
 }
 
@@ -92,26 +99,28 @@ export async function getFinancialOperationalMetrics(
   division: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT" = "COMBINED",
   dateRange: AdminDateRange = {}
 ): Promise<FinancialOperationalMetrics> {
-  const [invoices, payments, expenses, refunds, payrollEntries, payrollSummaries, referrals, referralPayouts] =
+  const [invoices, outstandingInvoices, payments, expenses, refunds, payrollEntries, payrollSummaries, referralCommissions, referralPayouts] =
     await Promise.all([
-      getInvoices({ division, dateFrom: dateRange.from, dateTo: dateRange.to }),
-      getPayments(division),
-      getExpenses(division),
-      getRefunds(division),
+      getInvoicesForExport({ division, status: "ALL", dateFrom: dateRange.from, dateTo: dateRange.to }),
+      getInvoicesForExport({ division, status: "ALL" }),
+      getPaymentsForExport({ division, dateFrom: dateRange.from, dateTo: dateRange.to }),
+      getExpensesForExport({ division, dateFrom: dateRange.from, dateTo: dateRange.to }),
+      getRefundsForExport({ division, dateFrom: dateRange.from, dateTo: dateRange.to }),
       getWorkerPayrollLedger({ division }),
       getWorkerPayrollSummaries(division),
-      getReferralPartners(),
+      getReferralCommissionEvents({ dateFrom: dateRange.from, dateTo: dateRange.to }),
       getReferralPayouts(),
     ]);
 
-  const periodPayments = payments.filter((payment) => inDateRange(payment.paymentDate, dateRange));
-  const periodExpenses = expenses.filter((expense) => inDateRange(expense.expenseDate, dateRange));
-  const periodRefunds = refunds.filter((refund) => inDateRange(refund.processedAt, dateRange));
+  const periodPayments = payments;
+  const periodExpenses = expenses;
+  const periodRefunds = processedRefunds(refunds).filter((refund) => timestampInBusinessRange(refund.processedAt, dateRange));
   const periodPayrollEntries = payrollEntries.filter((entry) => inDateRange(entry.entryDate, dateRange));
   const periodReferralPayouts = referralPayouts.filter((payout) => inDateRange(payout.payoutDate, dateRange));
 
-  const activeInvoices = invoices.filter((i) => i.status !== "DRAFT" && i.status !== "CANCELLED");
-  const totalInvoicedPaise = activeInvoices.reduce((sum, i) => sum + i.totalPaise, 0);
+  const periodInvoices = invoices.filter((i) => i.status !== "DRAFT" && i.status !== "CANCELLED");
+  const activeInvoices = outstandingInvoices.filter((i) => i.status !== "DRAFT" && i.status !== "CANCELLED");
+  const totalInvoicedPaise = periodInvoices.reduce((sum, i) => sum + i.totalPaise, 0);
   const totalCollectedPaise = periodPayments.reduce((sum, p) => sum + p.amountPaise, 0);
   const totalOutstandingPaise = activeInvoices.reduce((sum, i) => sum + i.balancePaise, 0);
 
@@ -142,8 +151,11 @@ export async function getFinancialOperationalMetrics(
     0
   );
 
-  const totalReferralAccruedPaise =
-    division === "COMBINED" ? referrals.reduce((s, r) => s + r.earnedPaise, 0) : 0;
+  const periodReferralCommissions = division === "COMBINED" ? referralCommissions : [];
+  const totalReferralAccruedPaise = periodReferralCommissions.reduce(
+    (sum, commission) => sum + (commission.eventType === "REVERSAL_ADJUSTMENT" ? -commission.amountPaise : commission.amountPaise),
+    0
+  );
 
   const totalRefundsPaise = periodRefunds.reduce((sum, r) => sum + r.refundAmountPaise, 0);
 
@@ -195,7 +207,23 @@ export async function getFinancialOperationalMetrics(
     cashOutflowPaise: movementTotals.cashOutflowPaise,
     overdueInvoicesCount,
     paymentMethodsBreakdown,
-    sourceData: { invoices, payments, expenses, refunds },
+    sourceData: {
+      invoices,
+      outstandingInvoices,
+      payments,
+      expenses,
+      refunds,
+      costActivity: [
+        ...periodExpenses.filter((expense) => expense.paymentStatus !== "REVERSED").map((expense) => ({
+          activityDate: expense.expenseDate,
+          amountPaise: division === "COMBINED" || expense.businessDivision !== "SHARED"
+            ? expense.amountPaise
+            : Math.round(expense.amountPaise * (division === "WEB_DEV" ? expense.sharedWebDevPercent : expense.sharedDigitalMktPercent) / 100),
+        })),
+        ...periodPayrollEntries.filter((entry) => ["SALARY_ACCRUAL", "PROJECT_COMPENSATION", "INCENTIVE_ACCRUAL", "ADJUSTMENT"].includes(entry.entryType)).map((entry) => ({ activityDate: entry.entryDate, amountPaise: entry.amountPaise })),
+        ...periodReferralCommissions.map((commission) => ({ activityDate: commission.eventDate, amountPaise: commission.eventType === "REVERSAL_ADJUSTMENT" ? -commission.amountPaise : commission.amountPaise })),
+      ],
+    },
   };
 }
 
@@ -396,7 +424,7 @@ export async function getFinancialReportsData(
   // Keep raw source records on the server. Returning them through a server action
   // unnecessarily inflates the RSC payload and exposes fields the analytics page
   // does not need. Aging still uses the authoritative invoice set loaded above.
-  const aging = await getCreditAgingReport(division, financial.sourceData.invoices);
+  const aging = await getCreditAgingReport(division, financial.sourceData.outstandingInvoices);
   const withoutSourceData = (value: FinancialOperationalMetrics) => {
     const { sourceData, ...summary } = value;
     void sourceData;
@@ -406,6 +434,24 @@ export async function getFinancialReportsData(
   return {
     financial: withoutSourceData(financial),
     aging,
+    invoiceCount: financial.sourceData.invoices.filter((invoice) => invoice.status !== "DRAFT" && invoice.status !== "CANCELLED").length,
+    averageInvoiceValuePaise: (() => {
+      const issued = financial.sourceData.invoices.filter((invoice) => invoice.status !== "DRAFT" && invoice.status !== "CANCELLED");
+      return issued.length ? Math.round(issued.reduce((sum, invoice) => sum + invoice.totalPaise, 0) / issued.length) : 0;
+    })(),
+    activity: (() => {
+      const daily = new Map<string, { invoiceValuePaise: number; costsPaise: number; collectionsPaise: number }>();
+      const get = (date: string) => {
+        const key = date.slice(0, 10);
+        const current = daily.get(key) || { invoiceValuePaise: 0, costsPaise: 0, collectionsPaise: 0 };
+        daily.set(key, current);
+        return current;
+      };
+      financial.sourceData.invoices.filter((invoice) => invoice.status !== "DRAFT" && invoice.status !== "CANCELLED").forEach((invoice) => { get(invoice.issueDate).invoiceValuePaise += invoice.totalPaise; });
+      financial.sourceData.costActivity.forEach((cost) => { get(cost.activityDate).costsPaise += cost.amountPaise; });
+      financial.sourceData.payments.forEach((payment) => { get(payment.paymentDate).collectionsPaise += payment.amountPaise; });
+      return [...daily.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([date, totals]) => ({ date, ...totals }));
+    })(),
     divisionComparison: {
       webDev: withoutSourceData(webDev),
       digitalMkt: withoutSourceData(digitalMkt),

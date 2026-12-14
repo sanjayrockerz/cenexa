@@ -5,6 +5,7 @@ import type { InvoiceEntity, InvoiceItemEntity, SplitPaymentDetail } from "@/typ
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
 import { generateNextCode } from "./code-seq";
+import { toBusinessTimestampBounds } from "@/lib/admin-controls/date-range";
 
 const invoiceItemSchema = z
   .object({
@@ -74,6 +75,117 @@ export interface InvoiceFilters {
   customerId?: string;
   projectId?: string;
   search?: string;
+}
+
+const invoiceListSchema = z.object({
+  division: z.enum(["COMBINED", "WEB_DEV", "DIGITAL_MKT"]).optional(),
+  status: z.enum(["ALL", "DRAFT", "PENDING", "PART_PAID", "PAID", "OVERDUE", "CANCELLED", "REFUNDED"]).optional(),
+  invoiceType: z.enum(["ALL", "TAX_INVOICE", "ADVANCE_INVOICE", "CREDIT", "EMI"]).optional(),
+  gstFilter: z.enum(["ALL", "GST", "NON_GST"]).optional(),
+  paymentMode: z.enum(["ALL", "BANK_TRANSFER", "CASH", "CREDIT"]).optional(),
+  invoiceId: z.string().uuid().optional(),
+  customerId: z.string().uuid().optional(),
+  dateFrom: z.string().optional(), dateTo: z.string().optional(),
+  minAmountPaise: z.number().int().nonnegative().optional(), maxAmountPaise: z.number().int().nonnegative().optional(),
+  search: z.string().max(200).optional(), page: z.number().int().min(1).max(100000).optional(), limit: z.number().int().min(1).max(100).optional(),
+});
+export type InvoiceListOptions = z.infer<typeof invoiceListSchema>;
+
+export async function getInvoicePage(input: InvoiceListOptions = {}): Promise<{ invoices: InvoiceEntity[]; total: number; totalPages: number }> {
+  const filters = invoiceListSchema.parse(input);
+  toBusinessTimestampBounds({ from: filters.dateFrom, to: filters.dateTo });
+  if (filters.minAmountPaise !== undefined && filters.maxAmountPaise !== undefined && filters.minAmountPaise > filters.maxAmountPaise) throw new Error("Minimum amount cannot exceed maximum amount.");
+  const { supabase } = await requireAdminSession();
+  const page = filters.page || 1;
+  const limit = filters.limit || 20;
+  const rawSearch = (filters.search || "").trim();
+  const search = rawSearch.replace(/[,*()\\"%_]/g, " ").replace(/\s+/g, " ").trim();
+  if (rawSearch && !search) return { invoices: [], total: 0, totalPages: 1 };
+  let customerIds: string[] = [];
+  let itemInvoiceIds: string[] = [];
+  if (search) {
+    const pattern = `%${search}%`;
+    const [customers, items] = await Promise.all([
+      supabase.from("customers").select("id").or(`company_name.ilike.${pattern},code.ilike.${pattern}`).limit(201),
+      supabase.from("invoice_items").select("invoice_id").ilike("description", pattern).limit(201),
+    ]);
+    if (customers.error || items.error) throw new Error("Unable to search invoice customers or services.");
+    if ((customers.data?.length || 0) > 200 || (items.data?.length || 0) > 200) throw new Error("Search matches too many related records. Enter a more specific term.");
+    customerIds = (customers.data || []).map((row) => String(row.id));
+    itemInvoiceIds = [...new Set((items.data || []).map((row) => String(row.invoice_id)))];
+  }
+  let query = supabase.from("invoices").select("*", { count: "exact" }).order("issue_date", { ascending: false }).order("created_at", { ascending: false }).order("id", { ascending: false });
+  if (filters.invoiceId) query = query.eq("id", filters.invoiceId);
+  if (filters.customerId) query = query.eq("customer_id", filters.customerId);
+  if (filters.division && filters.division !== "COMBINED") query = query.eq("business_division", filters.division);
+  if (filters.status && filters.status !== "ALL") query = query.eq("status", filters.status);
+  if (filters.invoiceType && filters.invoiceType !== "ALL") query = query.eq("invoice_type", filters.invoiceType);
+  if (filters.gstFilter && filters.gstFilter !== "ALL") query = query.eq("gst_enabled", filters.gstFilter === "GST");
+  if (filters.dateFrom) query = query.gte("issue_date", filters.dateFrom);
+  if (filters.dateTo) query = query.lte("issue_date", filters.dateTo);
+  if (filters.minAmountPaise !== undefined) query = query.gte("total_paise", filters.minAmountPaise);
+  if (filters.maxAmountPaise !== undefined) query = query.lte("total_paise", filters.maxAmountPaise);
+  if (search) {
+    const clauses = [`invoice_number.ilike.%${search}%`];
+    if (customerIds.length) clauses.push(`customer_id.in.(${customerIds.join(",")})`);
+    if (itemInvoiceIds.length) clauses.push(`id.in.(${itemInvoiceIds.join(",")})`);
+    query = query.or(clauses.join(","));
+  }
+  if (filters.paymentMode && filters.paymentMode !== "ALL") {
+    const modes = filters.paymentMode === "BANK_TRANSFER" ? ["BANK_TRANSFER", "UPI", "UPI_QR"] : [filters.paymentMode];
+    // Narrow by the other invoice filters first, so a large payment history
+    // does not prevent a small filtered invoice set from being inspected.
+    const candidates = await query.range(0, 200);
+    if (candidates.error) throw new Error("Unable to filter invoice payment methods.");
+    if ((candidates.data?.length || 0) > 200) throw new Error("Use a date, status or invoice search to narrow payment-method results.");
+    const candidateIds = (candidates.data || []).map((row) => String(row.id));
+    if (!candidateIds.length) return { invoices: [], total: 0, totalPages: 1 };
+    const paymentInvoiceIds = new Set<string>();
+    for (let offset = 0; ; offset += 200) {
+      const payments = await supabase.from("payments").select("invoice_id").is("reversed_at", null).in("invoice_id", candidateIds).in("payment_mode", modes).order("id", { ascending: true }).range(offset, offset + 199);
+      if (payments.error) throw new Error("Unable to filter invoice payment methods.");
+      for (const payment of payments.data || []) if (payment.invoice_id) paymentInvoiceIds.add(String(payment.invoice_id));
+      if ((payments.data?.length || 0) < 200) break;
+    }
+    const splitResults = await Promise.all(modes.map((mode) => supabase.from("invoices").select("id").in("id", candidateIds).contains("split_details", [{ mode }]).limit(201)));
+    if (splitResults.some((result) => result.error)) throw new Error("Unable to filter invoice payment methods.");
+    for (const result of splitResults) for (const row of result.data || []) paymentInvoiceIds.add(String(row.id));
+    const clauses = [`payment_mode.in.(${modes.join(",")})`];
+    if (paymentInvoiceIds.size) clauses.push(`id.in.(${[...paymentInvoiceIds].join(",")})`);
+    query = query.or(clauses.join(","));
+  }
+  const { data, error, count } = await query.range((page - 1) * limit, page * limit - 1);
+  if (error) throw new Error(`Failed to fetch invoices: ${error.message}`);
+  const invoiceRows = (data || []) as Record<string, unknown>[];
+  const invoiceIds = invoiceRows.map((row) => String(row.id));
+  const relatedCustomerIds = [...new Set(invoiceRows.map((row) => String(row.customer_id)))];
+  const customerResult = relatedCustomerIds.length ? await supabase.from("customers").select("id, company_name, gstin, code").in("id", relatedCustomerIds) : { data: [], error: null };
+  if (customerResult.error) throw new Error("Unable to load invoice customers.");
+  const customerMap = new Map<string, { company_name: string; gstin?: string; code?: string }>();
+  for (const customer of customerResult.data || []) customerMap.set(String(customer.id), { company_name: String(customer.company_name), gstin: customer.gstin || undefined, code: customer.code || undefined });
+  const itemsMap = new Map<string, InvoiceItemEntity[]>();
+  if (invoiceIds.length) {
+    for (let offset = 0; ; offset += 200) {
+      const items = await supabase.from("invoice_items").select("*").in("invoice_id", invoiceIds).order("id", { ascending: true }).range(offset, offset + 199);
+      if (items.error) throw new Error("Unable to load invoice services.");
+      for (const item of (items.data || []) as Record<string, unknown>[]) {
+        const invoiceId = String(item.invoice_id);
+        const list = itemsMap.get(invoiceId) || [];
+        list.push({ id: String(item.id), invoiceId, serviceId: item.service_id ? String(item.service_id) : undefined, description: String(item.description), ratePaise: Number(item.rate_paise || 0), quantity: Number(item.quantity || 1), billingTimeline: String(item.billing_timeline) as InvoiceItemEntity["billingTimeline"], startDate: item.start_date ? String(item.start_date) : undefined, endDate: item.end_date ? String(item.end_date) : undefined, discountType: item.discount_type ? String(item.discount_type) as InvoiceItemEntity["discountType"] : "NONE", discountValue: Number(item.discount_value || 0), discountPaise: Number(item.discount_paise || 0), amountPaise: Number(item.amount_paise || 0) });
+        itemsMap.set(invoiceId, list);
+      }
+      if ((items.data?.length || 0) < 200) break;
+    }
+  }
+  const total = count ?? 0;
+  return { invoices: invoiceRows.map((row) => mapInvoiceRow(row, customerMap, itemsMap)), total, totalPages: Math.max(1, Math.ceil(total / limit)) };
+}
+
+export async function getInvoicesForExport(input: InvoiceListOptions = {}): Promise<InvoiceEntity[]> {
+  const first = await getInvoicePage({ ...input, page: 1, limit: 100 });
+  const result = [...first.invoices];
+  for (let page = 2; page <= first.totalPages; page += 1) result.push(...(await getInvoicePage({ ...input, page, limit: 100 })).invoices);
+  return result;
 }
 
 function mapInvoiceRow(

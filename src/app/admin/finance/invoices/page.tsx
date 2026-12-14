@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
-import { NumericInput } from "@/components/ui/numeric-input";
 import {
   FileText,
   Printer,
@@ -19,7 +18,9 @@ import {
 } from "lucide-react";
 import { InvoiceEntity, CustomerEntity, ServiceEntity, AdvanceOrderEntity, formatPaise } from "@/types/admin";
 import {
-  getInvoices,
+  getInvoicePage,
+  getInvoicesForExport,
+  type InvoiceListOptions,
   createInvoice,
   cancelInvoice,
   issueDraftInvoice,
@@ -35,7 +36,7 @@ import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
 import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
 import { PAYMENT_METHOD_OPTIONS, paymentMethodLabel } from "@/lib/admin-controls/payment-methods";
 import { displayLabel } from "@/lib/admin-controls/display-labels";
-import { buildCsv } from "@/lib/admin-controls/csv";
+import { downloadReport, type ReportFormat } from "@/lib/admin-controls/report-export";
 import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
 import { ConfirmActionDialog } from "@/components/admin/confirm-action-dialog";
 import { buildWhatsAppUrl, invoiceWhatsAppMessage } from "@/lib/admin-controls/whatsapp";
@@ -47,6 +48,10 @@ export default function InvoicesPage() {
   const [advances, setAdvances] = useState<AdvanceOrderEntity[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [linkedInvoiceId, setLinkedInvoiceId] = useState("");
   const listRequest = useRef(0);
 
   // Filters
@@ -70,24 +75,22 @@ export default function InvoicesPage() {
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [confirmError, setConfirmError] = useState("");
 
+  const listOptions = (): InvoiceListOptions => ({
+    division, gstFilter, status: statusFilter as InvoiceListOptions["status"], invoiceType: typeFilter as InvoiceListOptions["invoiceType"], paymentMode: paymentModeFilter as InvoiceListOptions["paymentMode"],
+    dateFrom: dateFrom || undefined, dateTo: dateTo || undefined,
+    minAmountPaise: minAmountRupees ? Math.round(Number(minAmountRupees) * 100) : undefined,
+    maxAmountPaise: maxAmountRupees ? Math.round(Number(maxAmountRupees) * 100) : undefined,
+    search: searchQuery || undefined, invoiceId: linkedInvoiceId || undefined,
+  });
   const loadData = async () => {
     const requestId = ++listRequest.current;
     setLoading(true); setLoadError("");
     try {
-      const invData = await getInvoices({
-          division,
-          gstFilter,
-          status: statusFilter !== "ALL" ? statusFilter : undefined,
-          invoiceType: typeFilter !== "ALL" ? typeFilter : undefined,
-          paymentMode: paymentModeFilter !== "ALL" ? paymentModeFilter : undefined,
-          dateFrom: dateFrom || undefined,
-          dateTo: dateTo || undefined,
-          minAmountPaise: minAmountRupees ? Math.round(Number(minAmountRupees) * 100) : undefined,
-          maxAmountPaise: maxAmountRupees ? Math.round(Number(maxAmountRupees) * 100) : undefined,
-          search: searchQuery || undefined,
-        });
+      const result = await getInvoicePage({ ...listOptions(), page, limit: 20 });
       if (requestId !== listRequest.current) return;
-      setInvoices(invData);
+      if (page > result.totalPages) { setPage(result.totalPages); return; }
+      const invData = result.invoices;
+      setInvoices(invData); setTotal(result.total); setTotalPages(result.totalPages);
       const requestedInvoiceId = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("invoiceId") : null;
       if (requestedInvoiceId && invData.some((invoice) => invoice.id === requestedInvoiceId)) setExpandedInvoiceId(requestedInvoiceId);
     } catch (error) {
@@ -100,6 +103,11 @@ export default function InvoicesPage() {
   useAdminRefresh(loadData);
 
   useEffect(() => {
+    const invoiceId = new URLSearchParams(window.location.search).get("invoiceId");
+    if (invoiceId) { setLinkedInvoiceId(invoiceId); setPage(1); }
+  }, []);
+
+  useEffect(() => {
     Promise.all([getCustomers(), getServices(), getAdvanceOrders()]).then(([customerData, serviceData, advanceData]) => {
       setCustomers(customerData.customers);
       setServices(serviceData);
@@ -108,34 +116,36 @@ export default function InvoicesPage() {
   }, []);
 
   useEffect(() => {
+    listRequest.current += 1;
+    setLoading(true);
     const timer = window.setTimeout(() => { void loadData(); }, searchQuery ? 250 : 0);
-    return () => window.clearTimeout(timer);
-  }, [division, gstFilter, statusFilter, typeFilter, paymentModeFilter, dateFrom, dateTo, minAmountRupees, maxAmountRupees, searchQuery]);
+    return () => { window.clearTimeout(timer); listRequest.current += 1; };
+  }, [division, gstFilter, statusFilter, typeFilter, paymentModeFilter, dateFrom, dateTo, minAmountRupees, maxAmountRupees, searchQuery, linkedInvoiceId, page]);
 
-  const handleExportCsv = () => {
+  const handleExportCsv = (format: ReportFormat) => { void (async () => {
+    try {
     const header = ["Invoice No", "Issue Date", "Due Date", "Customer", "Division", "Type", "GST", "Total (INR)", "Paid (INR)", "Balance (INR)", "Status", "Payment Mode"];
-    const rows = invoices.map((i) => [
+    const matches = await getInvoicesForExport(listOptions());
+    const rows = matches.map((i) => [
       i.invoiceNumber,
       i.issueDate,
       i.dueDate,
       i.customerName || "",
-      i.businessDivision,
-      i.invoiceType,
+      displayLabel(i.businessDivision),
+      displayLabel(i.invoiceType),
       i.gstEnabled ? "GST" : "NON_GST",
-      (i.totalPaise / 100).toFixed(2),
-      (i.paidPaise / 100).toFixed(2),
-      (i.balancePaise / 100).toFixed(2),
-      i.status,
+      i.totalPaise / 100,
+      i.paidPaise / 100,
+      i.balancePaise / 100,
+      displayLabel(i.status),
       i.paymentMode ? paymentMethodLabel(i.paymentMode) : "",
     ]);
-    const csv = buildCsv([header, ...rows]);
-    const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
-    const a = document.createElement("a"); a.href = url; a.download = `cenexa-invoices-${division.toLowerCase()}.csv`; a.click();
-    URL.revokeObjectURL(url);
-  };
+    await downloadReport(`cenexa-invoices-${division.toLowerCase()}.csv`, [header, ...rows], format);
+    } catch (error) { setLoadError(error instanceof Error ? error.message : "Unable to export invoices."); }
+  })(); };
 
   const changeDatePreset = (preset: AdminDatePreset) => {
-    setDatePreset(preset);
+    setDatePreset(preset); setPage(1);
     if (preset === "CUSTOM") return;
     const range = normalizeAdminDateRange(preset);
     setDateFrom(range.from || ""); setDateTo(range.to || "");
@@ -160,10 +170,13 @@ export default function InvoicesPage() {
   };
 
   // Metrics
-  const totalBilledPaise = invoices.reduce((acc, curr) => acc + curr.totalPaise, 0);
-  const totalPaidPaise = invoices.reduce((acc, curr) => acc + curr.paidPaise, 0);
-  const totalBalancePaise = invoices.reduce((acc, curr) => acc + curr.balancePaise, 0);
-  const overduePaise = invoices.filter((invoice) => invoice.status === "OVERDUE" || (invoice.status !== "PAID" && invoice.status !== "CANCELLED" && invoice.dueDate < new Date().toISOString().slice(0, 10))).reduce((acc, curr) => acc + curr.balancePaise, 0);
+  const visibleInvoices = loading || loadError ? [] : invoices;
+  const totalBilledPaise = visibleInvoices.reduce((acc, curr) => acc + curr.totalPaise, 0);
+  const activeInvoices = visibleInvoices.filter((invoice) => invoice.status !== "DRAFT" && invoice.status !== "CANCELLED");
+  const totalPaidPaise = activeInvoices.reduce((acc, curr) => acc + curr.paidPaise + (curr.advanceAppliedPaise || 0), 0);
+  const totalBalancePaise = activeInvoices.reduce((acc, curr) => acc + curr.balancePaise, 0);
+  const today = normalizeAdminDateRange("TODAY").from || "";
+  const overduePaise = activeInvoices.filter((invoice) => invoice.balancePaise > 0 && invoice.dueDate < today).reduce((acc, curr) => acc + curr.balancePaise, 0);
   const customerById = new Map(customers.map((customer) => [customer.id, customer]));
 
   return (
@@ -190,10 +203,10 @@ export default function InvoicesPage() {
       {/* KPI Stats Strip */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {[
-          ["Total Invoiced", formatPaise(totalBilledPaise), "Invoices issued", "from-[#f1f6ff] to-[#dce7fc]", "text-[#155dfc]"],
-          ["Total Collected", formatPaise(totalPaidPaise), "Actual payments received", "from-[#f0fcf6] to-[#d7f5e8]", "text-emerald-600"],
-          ["Outstanding", formatPaise(totalBalancePaise), "Yet to be collected", "from-[#fff8f1] to-[#fce7d5]", "text-orange-600"],
-          ["Overdue", formatPaise(overduePaise), "Past payment due date", "from-[#fff2f4] to-[#fbdde3]", "text-rose-600"],
+          ["Invoice value", loading || loadError ? "—" : formatPaise(totalBilledPaise), "On this page, including drafts", "from-[#f1f6ff] to-[#dce7fc]", "text-[#155dfc]"],
+          ["Payments and advances applied", loading || loadError ? "—" : formatPaise(totalPaidPaise), "On this page; excludes drafts and cancellations", "from-[#f0fcf6] to-[#d7f5e8]", "text-emerald-600"],
+          ["Outstanding", loading || loadError ? "—" : formatPaise(totalBalancePaise), "On this page", "from-[#fff8f1] to-[#fce7d5]", "text-orange-600"],
+          ["Overdue", loading || loadError ? "—" : formatPaise(overduePaise), "On this page", "from-[#fff2f4] to-[#fbdde3]", "text-rose-600"],
         ].map(([label, value, note, gradient, iconTone]) => (
           <article key={label} className={`relative overflow-hidden rounded-[14px] border border-white/70 bg-gradient-to-br ${gradient} p-4 shadow-[0_8px_24px_rgba(38,58,103,.05)]`}>
             <div className={`grid h-8 w-8 place-items-center rounded-[9px] bg-white/60 ${iconTone}`}><CircleDollarSign size={18} /></div>
@@ -205,32 +218,34 @@ export default function InvoicesPage() {
       </div>
 
       <AdminFilterToolbar
+        hasAdditionalFilters={gstFilter !== "ALL" || typeFilter !== "ALL" || Boolean(minAmountRupees) || Boolean(maxAmountRupees) || Boolean(linkedInvoiceId)}
         search={searchQuery}
-        onSearchChange={setSearchQuery}
+        onSearchChange={(value) => { if (value !== searchQuery) { listRequest.current += 1; setLoading(true); } setSearchQuery(value); setPage(1); }}
         searchPlaceholder="Search invoice, customer, code or service…"
         datePreset={datePreset}
         onDatePresetChange={changeDatePreset}
         dateFrom={dateFrom}
         dateTo={dateTo}
-        onDateFromChange={(value) => { setDateFrom(value); setDatePreset("CUSTOM"); }}
-        onDateToChange={(value) => { setDateTo(value); setDatePreset("CUSTOM"); }}
+        onDateFromChange={(value) => { setDateFrom(value); setDatePreset("CUSTOM"); setPage(1); }}
+        onDateToChange={(value) => { setDateTo(value); setDatePreset("CUSTOM"); setPage(1); }}
         division={division}
-        onDivisionChange={setDivision}
+        onDivisionChange={(value) => { setDivision(value); setPage(1); }}
         status={statusFilter}
-        statuses={[{ value: "DRAFT", label: "Draft" }, { value: "PENDING", label: "Issued / Pending" }, { value: "PART_PAID", label: "Partly Paid" }, { value: "PAID", label: "Paid" }, { value: "CANCELLED", label: "Cancelled" }, { value: "REFUNDED", label: "Refunded" }]}
-        onStatusChange={setStatusFilter}
+        statuses={[{ value: "DRAFT", label: "Draft" }, { value: "PENDING", label: "Issued / Pending" }, { value: "PART_PAID", label: "Partly Paid" }, { value: "PAID", label: "Paid" }, { value: "OVERDUE", label: "Overdue" }, { value: "CANCELLED", label: "Cancelled" }, { value: "REFUNDED", label: "Refunded" }]}
+        onStatusChange={(value) => { setStatusFilter(value); setPage(1); }}
         paymentMethod={paymentModeFilter}
         paymentMethods={[...PAYMENT_METHOD_OPTIONS, { value: "CREDIT", label: "Credit" }]}
-        onPaymentMethodChange={setPaymentModeFilter}
-        onClear={() => { setSearchQuery(""); setDatePreset("ALL"); setDateFrom(""); setDateTo(""); setDivision("COMBINED"); setStatusFilter("ALL"); setPaymentModeFilter("ALL"); setGstFilter("ALL"); setTypeFilter("ALL"); setMinAmountRupees(""); setMaxAmountRupees(""); }}
+        onPaymentMethodChange={(value) => { setPaymentModeFilter(value); setPage(1); }}
+        onClear={() => { setSearchQuery(""); setDatePreset("ALL"); setDateFrom(""); setDateTo(""); setDivision("COMBINED"); setStatusFilter("ALL"); setPaymentModeFilter("ALL"); setGstFilter("ALL"); setTypeFilter("ALL"); setMinAmountRupees(""); setMaxAmountRupees(""); setLinkedInvoiceId(""); const url = new URL(window.location.href); url.searchParams.delete("invoiceId"); window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`); setPage(1); }}
         onExport={handleExportCsv}
       >
-        <label className="flex items-center gap-2"><span className="sr-only">Tax regime</span><select value={gstFilter} onChange={(event) => setGstFilter(event.target.value as "ALL" | "GST" | "NON_GST")} className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs"><option value="ALL">All Tax Regimes</option><option value="GST">GST Registered</option><option value="NON_GST">Non-GST Only</option></select></label>
-        <label><span className="sr-only">Invoice type</span><select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)} className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs"><option value="ALL">All Invoice Types</option><option value="TAX_INVOICE">Tax Invoice</option><option value="ADVANCE_INVOICE">Advance Invoice</option><option value="CREDIT">Credit</option><option value="EMI">EMI</option></select></label>
-        <NumericInput placeholder="Minimum ₹" value={Number(minAmountRupees) || 0} onValueChange={(value) => setMinAmountRupees(String(value))} className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs" />
-        <NumericInput placeholder="Maximum ₹" value={Number(maxAmountRupees) || 0} onValueChange={(value) => setMaxAmountRupees(String(value))} className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs" />
+        <label className="flex items-center gap-2"><span className="sr-only">Tax regime</span><select value={gstFilter} onChange={(event) => { setGstFilter(event.target.value as "ALL" | "GST" | "NON_GST"); setPage(1); }} className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs"><option value="ALL">All Tax Regimes</option><option value="GST">GST Registered</option><option value="NON_GST">Non-GST Only</option></select></label>
+        <label><span className="sr-only">Invoice type</span><select value={typeFilter} onChange={(event) => { setTypeFilter(event.target.value); setPage(1); }} className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs"><option value="ALL">All Invoice Types</option><option value="TAX_INVOICE">Tax Invoice</option><option value="ADVANCE_INVOICE">Advance Invoice</option><option value="CREDIT">Credit</option><option value="EMI">EMI</option></select></label>
+        <input type="number" min="0" step="0.01" aria-label="Minimum invoice amount in rupees" placeholder="Minimum ₹" value={minAmountRupees} onChange={(event) => { setMinAmountRupees(event.target.value); setPage(1); }} className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs" />
+        <input type="number" min="0" step="0.01" aria-label="Maximum invoice amount in rupees" placeholder="Maximum ₹" value={maxAmountRupees} onChange={(event) => { setMaxAmountRupees(event.target.value); setPage(1); }} className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs" />
         <button type="button" onClick={() => window.print()} className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700">Print</button>
       </AdminFilterToolbar>
+      {linkedInvoiceId && <div className="flex items-center gap-3 text-xs text-slate-600"><span>Showing the linked invoice.</span><button type="button" className="font-semibold text-[#124BFF] underline" onClick={() => { setLinkedInvoiceId(""); const url = new URL(window.location.href); url.searchParams.delete("invoiceId"); window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`); setPage(1); }}>Show all invoices</button></div>}
       {loadError && <div role="alert" className="flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800"><span>{loadError}</span><button type="button" onClick={() => void loadData()} className="font-bold underline">Retry</button></div>}
 
       {/* Invoices Table */}
@@ -253,10 +268,10 @@ export default function InvoicesPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {invoices.length === 0 ? (
+              {visibleInvoices.length === 0 ? (
                 <tr>
                   <td colSpan={11} className="py-10 text-center space-y-3">
-                    <p className="text-slate-500">No invoices found matching current filters.</p>
+                    <p className="text-slate-500">{loading ? "Loading invoices…" : loadError ? "Invoices could not be loaded." : "No invoices match the current filters."}</p>
                     <div>
                       <Link
                         href="/admin/finance/invoices/new"
@@ -268,7 +283,7 @@ export default function InvoicesPage() {
                   </td>
                 </tr>
               ) : (
-                invoices.map((inv) => {
+                visibleInvoices.map((inv) => {
                   const isExpanded = expandedInvoiceId === inv.id;
                   return (
                     <>
@@ -465,6 +480,8 @@ export default function InvoicesPage() {
       </div>
 
       {/* Modals */}
+      <div className="flex items-center justify-between text-xs text-slate-600"><span>{loading || loadError ? "Loading invoice count" : `${total} matching invoices · Page ${page} of ${totalPages}`}</span><div className="flex gap-2"><button type="button" disabled={page <= 1 || loading} onClick={() => setPage((current) => current - 1)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 disabled:opacity-40">Previous</button><button type="button" disabled={page >= totalPages || loading} onClick={() => setPage((current) => current + 1)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 disabled:opacity-40">Next</button></div></div>
+
       <CreateInvoiceModal
         isOpen={isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}

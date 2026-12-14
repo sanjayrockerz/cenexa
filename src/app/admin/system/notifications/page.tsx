@@ -3,28 +3,44 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
-import { AlertTriangle, Info, CheckCircle2, Calendar, Clock, ExternalLink, Check, Volume2, RefreshCw } from "lucide-react";
+import { AlertTriangle, Info, CheckCircle2, Calendar, Clock, ExternalLink, Check, RefreshCw } from "lucide-react";
 import { getSystemAlerts, updateNotificationState, SystemAlert } from "@/lib/data/alerts";
 import { PaymentFollowupsPanel } from "@/components/admin/notifications/followups-panel";
+import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
+import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
 
 export default function NotificationsPage() {
   const [alerts, setAlerts] = useState<SystemAlert[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [total, setTotal] = useState(0);
   const [overdueCount, setOverdueCount] = useState(0);
   const [upcomingCount, setUpcomingCount] = useState(0);
+  const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [datePreset, setDatePreset] = useState<AdminDatePreset>("ALL");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [soundEnabled, setSoundEnabled] = useState<boolean | null>(null);
   const [divisionFilter, setDivisionFilter] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
-  const [statusFilter, setStatusFilter] = useState<"ALL" | "OVERDUE" | "DUE_TODAY" | "UPCOMING">("ALL");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "OVERDUE" | "DUE_TODAY" | "UPCOMING" | "INFO">("ALL");
   const [customerContextId, setCustomerContextId] = useState<string | undefined>();
+  const dateRangeResult = (() => { try { return { range: normalizeAdminDateRange(datePreset, new Date(), { from: dateFrom, to: dateTo }), error: "" }; } catch (cause) { return { range: {}, error: cause instanceof Error ? cause.message : "Invalid date range." }; } })();
 
   const loadData = async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await getSystemAlerts();
+      if (dateRangeResult.error) throw new Error(dateRangeResult.error);
+      const res = await getSystemAlerts({ division: divisionFilter, status: statusFilter, query: debouncedSearch, dateFrom: dateRangeResult.range.from, dateTo: dateRangeResult.range.to, page, limit: 20 });
       setAlerts(res.alerts);
+      setTotal(res.total);
+      setTotalPages(Math.max(1, Math.ceil(res.total / 20)));
       setOverdueCount(res.overdueCount);
-      setUpcomingCount(res.upcomingCount);
+      setUpcomingCount(res.upcomingDueCount);
+      setSoundEnabled(res.notificationPrefs.soundAlarmEnabled);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load alerts.");
     } finally {
@@ -33,10 +49,15 @@ export default function NotificationsPage() {
   };
 
   useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search), 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
     const customerId = new URLSearchParams(window.location.search).get("customerId");
     setCustomerContextId(customerId || undefined);
-    loadData();
   }, []);
+  useEffect(() => { void loadData(); }, [divisionFilter, statusFilter, debouncedSearch, dateRangeResult.range.from, dateRangeResult.range.to, dateRangeResult.error, page]);
 
   const handleResolve = async (id: string) => {
     try {
@@ -56,29 +77,20 @@ export default function NotificationsPage() {
     }
   };
 
-  const activeAlerts = alerts.filter((a) => {
-    if (a.resolved) return false;
-    if (divisionFilter !== "COMBINED" && a.businessDivision && a.businessDivision !== divisionFilter) {
-      return false;
-    }
-    if (statusFilter !== "ALL" && a.stateTag !== statusFilter) {
-      return false;
-    }
-    return true;
-  });
+  const countValue = (count: number) => loading || error ? "—" : String(count);
 
   return (
     <AdminModulePage
       title="Notification center & alarms"
-      description="Real-time invoice due date tracking, overdue payment alarms, renewal alerts, and public inquiries."
+      description="Review available payment reminders, renewal alerts, and public inquiries."
       badge="SYSTEM / NOTIFICATIONS"
       primaryActionLabel="Refresh Alarms"
       onPrimaryAction={loadData}
       stats={[
-        { label: "Active Alarms", value: String(activeAlerts.length), change: overdueCount > 0 ? `${overdueCount} Overdue` : "All on schedule" },
-        { label: "Overdue Invoices", value: String(overdueCount), change: overdueCount > 0 ? "Requires Phone Follow-up" : "Zero Overdue" },
-        { label: "Due Soon", value: String(upcomingCount), change: "Upcoming Tranches" },
-        { label: "Sound Chime", value: "Enabled" },
+        { label: "Alerts in view", value: countValue(total) },
+        { label: "Overdue in view", value: countValue(overdueCount) },
+        { label: "Upcoming in view", value: countValue(upcomingCount) },
+        { label: "Sound preference", value: loading || error || soundEnabled === null ? "—" : soundEnabled ? "Enabled" : "Disabled" },
       ]}
     >
       <div className="space-y-4">
@@ -87,58 +99,28 @@ export default function NotificationsPage() {
             {error}
           </div>
         )}
-        {/* Info banner per Section 9 */}
         <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl flex items-center justify-between text-blue-900 text-xs">
-          <span>
-            <strong>Live Due Date & Payment Alert Engine:</strong> Alarms automatically calculate from persistent invoice and advance tranches. Alerts remain highlighted until balance is settled or marked actioned.
-          </span>
-          <span className="flex items-center gap-1 font-bold text-blue-700">
-            <Volume2 size={14} /> Chime Active
-          </span>
+          <span>Search and filters apply to the full generated alert set. Financial records remain unchanged when an alert is dismissed or actioned.</span>
         </div>
-
-        {/* Business Division & Status Filters (M2.6) */}
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3 rounded-xl border border-slate-200">
-          <div className="inline-flex p-1 bg-slate-100 rounded-lg text-xs font-semibold">
-            {(["COMBINED", "WEB_DEV", "DIGITAL_MKT"] as const).map((div) => (
-              <button
-                key={div}
-                type="button"
-                onClick={() => setDivisionFilter(div)}
-                className={`px-3 py-1 rounded-md ${divisionFilter === div ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}`}
-              >
-                {div === "COMBINED" ? "Combined" : div === "WEB_DEV" ? "Web Dev" : "Digital Mkt"}
-              </button>
-            ))}
-          </div>
-          <div className="inline-flex p-1 bg-slate-100 rounded-lg text-xs font-semibold">
-            {(["ALL", "OVERDUE", "DUE_TODAY", "UPCOMING"] as const).map((st) => (
-              <button
-                key={st}
-                type="button"
-                onClick={() => setStatusFilter(st)}
-                className={`px-3 py-1 rounded-md ${statusFilter === st ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}`}
-              >
-                {st === "ALL" ? "All" : st === "OVERDUE" ? "Overdue" : st === "DUE_TODAY" ? "Due Today" : "Upcoming"}
-              </button>
-            ))}
-          </div>
-        </div>
+        <AdminFilterToolbar search={search} onSearchChange={(value) => { setSearch(value); setPage(1); }} searchPlaceholder="Search alert, customer, invoice or reference…" datePreset={datePreset} onDatePresetChange={(value) => { setDatePreset(value); setPage(1); }} dateFrom={dateFrom} dateTo={dateTo} onDateFromChange={(value) => { setDateFrom(value); setDatePreset("CUSTOM"); setPage(1); }} onDateToChange={(value) => { setDateTo(value); setDatePreset("CUSTOM"); setPage(1); }} division={divisionFilter} onDivisionChange={(value) => { setDivisionFilter(value); setPage(1); }} status={statusFilter} statuses={[{ value: "OVERDUE", label: "Overdue" }, { value: "DUE_TODAY", label: "Due today" }, { value: "UPCOMING", label: "Upcoming" }, { value: "INFO", label: "Information" }]} onStatusChange={(value) => { setStatusFilter(value as typeof statusFilter); setPage(1); }} onClear={() => { setSearch(""); setDebouncedSearch(""); setDatePreset("ALL"); setDateFrom(""); setDateTo(""); setDivisionFilter("COMBINED"); setStatusFilter("ALL"); setPage(1); }} />
 
         {loading ? (
           <div className="p-8 text-center text-slate-400 text-xs flex items-center justify-center gap-2">
             <RefreshCw size={14} className="animate-spin text-[#124BFF]" />
             Loading live system alarms...
           </div>
-        ) : activeAlerts.length === 0 ? (
+        ) : error ? (
+          <div className="p-8 text-center bg-white rounded-xl border border-slate-200 text-slate-500 text-xs">
+            Alerts could not be loaded. Try refreshing.
+          </div>
+        ) : alerts.length === 0 ? (
           <div className="p-8 text-center bg-white rounded-xl border border-slate-200 text-slate-500 text-xs">
             <CheckCircle2 size={24} className="mx-auto text-emerald-500 mb-2" />
-            <p className="font-bold text-slate-700">No overdue payments or pending alarms</p>
-            <p className="text-[11px] text-slate-400 mt-0.5">All customer invoices and advance instalments are up to date.</p>
+            <p className="font-bold text-slate-700">No alerts match the current view</p>
           </div>
         ) : (
           <div className="space-y-3">
-            {activeAlerts.map((alt) => (
+            {alerts.map((alt) => (
               <div
                 key={alt.id}
                 className={`p-4 rounded-xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs ${
@@ -206,6 +188,7 @@ export default function NotificationsPage() {
             ))}
           </div>
         )}
+        {!loading && !error && total > 0 && <div className="flex items-center justify-between text-xs text-slate-600"><span>{total} matching alerts · Page {page} of {totalPages}</span><div className="flex gap-2"><button type="button" disabled={page <= 1} onClick={() => setPage((current) => current - 1)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 disabled:opacity-40">Previous</button><button type="button" disabled={page >= totalPages} onClick={() => setPage((current) => current + 1)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 disabled:opacity-40">Next</button></div></div>}
       </div>
 
       <div className="mt-6">

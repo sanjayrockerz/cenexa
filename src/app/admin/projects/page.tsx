@@ -3,13 +3,15 @@
 import { useState, useEffect, useMemo, useTransition, useRef } from "react";
 import Link from "next/link";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
+import { AdminDialog } from "@/components/admin/admin-dialog";
 import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
 import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
-import { downloadCsv } from "@/lib/admin-controls/csv";
+import { downloadReport } from "@/lib/admin-controls/report-export";
 import { NumericInput } from "@/components/ui/numeric-input";
 import { ProjectEntity, formatPaise, CustomerEntity, ServiceEntity, WorkerEntity } from "@/types/admin";
 import {
   getProjects,
+  getProjectsForExport,
   createProject,
   updateProjectStatus,
   ProjectInput,
@@ -40,6 +42,7 @@ import {
 
 export default function ProjectsPage() {
   const [projects, setProjects] = useState<ProjectEntity[]>([]);
+  const [statusError, setStatusError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"TABLE" | "KANBAN">("TABLE");
   const [query, setQuery] = useState("");
   const [divisionFilter, setDivisionFilter] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
@@ -233,7 +236,12 @@ export default function ProjectsPage() {
   };
 
   const handleStatusChange = async (pId: string, newStatus: ProjectEntity["status"]) => {
-    await updateProjectStatus(pId, newStatus);
+    setStatusError(null);
+    const result = await updateProjectStatus(pId, newStatus);
+    if (!result.success) {
+      setStatusError(result.error || "The project status could not be updated.");
+      return;
+    }
     fetchProjects();
   };
 
@@ -267,6 +275,7 @@ export default function ProjectsPage() {
       stats={stats}
     >
       <div className="space-y-4">
+        {statusError && <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{statusError}</div>}
         <AdminFilterToolbar
           search={query}
           onSearchChange={setQuery}
@@ -278,7 +287,7 @@ export default function ProjectsPage() {
           statuses={[{ value: "PLANNED", label: "Planned" }, { value: "IN_PROGRESS", label: "In progress" }, { value: "ON_HOLD", label: "On hold" }, { value: "COMPLETED", label: "Completed" }, { value: "CANCELLED", label: "Cancelled" }, { value: "ALL", label: "All statuses" }]}
           onStatusChange={(value) => setStatusFilter(value as typeof statusFilter)}
           onClear={() => { setQuery(""); setDivisionFilter("COMBINED"); setStatusFilter("ALL"); setDatePreset("ALL"); setDateFrom(""); setDateTo(""); }}
-          onExport={() => downloadCsv("cenexa-projects.csv", [["Project code", "Project", "Customer", "Division", "Services", "Assigned team", "Status", "Start date", "Target date", "Agreed value (₹)"], ...projects.map((project) => [project.code, project.name, project.customerName, project.businessDivision, project.services.map((service) => service.serviceName).join("; "), project.assignedWorkers.map((worker) => worker.workerName).join("; "), project.status, project.startDate, project.expectedCompletionDate, project.agreedValuePaise / 100])])}
+          onExport={async (format) => { try { const range = normalizeAdminDateRange(datePreset, new Date(), { from: dateFrom, to: dateTo }); const matches = await getProjectsForExport({ query, division: divisionFilter, status: statusFilter, dateFrom: range.from, dateTo: range.to }); await downloadReport("cenexa-projects.csv", [["Project code", "Project", "Customer", "Division", "Services", "Assigned team", "Status", "Start date", "Target date", "Agreed value (₹)"], ...matches.map((project) => [project.code, project.name, project.customerName, project.division === "WEB_DEV" ? "Web Development" : "Digital Marketing", project.services, project.workers, project.status.replaceAll("_", " "), project.startDate, project.targetDate, project.agreedValuePaise / 100])], format); } catch (error) { setStatusError(error instanceof Error ? error.message : "Export failed."); } }}
         >
           <div className="flex items-center justify-end">
             <div className="inline-flex p-0.5 bg-slate-100 rounded-lg border border-slate-200 text-xs">
@@ -428,9 +437,8 @@ export default function ProjectsPage() {
 
       {/* Create Project Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="w-full max-w-lg bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <AdminDialog open onClose={() => { if (!isPending) setModalOpen(false); }} size="large" label="Create project">
+            <div className="admin-dialog__header">
               <div className="flex items-center gap-2">
                 <FolderGit2 size={18} className="text-[#124BFF]" />
                 <h3 className="font-bold text-sm text-[#0B1F40]">Create New Client Project</h3>
@@ -438,27 +446,31 @@ export default function ProjectsPage() {
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600"
+                disabled={isPending}
+                aria-label="Close form"
+                className="grid h-9 w-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100"
               >
                 <X size={16} />
               </button>
             </div>
 
+            <form onSubmit={handleCreateProject} className="admin-dialog__form">
+              <div className="admin-dialog__body space-y-3.5 text-xs">
             {formError && (
-              <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-center gap-2">
+              <div role="alert" className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-center gap-2">
                 <AlertCircle size={15} className="flex-shrink-0" />
                 <span>{formError}</span>
               </div>
             )}
 
             {formSuccess && (
-              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-700 flex items-center gap-2">
+              <div role="status" className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-700 flex items-center gap-2">
                 <CheckCircle2 size={15} className="flex-shrink-0" />
                 <span>{formSuccess}</span>
               </div>
             )}
 
-            <form onSubmit={handleCreateProject} className="space-y-3.5 text-xs">
+
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Project Name *</label>
                 <input
@@ -503,11 +515,11 @@ export default function ProjectsPage() {
               {/* Service Assignment & Snapshot Rate */}
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5">
                 <span className="font-bold text-slate-800 text-[11px] block uppercase tracking-wider">
-                  Service Deliverable &amp; Agreed Rate Snapshot
+                  Service &amp; agreed rate
                 </span>
                 <div className="grid grid-cols-3 gap-2">
-                  <div className="col-span-2">
-                    <label className="block text-slate-600 mb-0.5 text-[11px]">Select Rate Card Service</label>
+                  <div className="sm:col-span-2">
+                    <label className="block text-slate-600 mb-0.5 text-[11px]">Select service</label>
                     <select
                       value={selectedServiceId}
                       onChange={(e) => handleServiceSelectChange(e.target.value)}
@@ -533,7 +545,7 @@ export default function ProjectsPage() {
                 </div>
                 <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1">
                   <span>Quantity: 1</span>
-                  <span>Calculated Contract Value: <strong className="text-[#124BFF] font-bold">₹{Number(serviceRateRupees).toLocaleString("en-IN")}</strong></span>
+                  <span>Agreed project value: <strong className="text-[#124BFF] font-bold">₹{Number(serviceRateRupees).toLocaleString("en-IN")}</strong></span>
                 </div>
               </div>
 
@@ -561,7 +573,7 @@ export default function ProjectsPage() {
                   <label className="block font-semibold text-slate-700 mb-1">Duration (calendar days)</label>
                   <NumericInput integerOnly min={1} value={Number(durationDays) || 0} onValueChange={(value) => changeProjectDuration(String(value))} className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs" />
                 </div>
-                <div className="col-span-2">
+                <div className="sm:col-span-2">
                   <label className="block font-semibold text-slate-700 mb-1">Target Completion Date</label>
                   <input
                     type="date"
@@ -585,10 +597,12 @@ export default function ProjectsPage() {
                 />
               </div>
 
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+              </div>
+              <div className="admin-dialog__footer">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
+                  disabled={isPending}
                   className="px-3.5 py-2 rounded-lg border border-slate-200 text-slate-600 font-semibold hover:bg-slate-50"
                 >
                   Cancel
@@ -602,8 +616,7 @@ export default function ProjectsPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </AdminDialog>
       )}
     </AdminModulePage>
   );

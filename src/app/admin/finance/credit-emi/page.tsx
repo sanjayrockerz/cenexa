@@ -1,5 +1,12 @@
 "use client";
 
+import { AdminDialog } from "@/components/admin/admin-dialog";
+import { ReportExportControls } from "@/components/admin/report-export-controls";
+import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
+import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
+import { downloadReport, type ReportFormat } from "@/lib/admin-controls/report-export";
+import { clearPersistentRequestKey, getPersistentRequestKey } from "@/lib/admin-controls/request-key";
+
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { NumericInput } from "@/components/ui/numeric-input";
 import { PAYMENT_METHOD_OPTIONS } from "@/lib/admin-controls/payment-methods";
@@ -33,15 +40,11 @@ import {
   formatPaise,
   rupeesToPaise,
 } from "@/types/admin";
-import {
-  getInvoices,
-  recordInvoicePartPayment,
-  updateInvoiceDueDate,
-} from "@/lib/data/invoices";
+import { recordInvoicePartPayment, updateInvoiceDueDate } from "@/lib/data/invoices";
 import {
   getEmiPlans,
+  getEmiPlansPage,
   createEmiPlan,
-  getCreditAgingReport,
   generateEmiInstalmentInvoice,
   recordEmiInstalmentCollection,
   amendEmiSchedule,
@@ -60,12 +63,6 @@ import {
 } from "@/lib/data/alerts";
 
 type PaymentMode = "BANK_TRANSFER" | "CASH";
-
-function sanitizeCsvCell(val: unknown): string {
-  const s = String(val ?? "");
-  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-  return `"${safe.replace(/"/g, '""')}"`;
-}
 
 function getAgeingBucket(dueDate: string): "0_30" | "31_60" | "61_90" | "90_PLUS" {
   const daysPast = Math.max(
@@ -87,16 +84,25 @@ function getAlertKeyForInvoice(inv: InvoiceEntity, todayStr: string): string {
 export default function CreditEmiPage() {
   const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
 
-  const [activeTab, setActiveTab] = useState<"CREDIT" | "EMI">("CREDIT");
+  const [activeTab, setActiveTab] = useState<"CREDIT" | "EMI">("EMI");
   const [division, setDivision] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
   const [loading, setLoading] = useState(true);
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [bannerSuccess, setBannerSuccess] = useState<string | null>(null);
 
   // Core Data
-  const [allCreditInvoices, setAllCreditInvoices] = useState<InvoiceEntity[]>([]);
-  const [agingReport, setAgingReport] = useState<CreditAgingReport | null>(null);
+  const allCreditInvoices = useMemo<InvoiceEntity[]>(() => [], []);
+  const [agingReport] = useState<CreditAgingReport | null>(null);
   const [emiPlans, setEmiPlans] = useState<EmiPlanEntity[]>([]);
+  const [emiTotalCount, setEmiTotalCount] = useState(0);
+  const [emiSearch, setEmiSearch] = useState("");
+  const [emiSearchDebounced, setEmiSearchDebounced] = useState("");
+  const [emiStatusFilter, setEmiStatusFilter] = useState<"ALL" | EmiPlanEntity["status"]>("ALL");
+  const [emiDatePreset, setEmiDatePreset] = useState<AdminDatePreset>("ALL");
+  const [emiDateFrom, setEmiDateFrom] = useState("");
+  const [emiDateTo, setEmiDateTo] = useState("");
+  const [emiCustomerFilter, setEmiCustomerFilter] = useState("ALL");
+  const [emiPage, setEmiPage] = useState(1);
   const [customers, setCustomers] = useState<CustomerEntity[]>([]);
   const [services, setServices] = useState<ServiceEntity[]>([]);
 
@@ -108,6 +114,10 @@ export default function CreditEmiPage() {
   const [bucketFilter, setBucketFilter] = useState<"ALL" | "0_30" | "31_60" | "61_90" | "90_PLUS">("ALL");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const emiDateRange = useMemo(() => {
+    try { return { range: normalizeAdminDateRange(emiDatePreset, new Date(), { from: emiDateFrom, to: emiDateTo }), error: "" }; }
+    catch (error) { return { range: {}, error: error instanceof Error ? error.message : "Invalid due-date range." }; }
+  }, [emiDatePreset, emiDateFrom, emiDateTo]);
 
   // Record Payment Modal (Credit)
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
@@ -186,11 +196,11 @@ export default function CreditEmiPage() {
     const qCus = sp?.get("customerId");
     if (qTab === "EMI") {
       setActiveTab("EMI");
-      setIsEmiModalOpen(true);
     }
     if (qCus) {
       setEmiCustomerId(qCus);
       setCustomerFilter(qCus);
+      setEmiCustomerFilter(qCus);
     }
 
     Promise.all([getCustomers(), getServices().catch(() => [])])
@@ -207,28 +217,23 @@ export default function CreditEmiPage() {
   const loadDivisionData = useCallback(async () => {
     setLoading(true);
     try {
-      const invs = await getInvoices({ division });
-      const [emiList, aging] = await Promise.all([
-        getEmiPlans(division),
-        getCreditAgingReport(division, invs),
-      ]);
-      // Preserve all CREDIT invoices (including settled/PAID) and any unpaid receivables
-      const tracked = invs.filter(
-        (i) => i.status !== "DRAFT" && i.status !== "CANCELLED" && (i.invoiceType === "CREDIT" || i.balancePaise > 0)
-      );
-      setAllCreditInvoices(tracked);
-      setEmiPlans(emiList);
-      setAgingReport(aging);
+      const result = emiDateRange.error
+        ? { plans: [], totalCount: 0 }
+        : await getEmiPlansPage(division, emiCustomerFilter === "ALL" ? undefined : emiCustomerFilter, { query: emiSearchDebounced, dateFrom: emiDateRange.range.from, dateTo: emiDateRange.range.to, status: emiStatusFilter }, emiPage, 20);
+      setEmiPlans(result.plans);
+      setEmiTotalCount(result.totalCount);
     } catch (err) {
-      setBannerError(err instanceof Error ? err.message : "Failed to load credit & EMI data.");
+      setBannerError(err instanceof Error ? err.message : "Failed to load EMI schedules.");
     } finally {
       setLoading(false);
     }
-  }, [division]);
+  }, [division, emiCustomerFilter, emiDateRange, emiSearchDebounced, emiStatusFilter, emiPage]);
 
   useEffect(() => {
     loadDivisionData();
   }, [loadDivisionData]);
+
+  useEffect(() => { const timer = window.setTimeout(() => setEmiSearchDebounced(emiSearch), 300); return () => window.clearTimeout(timer); }, [emiSearch]);
 
   // Authoritative Credit KPIs
   const creditKpis = useMemo(() => {
@@ -291,6 +296,8 @@ export default function CreditEmiPage() {
     () => allCreditInvoices.filter((i) => i.balancePaise > 0),
     [allCreditInvoices]
   );
+  const emiTotalPages = Math.max(1, Math.ceil(emiTotalCount / 20));
+  const visibleEmiPlans = emiPlans;
 
   const openRecordPaymentModal = (inv?: InvoiceEntity) => {
     const target = inv || outstandingInvoices[0] || null;
@@ -474,8 +481,10 @@ export default function CreditEmiPage() {
         chargeValue: emiChargeValue,
         durationMonths: emiMonths,
         startDate: emiStartDate,
+        idempotencyKey: getPersistentRequestKey("cenexa:admin:pending-emi-create"),
       };
       await createEmiPlan(payload);
+      clearPersistentRequestKey("cenexa:admin:pending-emi-create");
       setIsEmiModalOpen(false);
       setBannerSuccess("EMI schedule created.");
       await loadDivisionData();
@@ -511,7 +520,7 @@ export default function CreditEmiPage() {
     }
   };
 
-  const handleExportCsv = () => {
+  const handleExportCsv = async (format: ReportFormat) => {
     if (activeTab === "CREDIT") {
       const headers = ["Invoice No", "Customer", "Type", "Division", "Issue Date", "Due Date", "Total (INR)", "Paid (INR)", "Balance (INR)", "Status"];
       const rows = filteredInvoices.map((inv) => [
@@ -521,40 +530,27 @@ export default function CreditEmiPage() {
         inv.businessDivision,
         inv.issueDate,
         inv.dueDate,
-        (inv.totalPaise / 100).toFixed(2),
-        (inv.paidPaise / 100).toFixed(2),
-        (inv.balancePaise / 100).toFixed(2),
+        inv.totalPaise / 100,
+        inv.paidPaise / 100,
+        inv.balancePaise / 100,
         inv.status,
       ]);
-      const csv = [headers, ...rows].map((r) => r.map(sanitizeCsvCell).join(",")).join("\n");
-      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `cenexa-credit-invoices-${todayStr}.csv`;
-      a.click();
-      URL.revokeObjectURL(url);
+      await downloadReport(`cenexa-credit-invoices-${todayStr}`, [headers, ...rows], format);
     } else {
       const headers = ["EMI No", "Customer", "Division", "Start Date", "Months", "Principal (INR)", "Down Payment (INR)", "Total Payable (INR)", "Status"];
-      const rows = emiPlans.map((e) => [
+      const matchingPlans = emiDateRange.error ? [] : await getEmiPlans(division, emiCustomerFilter === "ALL" ? undefined : emiCustomerFilter, { query: emiSearchDebounced, dateFrom: emiDateRange.range.from, dateTo: emiDateRange.range.to, status: emiStatusFilter });
+      const rows = matchingPlans.map((e) => [
         e.emiNumber,
         e.customerName,
         e.businessDivision,
         e.startDate,
         String(e.durationMonths),
-        (e.totalPrincipalPaise / 100).toFixed(2),
-        (e.downPaymentPaise / 100).toFixed(2),
-        (e.totalPayablePaise / 100).toFixed(2),
+        e.totalPrincipalPaise / 100,
+        e.downPaymentPaise / 100,
+        e.totalPayablePaise / 100,
         e.status,
       ]);
-      const csv = [headers, ...rows].map((r) => r.map(sanitizeCsvCell).join(",")).join("\n");
-      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `cenexa-emi-plans-${todayStr}.csv`;
-      a.click();
-      URL.revokeObjectURL(url);
+      await downloadReport(`cenexa-emi-plans-${todayStr}`, [headers, ...rows], format);
     }
   };
 
@@ -567,45 +563,14 @@ export default function CreditEmiPage() {
             <PiggyBank size={13} />
             <span>FINANCE / RECEIVABLES</span>
           </div>
-          <h1 className="text-2xl font-black text-[#0B1F40] tracking-tight">Credit Tracking &amp; EMI Schedules</h1>
+          <h1 className="text-2xl font-black text-[#0B1F40] tracking-tight">EMI Schedules</h1>
           <p className="text-xs text-slate-500 mt-1">
-            Issue credit invoices, track ageing &amp; follow-ups, record partial/full settlements, and manage EMI schedules.
+            Review existing instalment plans, payment history and upcoming due dates.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href="/admin/finance/invoices/new?invoiceType=CREDIT&returnTo=credit-emi"
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-md shadow-blue-500/10 transition-all"
-          >
-            <Plus size={14} /> Create Credit Invoice
-          </Link>
-          <button
-            type="button"
-            disabled={outstandingInvoices.length === 0}
-            onClick={() => openRecordPaymentModal()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-xs transition-all"
-          >
-            <IndianRupee size={14} /> Record Payment
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab("EMI");
-              setCreateEmiError(null);
-              setIsEmiModalOpen(true);
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs transition-all"
-          >
-            <Plus size={14} /> Create EMI Plan
-          </button>
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs transition-all"
-          >
-            <Download size={14} /> Export
-          </button>
+          <ReportExportControls onExport={handleExportCsv} label="Export" />
         </div>
       </div>
 
@@ -622,20 +587,32 @@ export default function CreditEmiPage() {
         </div>
       )}
 
+      {emiDateRange.error && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-700">{emiDateRange.error}</p>}
+      <AdminFilterToolbar
+        search={emiSearch}
+        onSearchChange={(value) => { setEmiSearch(value); setEmiPage(1); }}
+        searchPlaceholder="Search EMI number or customer…"
+        datePreset={emiDatePreset}
+        onDatePresetChange={(value) => { setEmiDatePreset(value); setEmiPage(1); }}
+        dateFrom={emiDateFrom}
+        dateTo={emiDateTo}
+        onDateFromChange={(value) => { setEmiDateFrom(value); setEmiDatePreset("CUSTOM"); setEmiPage(1); }}
+        onDateToChange={(value) => { setEmiDateTo(value); setEmiDatePreset("CUSTOM"); setEmiPage(1); }}
+        showCustomerFilter
+        customers={customers.map((customer) => ({ id: customer.id, code: customer.code, name: customer.companyName }))}
+        customerId={emiCustomerFilter === "ALL" ? "" : emiCustomerFilter}
+        onCustomerChange={(value) => { setEmiCustomerFilter(value || "ALL"); setEmiPage(1); }}
+        status={emiStatusFilter}
+        statuses={[{ value: "ACTIVE", label: "Active" }, { value: "COMPLETED", label: "Completed" }, { value: "DEFAULTED", label: "Defaulted" }]}
+        onStatusChange={(value) => { setEmiStatusFilter(value as typeof emiStatusFilter); setEmiPage(1); }}
+        onClear={() => { setEmiSearch(""); setEmiDatePreset("ALL"); setEmiDateFrom(""); setEmiDateTo(""); setEmiCustomerFilter("ALL"); setEmiStatusFilter("ALL"); setDivision("COMBINED"); setEmiPage(1); }}
+        onExport={handleExportCsv}
+        exportLabel="Export"
+      />
+
       {/* Tabs + Division Switch */}
       <div className="flex flex-wrap justify-between items-center gap-3 bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
         <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => setActiveTab("CREDIT")}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-              activeTab === "CREDIT"
-                ? "bg-slate-900 text-white shadow-sm"
-                : "bg-slate-50 text-slate-600 hover:bg-slate-100"
-            }`}
-          >
-            Credit Invoices &amp; Ageing ({allCreditInvoices.length})
-          </button>
           <button
             type="button"
             onClick={() => setActiveTab("EMI")}
@@ -645,7 +622,7 @@ export default function CreditEmiPage() {
                 : "bg-slate-50 text-slate-600 hover:bg-slate-100"
             }`}
           >
-            EMI Plans &amp; Schedules ({emiPlans.length})
+            EMI Plans &amp; Schedules ({emiTotalCount})
           </button>
         </div>
 
@@ -654,7 +631,7 @@ export default function CreditEmiPage() {
             <button
               key={d}
               type="button"
-              onClick={() => setDivision(d)}
+              onClick={() => { setDivision(d); setEmiPage(1); }}
               className={`px-3 py-1 rounded-md ${
                 division === d ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
               }`}
@@ -1000,26 +977,16 @@ export default function CreditEmiPage() {
       ) : (
         /* EMI Plans Tab */
         <div className="space-y-4">
-          {emiPlans.length === 0 ? (
+          {loading ? (
+            <div role="status" className="rounded-2xl border border-slate-100 bg-white p-10 text-center text-sm text-slate-500">Loading EMI schedules…</div>
+          ) : emiTotalCount === 0 ? (
             <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-12 text-center space-y-3">
-              <p className="text-sm font-semibold text-slate-600">No EMI schedules created yet.</p>
-              <p className="text-xs text-slate-400">
-                Create an instalment schedule with down payment, optional charges, and monthly invoicing.
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setCreateEmiError(null);
-                  setIsEmiModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-sm"
-              >
-                <Plus size={14} /> Create First EMI Plan
-              </button>
+              <p className="text-sm font-semibold text-slate-600">No matching EMI schedules.</p>
+              <p className="text-xs text-slate-400">New instalment schedules will be created from the invoice workflow.</p>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {emiPlans.map((emi) => (
+              {visibleEmiPlans.map((emi) => (
                 <div key={emi.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 space-y-4">
                   <div className="flex justify-between items-start">
                     <div>
@@ -1185,6 +1152,7 @@ export default function CreditEmiPage() {
               ))}
             </div>
           )}
+          {!loading && emiTotalCount > 0 && <div className="flex items-center justify-between text-xs text-slate-600"><span>{emiTotalCount} matching EMI schedules · Page {emiPage} of {emiTotalPages}</span><div className="flex gap-2"><button type="button" disabled={emiPage <= 1} onClick={() => setEmiPage((current) => current - 1)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 disabled:opacity-40">Previous</button><button type="button" disabled={emiPage >= emiTotalPages} onClick={() => setEmiPage((current) => current + 1)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 disabled:opacity-40">Next</button></div></div>}
         </div>
       )}
 
@@ -1713,14 +1681,14 @@ export default function CreditEmiPage() {
 
       {/* Create EMI Modal */}
       {isEmiModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-lg p-6 space-y-4">
-            <div className="flex items-center justify-between">
+        <AdminDialog open onClose={() => { if (!isCreatingEmi) setIsEmiModalOpen(false); }} size="large" label="Create EMI plan">
+            <div className="admin-dialog__header">
               <h2 className="text-base font-bold text-slate-900">Create New EMI Plan</h2>
-              <button type="button" onClick={() => setIsEmiModalOpen(false)}><X size={16} /></button>
+              <button type="button" onClick={() => setIsEmiModalOpen(false)} disabled={isCreatingEmi} aria-label="Close EMI form" className="grid h-9 w-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100"><X size={16} /></button>
             </div>
-            {createEmiError && <div className="p-2 rounded bg-rose-50 text-xs text-rose-700 font-semibold">{createEmiError}</div>}
-            <form onSubmit={handleCreateEmi} className="space-y-3 text-xs">
+            <form onSubmit={handleCreateEmi} className="admin-dialog__form">
+              <div className="admin-dialog__body space-y-3 text-xs">
+              {createEmiError && <div role="alert" className="p-2 rounded bg-rose-50 text-xs text-rose-700 font-semibold">{createEmiError}</div>}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-medium text-slate-600 mb-1">Customer *</label>
@@ -1858,10 +1826,12 @@ export default function CreditEmiPage() {
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-2">
+              </div>
+              <div className="admin-dialog__footer">
                 <button
                   type="button"
                   onClick={() => setIsEmiModalOpen(false)}
+                  disabled={isCreatingEmi}
                   className="px-4 py-2 font-bold text-slate-600 hover:bg-slate-100 rounded-lg"
                 >
                   Cancel
@@ -1875,8 +1845,7 @@ export default function CreditEmiPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </AdminDialog>
       )}
       <ConfirmActionDialog
         open={Boolean(earlySettleTarget)}

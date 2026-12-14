@@ -2,6 +2,51 @@
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getAdminSession } from "@/lib/auth/actions";
+import { z } from "zod";
+import { toBusinessTimestampBounds } from "@/lib/admin-controls/date-range";
+
+const auditListSchema = z.object({
+  query: z.string().max(200).optional(),
+  entityType: z.string().regex(/^[A-Z_]{1,64}$/).optional(),
+  dateFrom: z.string().optional(), dateTo: z.string().optional(),
+  page: z.number().int().min(1).max(100000).optional(), limit: z.number().int().min(1).max(200).optional(),
+});
+export type AuditListOptions = z.infer<typeof auditListSchema>;
+export interface AuditListRow { id: string; actorEmail: string; action: string; entityType: string; createdAt: string }
+
+/** Reads the same authenticated audit source as getAuditLogs, without exposing raw metadata. */
+export async function getAuditLogPage(input: AuditListOptions = {}): Promise<{ logs: AuditListRow[]; total: number; totalPages: number }> {
+  const options = auditListSchema.parse(input);
+  const session = await getAdminSession();
+  if (!session) throw new Error("Unauthorized: Administrator authentication required.");
+  const supabase = createAdminClient();
+  if (!supabase) throw new Error("Supabase admin client is not configured.");
+  const bounds = toBusinessTimestampBounds({ from: options.dateFrom, to: options.dateTo });
+  const page = options.page || 1, limit = options.limit || 20;
+  const raw = (options.query || "").trim();
+  const search = raw.replace(/[,*()\\"%_]/g, " ").replace(/\s+/g, " ").trim();
+  if (raw && !search) return { logs: [], total: 0, totalPages: 1 };
+  let query = supabase.from("audit_logs").select("id, actor_email, action, entity_type, created_at", { count: "exact" }).order("created_at", { ascending: false }).order("id", { ascending: false });
+  if (options.entityType && options.entityType !== "ALL") query = query.eq("entity_type", options.entityType);
+  if (bounds.from) query = query.gte("created_at", bounds.from);
+  if (bounds.toExclusive) query = query.lt("created_at", bounds.toExclusive);
+  if (search) {
+    const pattern = `%${search.replace(/\s+/g, "%")}%`;
+    query = query.or(`actor_email.ilike.${pattern},action.ilike.${pattern},entity_type.ilike.${pattern}`);
+  }
+  const { data, error, count } = await query.range((page - 1) * limit, page * limit - 1);
+  if (error) throw new Error(`Failed to fetch audit logs: ${error.message}`);
+  const total = count ?? 0;
+  return { logs: (data || []).map((row) => ({ id: String(row.id), actorEmail: String(row.actor_email), action: String(row.action), entityType: String(row.entity_type), createdAt: String(row.created_at) })), total, totalPages: Math.max(1, Math.ceil(total / limit)) };
+}
+
+type AuditExportRow = Omit<AuditListRow, "id">;
+export async function getAuditLogsForExport(input: AuditListOptions = {}): Promise<AuditExportRow[]> {
+  const first = await getAuditLogPage({ ...input, page: 1, limit: 200 });
+  const logs = [...first.logs];
+  for (let page = 2; page <= first.totalPages; page += 1) logs.push(...(await getAuditLogPage({ ...input, page, limit: 200 })).logs);
+  return logs.map(({ actorEmail, action, entityType, createdAt }) => ({ actorEmail, action, entityType, createdAt }));
+}
 
 export interface AuditEntry {
   action: string;

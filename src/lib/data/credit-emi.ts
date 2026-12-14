@@ -4,7 +4,6 @@ import { z } from "zod";
 import type { EmiPlanEntity, EmiInstalmentEntity, InvoiceEntity } from "@/types/admin";
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
-import { generateNextCode } from "./code-seq";
 import { getInvoices } from "./invoices";
 
 const createEmiPlanSchema = z.object({
@@ -19,6 +18,10 @@ const createEmiPlanSchema = z.object({
   chargeValue: z.number().nonnegative().optional(),
   durationMonths: z.number().int().min(2).max(36),
   startDate: z.string().min(1),
+  idempotencyKey: z.string().uuid(),
+}).refine((plan) => plan.downPaymentPaise <= plan.totalPrincipalPaise, {
+  message: "Initial payment cannot exceed the invoice principal",
+  path: ["downPaymentPaise"],
 });
 
 export type CreateEmiPlanInput = z.infer<typeof createEmiPlanSchema>;
@@ -31,39 +34,106 @@ export interface CreditAgingReport {
   bucket90PlusPaise: number;
 }
 
-export async function getEmiPlans(
+async function queryEmiPlans(
   division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT",
-  customerId?: string
-): Promise<EmiPlanEntity[]> {
+  customerId?: string,
+  filters: { query?: string; dateFrom?: string; dateTo?: string; status?: "ALL" | EmiPlanEntity["status"] } = {},
+  pagination?: { page: number; pageSize: number },
+): Promise<{ plans: EmiPlanEntity[]; totalCount: number }> {
   const { supabase } = await requireAdminSession();
 
-  let query = supabase.from("emi_plans").select("*").order("created_at", { ascending: false });
+  const rawSearch = (filters.query || "").trim();
+  const search = rawSearch.replace(/[,*()\\"%_]/g, " ").replace(/\s+/g, " ").trim();
+  let matchingCustomerIds: string[] = [];
+  if (search) {
+    const [customers, plans] = await Promise.all([
+      supabase.from("customers").select("id").or(`company_name.ilike.%${search}%,code.ilike.%${search}%`).limit(201),
+      supabase.from("emi_plans").select("id").ilike("emi_number", `%${search}%`).limit(201),
+    ]);
+    if (customers.error || plans.error) throw new Error("Failed to search EMI schedules.");
+    if ((customers.data?.length || 0) > 200 || (plans.data?.length || 0) > 200) throw new Error("Search matches too many EMI schedules. Enter a more specific term.");
+    matchingCustomerIds = (customers.data || []).map((row) => String(row.id));
+    const matchingPlanIds = (plans.data || []).map((row) => String(row.id));
+    if (!matchingCustomerIds.length && !matchingPlanIds.length) return { plans: [], totalCount: 0 };
+  }
+
+  let matchingDuePlanIds: string[] = [];
+  if (filters.dateFrom || filters.dateTo) {
+    let dueQuery = supabase.from("emi_instalments").select("emi_id").order("emi_id", { ascending: true });
+    if (filters.dateFrom) dueQuery = dueQuery.gte("due_date", filters.dateFrom);
+    if (filters.dateTo) dueQuery = dueQuery.lte("due_date", filters.dateTo);
+    for (let offset = 0; ; offset += 200) {
+      const { data, error } = await dueQuery.range(offset, offset + 199);
+      if (error) throw new Error("Failed to filter EMI schedules by due date.");
+      matchingDuePlanIds.push(...(data || []).map((row) => String(row.emi_id)));
+      if ((data?.length || 0) < 200) break;
+    }
+    matchingDuePlanIds = [...new Set(matchingDuePlanIds)];
+    if (!matchingDuePlanIds.length) return { plans: [], totalCount: 0 };
+  }
+
+  let query = supabase.from("emi_plans").select("*", pagination ? { count: "exact" } : undefined).order("created_at", { ascending: false }).order("id", { ascending: false });
   if (division && division !== "COMBINED") {
     query = query.eq("business_division", division);
   }
   if (customerId) query = query.eq("customer_id", customerId);
+  if (filters.status && filters.status !== "ALL") query = query.eq("status", filters.status);
+  if (matchingDuePlanIds.length) query = query.in("id", matchingDuePlanIds);
+  if (search) {
+    const matchingPlanIds = await supabase.from("emi_plans").select("id").ilike("emi_number", `%${search}%`).limit(201);
+    if (matchingPlanIds.error) throw new Error("Failed to search EMI identifiers.");
+    const ids = (matchingPlanIds.data || []).map((row) => String(row.id));
+    const clauses = [];
+    if (matchingCustomerIds.length) clauses.push(`customer_id.in.(${matchingCustomerIds.join(",")})`);
+    if (ids.length) clauses.push(`id.in.(${ids.join(",")})`);
+    if (clauses.length) query = query.or(clauses.join(","));
+  }
+  const rows: Record<string, unknown>[] = [];
+  let totalCount = 0;
+  if (pagination) {
+    const page = Math.max(1, Math.trunc(pagination.page));
+    const pageSize = Math.min(100, Math.max(1, Math.trunc(pagination.pageSize)));
+    const offset = (page - 1) * pageSize;
+    const { data, error, count } = await query.range(offset, offset + pageSize - 1);
+    if (error) throw new Error(`Failed to fetch EMI plans: ${error.message}`);
+    rows.push(...(data || []) as Record<string, unknown>[]);
+    totalCount = count || 0;
+  } else {
+    for (let offset = 0; ; offset += 200) {
+      const { data, error } = await query.range(offset, offset + 199);
+      if (error) throw new Error(`Failed to fetch EMI plans: ${error.message}`);
+      rows.push(...(data || []) as Record<string, unknown>[]);
+      if ((data?.length || 0) < 200) break;
+    }
+    totalCount = rows.length;
+  }
 
-  const [{ data: rows, error }, { data: cusRows }] = await Promise.all([
-    query,
-    customerId
-      ? supabase.from("customers").select("id, company_name").eq("id", customerId)
-      : supabase.from("customers").select("id, company_name"),
-  ]);
+  const customerIds = [...new Set(rows.map((row) => String(row.customer_id)))];
+  const cusRows: { id: string; company_name: string }[] = [];
+  for (let offset = 0; offset < customerIds.length; offset += 200) {
+    const { data, error } = await supabase.from("customers").select("id, company_name").in("id", customerIds.slice(offset, offset + 200));
+    if (error) throw new Error("Failed to load EMI customer names.");
+    cusRows.push(...(data || []) as { id: string; company_name: string }[]);
+  }
 
-  if (error) throw new Error(`Failed to fetch EMI plans: ${error.message}`);
-
-  const planIds = ((rows || []) as Record<string, unknown>[]).map((row) => String(row.id));
-  const { data: instRows, error: instalmentError } = planIds.length
-    ? await supabase.from("emi_instalments").select("*").in("emi_id", planIds).order("instalment_number", { ascending: true })
-    : { data: [] };
-  if (instalmentError) throw new Error(`Failed to fetch EMI instalments: ${instalmentError.message}`);
+  const planIds = rows.map((row) => String(row.id));
+  const instRows: Record<string, unknown>[] = [];
+  for (let planOffset = 0; planOffset < planIds.length; planOffset += 100) {
+    const planChunk = planIds.slice(planOffset, planOffset + 100);
+    for (let offset = 0; ; offset += 200) {
+      const { data, error } = await supabase.from("emi_instalments").select("*").in("emi_id", planChunk).order("instalment_number", { ascending: true }).range(offset, offset + 199);
+      if (error) throw new Error(`Failed to fetch EMI instalments: ${error.message}`);
+      instRows.push(...(data || []) as Record<string, unknown>[]);
+      if ((data?.length || 0) < 200) break;
+    }
+  }
 
   const cusMap = new Map<string, string>(
-    ((cusRows || []) as { id: string; company_name: string }[]).map((c) => [c.id, c.company_name])
+    cusRows.map((c) => [c.id, c.company_name])
   );
 
   const instMap = new Map<string, EmiInstalmentEntity[]>();
-  for (const r of (instRows || []) as Record<string, unknown>[]) {
+  for (const r of instRows) {
     const planId = String(r.emi_id);
     const arr = instMap.get(planId) || [];
     arr.push({
@@ -78,7 +148,7 @@ export async function getEmiPlans(
     instMap.set(planId, arr);
   }
 
-  return ((rows || []) as Record<string, unknown>[]).map((r) => {
+  const plans = rows.map((r) => {
     const id = String(r.id);
     return {
       id,
@@ -99,31 +169,32 @@ export async function getEmiPlans(
       createdAt: String(r.created_at),
     };
   });
+  return { plans, totalCount };
+}
+
+export async function getEmiPlans(
+  division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT",
+  customerId?: string,
+  filters: { query?: string; dateFrom?: string; dateTo?: string; status?: "ALL" | EmiPlanEntity["status"] } = {},
+): Promise<EmiPlanEntity[]> {
+  return (await queryEmiPlans(division, customerId, filters)).plans;
+}
+
+export async function getEmiPlansPage(
+  division: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT",
+  customerId: string | undefined,
+  filters: { query?: string; dateFrom?: string; dateTo?: string; status?: "ALL" | EmiPlanEntity["status"] },
+  page: number,
+  pageSize: number,
+): Promise<{ plans: EmiPlanEntity[]; totalCount: number }> {
+  return queryEmiPlans(division, customerId, filters, { page, pageSize });
 }
 
 export async function createEmiPlan(input: CreateEmiPlanInput): Promise<EmiPlanEntity> {
   const parsed = createEmiPlanSchema.parse(input);
-  const { supabase } = await requireAdminSession();
-
-  const planNumber = await generateNextCode(supabase, "emi_plans", "emi_number", "EMI-");
-  let chargePaise = 0;
-  if (parsed.chargeType === "FLAT_RUPEE" && parsed.chargeValue) {
-    chargePaise = Math.round(parsed.chargeValue * 100);
-  } else if (parsed.chargeType === "PERCENTAGE" && parsed.chargeValue) {
-    chargePaise = Math.round((parsed.totalPrincipalPaise * parsed.chargeValue) / 100);
-  }
-  const financedPaise = Math.max(0, parsed.totalPrincipalPaise - parsed.downPaymentPaise + chargePaise);
-  if (financedPaise <= 0) {
-    throw new Error("Financed EMI balance after down payment must be greater than zero.");
-  }
-  const baseInstalmentPaise = Math.floor(financedPaise / parsed.durationMonths);
-  const lastInstalmentPaise = financedPaise - baseInstalmentPaise * (parsed.durationMonths - 1);
-  const instalmentAmountPaise = baseInstalmentPaise;
-
-  const { data, error } = await supabase
-    .from("emi_plans")
-    .insert({
-      emi_number: planNumber,
+  const { session, supabase } = await requireAdminSession();
+  const { data, error } = await supabase.rpc("create_emi_plan_atomic", {
+    p_plan: {
       customer_id: parsed.customerId,
       invoice_id: parsed.invoiceId || null,
       business_division: parsed.businessDivision,
@@ -131,49 +202,20 @@ export async function createEmiPlan(input: CreateEmiPlanInput): Promise<EmiPlanE
       down_payment_paise: parsed.downPaymentPaise,
       charge_type: parsed.chargeType || null,
       charge_value: parsed.chargeValue || 0,
-      charge_paise: chargePaise,
-      total_payable_paise: financedPaise,
       duration_months: parsed.durationMonths,
-      monthly_instalment_paise: instalmentAmountPaise,
       start_date: parsed.startDate,
-      status: "ACTIVE",
-    } as never)
-    .select("*")
-    .single();
-
-  if (error || !data) throw new Error(error?.message || "Failed to create EMI plan.");
-
-  const planId = String((data as { id: string }).id);
-  const start = new Date(parsed.startDate);
-  const instalments = Array.from({ length: parsed.durationMonths }, (_, idx) => {
-    const due = new Date(start);
-    due.setMonth(due.getMonth() + idx + 1);
-    return {
-      emi_id: planId,
-      instalment_number: idx + 1,
-      amount_paise: idx === parsed.durationMonths - 1 ? lastInstalmentPaise : baseInstalmentPaise,
-      due_date: due.toISOString().split("T")[0],
-      status: "PENDING",
-    };
-  });
-
-  await supabase.from("emi_instalments").insert(instalments as never);
-
-  await recordAudit({
-    action: "CREATE_EMI_PLAN",
-    entityType: "EMI_PLAN",
-    entityId: planId,
-    metadata: {
-      planNumber,
-      financedPaise,
-      durationMonths: parsed.durationMonths,
-      serviceId: parsed.serviceId || null,
-      serviceName: parsed.serviceName || null,
+      service_id: parsed.serviceId || null,
+      service_name: parsed.serviceName || null,
     },
-  });
-
+    p_actor_id: session.profile.id,
+    p_idempotency_key: parsed.idempotencyKey,
+  } as never);
+  const result = data as { emi_plan_id?: string; replayed?: boolean } | null;
+  if (error || !result?.emi_plan_id) throw new Error(error?.message || "Failed to create EMI plan.");
   const all = await getEmiPlans();
-  return all.find((p) => p.id === planId)!;
+  const created = all.find((p) => p.id === result.emi_plan_id);
+  if (!created) throw new Error("EMI plan was saved, but its schedule could not be loaded. Retry the same request to recover it.");
+  return created;
 }
 
 export async function getCreditAgingReport(
@@ -242,7 +284,7 @@ export async function recordEmiInstalmentCollection(input: {
   paymentDate?: string;
   referenceNote?: string;
 }): Promise<void> {
-  const { supabase } = await requireAdminSession();
+  const { session, supabase } = await requireAdminSession();
   const { data: plan } = await supabase.from("emi_plans").select("*").eq("id", input.emiId).single();
   const { data: inst } = await supabase.from("emi_instalments").select("*").eq("id", input.instalmentId).single();
   if (!plan || !inst) throw new Error("EMI plan or instalment not found.");
@@ -269,20 +311,13 @@ export async function recordEmiInstalmentCollection(input: {
   });
   if (payErr) throw new Error(payErr.message);
 
-  await supabase
-    .from("emi_instalments")
-    .update({ status: "PAID", paid_date: payDate } as never)
-    .eq("id", i.id);
-
-  // Check if all instalments are now PAID -> mark EMI plan COMPLETED
-  const { data: remaining } = await supabase
-    .from("emi_instalments")
-    .select("id")
-    .eq("emi_id", p.id)
-    .neq("status", "PAID");
-  if (!remaining || remaining.length === 0) {
-    await supabase.from("emi_plans").update({ status: "COMPLETED" } as never).eq("id", p.id);
-  }
+  const { error: settleError } = await supabase.rpc("mark_emi_instalment_paid_atomic", {
+    p_emi_id: p.id,
+    p_instalment_id: i.id,
+    p_paid_date: payDate,
+    p_actor_id: session.profile.id,
+  } as never);
+  if (settleError) throw new Error(settleError.message);
 }
 
 export async function amendEmiSchedule(input: {
@@ -292,57 +327,17 @@ export async function amendEmiSchedule(input: {
 }): Promise<void> {
   const { session, supabase } = await requireAdminSession();
   if (!input.reason?.trim()) throw new Error("Audit reason is required to amend an EMI schedule.");
-
-  const { data: plan } = await supabase.from("emi_plans").select("*").eq("id", input.emiId).single();
-  if (!plan) throw new Error("EMI plan not found.");
-  if ((plan as { status: string }).status === "COMPLETED") {
-    throw new Error("Completed EMI plans cannot be amended.");
-  }
-
-  const { data: allInsts } = await supabase
-    .from("emi_instalments")
-    .select("*")
-    .eq("emi_id", input.emiId)
-    .order("instalment_number");
-
-  const rows = (allInsts || []) as { id: string; status: string; amount_paise: number; due_date: string }[];
-  const updateMap = new Map(input.updates.map((u) => [u.instalmentId, u]));
-
-  const editableRows = rows.filter((r) => r.status !== "PAID");
-  const oldEditableTotal = editableRows.reduce((s, r) => s + Number(r.amount_paise), 0);
-  const newEditableTotal = editableRows.reduce((s, r) => {
-    const u = updateMap.get(r.id);
-    return s + (u ? u.amountPaise : Number(r.amount_paise));
-  }, 0);
-
-  if (newEditableTotal !== oldEditableTotal) {
-    throw new Error(
-      `Amended future instalment total (${newEditableTotal} paise) must equal remaining unbilled schedule total (${oldEditableTotal} paise).`
-    );
-  }
-
-  for (const r of editableRows) {
-    const u = updateMap.get(r.id);
-    if (!u) continue;
-    if (u.amountPaise <= 0) throw new Error("Instalment amount must be positive.");
-    await supabase
-      .from("emi_instalments")
-      .update({ due_date: u.dueDate, amount_paise: u.amountPaise } as never)
-      .eq("id", r.id)
-      .neq("status", "PAID");
-  }
-
-  await recordAudit({
-    action: "AMEND_EMI_SCHEDULE",
-    entityType: "EMI_PLAN",
-    entityId: input.emiId,
-    metadata: {
-      actor: session.profile.email,
-      reason: input.reason.trim(),
-      oldSchedule: editableRows.map((r) => ({ id: r.id, dueDate: r.due_date, amountPaise: r.amount_paise })),
-      newSchedule: input.updates,
-    },
-  });
+  const { error } = await supabase.rpc("amend_emi_schedule_atomic", {
+    p_emi_id: input.emiId,
+    p_updates: input.updates.map((update) => ({
+      instalmentId: update.instalmentId,
+      dueDate: update.dueDate,
+      amountPaise: update.amountPaise,
+    })),
+    p_reason: input.reason.trim(),
+    p_actor_id: session.profile.id,
+  } as never);
+  if (error) throw new Error(error.message);
 }
 
 export async function settleEmiEarly(input: {

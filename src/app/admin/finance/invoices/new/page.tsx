@@ -374,7 +374,7 @@ export default function NewInvoiceWorkspacePage() {
           <Link
             href={returnTo === "credit-emi" ? "/admin/finance/credit-emi" : "/admin/finance/invoices"}
             className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
-            title={returnTo === "credit-emi" ? "Back to Credit & EMI" : "Back to invoices"}
+            title={returnTo === "credit-emi" ? "Back to EMI" : "Back to invoices"}
           >
             <ArrowLeft size={18} />
           </Link>

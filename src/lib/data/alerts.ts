@@ -8,6 +8,7 @@ import { getCalendarEvents } from "./calendar";
 import { getInternshipApplications } from "./internships";
 import { getWorkerPayrollSummaries } from "./payroll";
 import { recordAudit } from "./audit";
+import { toBusinessTimestampBounds } from "@/lib/admin-controls/date-range";
 
 export interface SystemAlert {
   id: string;
@@ -53,8 +54,9 @@ function getIstDateString(offsetDays = 0): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(dt);
 }
 
-export async function getSystemAlerts(): Promise<{
+export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT"; status?: "ALL" | SystemAlert["stateTag"]; query?: string; dateFrom?: string; dateTo?: string; page?: number; limit?: number } = {}): Promise<{
   alerts: SystemAlert[];
+  total: number;
   overdueCount: number;
   upcomingDueCount: number;
   upcomingCount: number;
@@ -421,13 +423,27 @@ export async function getSystemAlerts(): Promise<{
   }
 
   const activeAlerts = alerts.filter((a) => !suppressedKeys.has(a.id));
-  const activeOverdue = activeAlerts.filter((a) => a.type === "OVERDUE").length;
-  const activeUpcoming = activeAlerts.filter((a) => a.type === "UPCOMING_DUE").length;
-  const activeInquiries = activeAlerts.filter((a) => a.type === "INQUIRY").length;
+  const bounds = toBusinessTimestampBounds({ from: filters.dateFrom, to: filters.dateTo });
+  const query = (filters.query || "").trim().toLocaleLowerCase();
+  const matchingAlerts = activeAlerts.filter((alert) => {
+    if (filters.division && filters.division !== "COMBINED" && alert.businessDivision && alert.businessDivision !== filters.division) return false;
+    if (filters.status && filters.status !== "ALL" && alert.stateTag !== filters.status) return false;
+    if (bounds.from && (!alert.timestamp || !Number.isFinite(Date.parse(alert.timestamp)) || Date.parse(alert.timestamp) < Date.parse(bounds.from))) return false;
+    if (bounds.toExclusive && (!alert.timestamp || !Number.isFinite(Date.parse(alert.timestamp)) || Date.parse(alert.timestamp) >= Date.parse(bounds.toExclusive))) return false;
+    if (query && ![alert.title, alert.subtitle, alert.entityCode || "", alert.entityId].some((value) => value.toLocaleLowerCase().includes(query))) return false;
+    return true;
+  }).sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+  const page = Math.max(1, filters.page || 1);
+  const limit = Math.max(1, Math.min(100, filters.limit || 20));
+  const pageAlerts = matchingAlerts.slice((page - 1) * limit, page * limit);
+  const activeOverdue = matchingAlerts.filter((a) => a.type === "OVERDUE").length;
+  const activeUpcoming = matchingAlerts.filter((a) => a.type === "UPCOMING_DUE").length;
+  const activeInquiries = matchingAlerts.filter((a) => a.type === "INQUIRY").length;
   const totalActionRequired = activeOverdue + activeUpcoming + activeInquiries;
 
   return {
-    alerts: activeAlerts,
+    alerts: pageAlerts,
+    total: matchingAlerts.length,
     overdueCount: activeOverdue,
     upcomingDueCount: activeUpcoming,
     upcomingCount: activeUpcoming,

@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { PaymentEntity } from "@/types/admin";
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
+import { toBusinessTimestampBounds } from "@/lib/admin-controls/date-range";
 
 const recordPaymentSchema = z.object({
   invoiceId: z.string().optional(),
@@ -18,6 +19,79 @@ const recordPaymentSchema = z.object({
 });
 
 export type RecordPaymentInput = z.infer<typeof recordPaymentSchema>;
+
+const paymentListSchema = z.object({
+  division: z.enum(["COMBINED", "WEB_DEV", "DIGITAL_MKT"]).optional(),
+  customerId: z.string().uuid().optional(),
+  method: z.enum(["ALL", "BANK_TRANSFER", "CASH"]).optional(),
+  query: z.string().max(200).optional(),
+  dateFrom: z.string().optional(),
+  dateTo: z.string().optional(),
+  page: z.number().int().min(1).max(100000).optional(),
+  limit: z.number().int().min(1).max(200).optional(),
+});
+export type PaymentListOptions = z.infer<typeof paymentListSchema>;
+
+export async function getPaymentsPage(input: PaymentListOptions = {}): Promise<{ payments: PaymentEntity[]; total: number; totalPages: number }> {
+  const options = paymentListSchema.parse(input);
+  const { supabase } = await requireAdminSession();
+  toBusinessTimestampBounds({ from: options.dateFrom, to: options.dateTo });
+  const page = options.page || 1;
+  const limit = options.limit || 20;
+  const originalSearch = (options.query || "").trim();
+  const search = originalSearch.replace(/[,*()\\"%_]/g, " ").replace(/\s+/g, " ").trim();
+  if (originalSearch && !search) return { payments: [], total: 0, totalPages: 1 };
+
+  let customerMatches: string[] = [];
+  let invoiceMatches: string[] = [];
+  let paymentMatches: string[] = [];
+  if (search) {
+    const pattern = `%${search}%`;
+    const [customers, invoices, advances] = await Promise.all([
+      supabase.from("customers").select("id").or(`company_name.ilike.${pattern},code.ilike.${pattern}`).limit(201),
+      supabase.from("invoices").select("id").ilike("invoice_number", pattern).limit(201),
+      supabase.from("advance_orders").select("id").ilike("advance_number", pattern).limit(201),
+    ]);
+    if (customers.error || invoices.error || advances.error) throw new Error("Could not search related payment records.");
+    if ([customers.data?.length, invoices.data?.length, advances.data?.length].some((count) => (count || 0) > 200)) throw new Error("Search matches too many related records. Enter a more specific term.");
+    customerMatches = (customers.data || []).map((row) => String(row.id));
+    invoiceMatches = (invoices.data || []).map((row) => String(row.id));
+    const advanceIds = (advances.data || []).map((row) => String(row.id));
+    if (advanceIds.length) {
+      const { data, error } = await supabase.from("advance_instalments").select("payment_id").in("advance_id", advanceIds).limit(201);
+      if (error) throw new Error("Could not search advance receipts.");
+      if ((data?.length || 0) > 200) throw new Error("Search matches too many related receipts. Enter a more specific term.");
+      paymentMatches = (data || []).map((row) => row.payment_id ? String(row.payment_id) : "").filter(Boolean);
+    }
+  }
+
+  let query = supabase.from("payments").select("*", { count: "exact" }).is("reversed_at", null)
+    .order("payment_date", { ascending: false }).order("created_at", { ascending: false }).order("id", { ascending: false });
+  if (options.division && options.division !== "COMBINED") query = query.eq("business_division", options.division);
+  if (options.customerId) query = query.eq("customer_id", options.customerId);
+  if (options.method === "BANK_TRANSFER") query = query.in("payment_mode", ["BANK_TRANSFER", "UPI", "UPI_QR"]);
+  if (options.method === "CASH") query = query.eq("payment_mode", "CASH");
+  if (options.dateFrom) query = query.gte("payment_date", options.dateFrom);
+  if (options.dateTo) query = query.lte("payment_date", options.dateTo);
+  if (search) {
+    const clauses = [`payment_number.ilike.%${search}%`, `reference_note.ilike.%${search}%`];
+    if (customerMatches.length) clauses.push(`customer_id.in.(${customerMatches.join(",")})`);
+    if (invoiceMatches.length) clauses.push(`invoice_id.in.(${invoiceMatches.join(",")})`);
+    if (paymentMatches.length) clauses.push(`id.in.(${paymentMatches.join(",")})`);
+    query = query.or(clauses.join(","));
+  }
+  const { data, error, count } = await query.range((page - 1) * limit, page * limit - 1);
+  if (error) throw new Error(`Failed to fetch payments: ${error.message}`);
+  const total = count ?? 0;
+  return { payments: await mapPaymentRows(supabase, (data || []) as Record<string, unknown>[]), total, totalPages: Math.max(1, Math.ceil(total / limit)) };
+}
+
+export async function getPaymentsForExport(input: PaymentListOptions = {}): Promise<PaymentEntity[]> {
+  const first = await getPaymentsPage({ ...input, page: 1, limit: 200 });
+  const rows = [...first.payments];
+  for (let page = 2; page <= first.totalPages; page += 1) rows.push(...(await getPaymentsPage({ ...input, page, limit: 200 })).payments);
+  return rows;
+}
 
 export async function getPayments(
   division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT",
@@ -41,15 +115,19 @@ export async function getPayments(
     throw new Error(`Failed to fetch payments: ${error.message}`);
   }
 
-  const paymentRows = (rows || []) as Record<string, unknown>[];
+  return mapPaymentRows(supabase, (rows || []) as Record<string, unknown>[]);
+}
+
+async function mapPaymentRows(supabase: Awaited<ReturnType<typeof requireAdminSession>>["supabase"], paymentRows: Record<string, unknown>[]): Promise<PaymentEntity[]> {
   const paymentIds = paymentRows.map((row) => String(row.id));
   const customerIds = [...new Set(paymentRows.map((row) => String(row.customer_id)))];
   const invoiceIds = [...new Set(paymentRows.map((row) => row.invoice_id ? String(row.invoice_id) : "").filter(Boolean))];
-  const [{ data: cusRows }, { data: invRows }, { data: advanceLinks, error: advanceLinkError }] = await Promise.all([
-    customerIds.length ? supabase.from("customers").select("id, company_name").in("id", customerIds) : Promise.resolve({ data: [] }),
-    invoiceIds.length ? supabase.from("invoices").select("id, invoice_number").in("id", invoiceIds) : Promise.resolve({ data: [] }),
+  const [{ data: cusRows, error: customerError }, { data: invRows, error: invoiceError }, { data: advanceLinks, error: advanceLinkError }] = await Promise.all([
+    customerIds.length ? supabase.from("customers").select("id, company_name, code, phone").in("id", customerIds) : Promise.resolve({ data: [], error: null }),
+    invoiceIds.length ? supabase.from("invoices").select("id, invoice_number").in("id", invoiceIds) : Promise.resolve({ data: [], error: null }),
     paymentIds.length ? supabase.from("advance_instalments").select("payment_id, advance_id").in("payment_id", paymentIds) : Promise.resolve({ data: [], error: null }),
   ]);
+  if (customerError || invoiceError) throw new Error("Failed to load payment customer or invoice details.");
   if (advanceLinkError) throw new Error(`Failed to load advance receipt links: ${advanceLinkError.message}`);
   const advanceIds = [...new Set((advanceLinks || []).map((row) => String(row.advance_id)))];
   const { data: advances, error: advancesError } = advanceIds.length
@@ -57,8 +135,8 @@ export async function getPayments(
     : { data: [], error: null };
   if (advancesError) throw new Error(`Failed to load advance receipt references: ${advancesError.message}`);
 
-  const cusMap = new Map<string, string>(
-    ((cusRows || []) as { id: string; company_name: string }[]).map((c) => [c.id, c.company_name])
+  const cusMap = new Map<string, { company_name: string; code: string; phone: string }>(
+    ((cusRows || []) as { id: string; company_name: string; code: string; phone: string }[]).map((c) => [c.id, c])
   );
   const invMap = new Map<string, string>(
     ((invRows || []) as { id: string; invoice_number: string }[]).map((i) => [i.id, i.invoice_number])
@@ -74,7 +152,9 @@ export async function getPayments(
     advanceId: advanceByPayment.get(String(r.id)),
     advanceNumber: advanceByPayment.get(String(r.id)) ? advanceMap.get(advanceByPayment.get(String(r.id))!) : undefined,
     customerId: String(r.customer_id),
-    customerName: cusMap.get(String(r.customer_id)) || "Unknown Customer",
+    customerName: cusMap.get(String(r.customer_id))?.company_name || "Unknown Customer",
+    customerCode: cusMap.get(String(r.customer_id))?.code,
+    customerPhone: cusMap.get(String(r.customer_id))?.phone,
     businessDivision: String(r.business_division) as PaymentEntity["businessDivision"],
     amountPaise: Number(r.amount_paise || 0),
     paymentMode: String(r.payment_mode) as PaymentEntity["paymentMode"],

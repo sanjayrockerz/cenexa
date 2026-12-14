@@ -3,14 +3,15 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import { CreditCard, Plus, ArrowDownLeft } from "lucide-react";
 import { PaymentEntity, CustomerEntity, InvoiceEntity, formatPaise, rupeesToPaise } from "@/types/admin";
-import { getPayments, recordPayment, RecordPaymentInput } from "@/lib/data/payments";
+import { getPaymentsPage, getPaymentsForExport, recordPayment, RecordPaymentInput } from "@/lib/data/payments";
 import { getCustomers } from "@/lib/data/customers";
 import { getInvoices } from "@/lib/data/invoices";
 import { NumericInput } from "@/components/ui/numeric-input";
 import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
+import { AdminDialog } from "@/components/admin/admin-dialog";
 import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
-import { PAYMENT_METHOD_OPTIONS, paymentMethodLabel } from "@/lib/admin-controls/payment-methods";
-import { buildCsv } from "@/lib/admin-controls/csv";
+import { PAYMENT_METHOD_OPTIONS, paymentMethodLabel, paymentMovementCategory } from "@/lib/admin-controls/payment-methods";
+import { downloadReport, type ReportFormat } from "@/lib/admin-controls/report-export";
 import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
 import { CustomerSelector } from "@/components/admin/customer-selector";
 import { buildWhatsAppUrl, paymentWhatsAppMessage } from "@/lib/admin-controls/whatsapp";
@@ -23,6 +24,13 @@ export default function PaymentsPage() {
   const [division, setDivision] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
   const [methodFilter, setMethodFilter] = useState("ALL");
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [listLoading, setListLoading] = useState(true);
+  const [listError, setListError] = useState("");
+  const listRequest = useRef(0);
   const [datePreset, setDatePreset] = useState<AdminDatePreset>("ALL");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
@@ -40,11 +48,30 @@ export default function PaymentsPage() {
   >("DIRECT_INVOICE");
   const [refNote, setRefNote] = useState("");
   const [isRecording, setIsRecording] = useState(false);
+  const [recordError, setRecordError] = useState("");
   const recordRequestKey = useRef<string | null>(null);
 
-  const loadData = async () => {
-    const [pays, custs, invs] = await Promise.all([getPayments(division), getCustomers(), getInvoices({ division })]);
-    setPayments(pays);
+  const dateRangeResult = useMemo(() => {
+    try { return { range: normalizeAdminDateRange(datePreset, new Date(), { from: dateFrom, to: dateTo }), error: "" }; }
+    catch (error) { return { range: {}, error: error instanceof Error ? error.message : "Invalid date range." }; }
+  }, [datePreset, dateFrom, dateTo]);
+  const dateRange = dateRangeResult.range;
+  const fetchPayments = async () => {
+    const request = ++listRequest.current;
+    if (dateRangeResult.error) { setListError(dateRangeResult.error); setListLoading(false); return; }
+    if (search !== debouncedSearch) { setListLoading(true); return; }
+    setListLoading(true);
+    try {
+      const result = await getPaymentsPage({ division, customerId: customerFilter || undefined, method: methodFilter as "ALL" | "BANK_TRANSFER" | "CASH", query: debouncedSearch, dateFrom: dateRange.from, dateTo: dateRange.to, page, limit: 20 });
+      if (request !== listRequest.current) return;
+      if (page > result.totalPages) { setPage(result.totalPages); return; }
+      setPayments(result.payments); setTotal(result.total); setTotalPages(result.totalPages); setListError("");
+    } catch (error) { if (request === listRequest.current) setListError(error instanceof Error ? error.message : "Unable to load payments."); }
+    finally { if (request === listRequest.current) setListLoading(false); }
+  };
+
+  const loadLookups = async () => {
+    const [custs, invs] = await Promise.all([getCustomers(), getInvoices({ division })]);
     setCustomers(custs.customers);
     setInvoices(invs.filter((invoice) => invoice.status !== "DRAFT" && invoice.status !== "CANCELLED"));
     const requestedCustomerId = typeof window !== "undefined"
@@ -57,10 +84,14 @@ export default function PaymentsPage() {
     }
   };
 
+  const loadData = async () => { await Promise.all([loadLookups(), fetchPayments()]); };
   useAdminRefresh(loadData);
 
+  useEffect(() => { const timer = window.setTimeout(() => setDebouncedSearch(search), 300); return () => window.clearTimeout(timer); }, [search]);
+  useEffect(() => { void fetchPayments(); return () => { listRequest.current += 1; }; }, [division, customerFilter, methodFilter, search, debouncedSearch, dateRangeResult, page]);
+
   useEffect(() => {
-    loadData();
+    void loadLookups();
     if (typeof window !== "undefined") {
       const sp = new URLSearchParams(window.location.search);
       const qCus = sp.get("customerId");
@@ -81,56 +112,25 @@ export default function PaymentsPage() {
     (invoice) => invoice.customerId === customerId && invoice.balancePaise > 0
   );
 
-  const dateRangeResult = useMemo(() => {
-    try {
-      return { range: normalizeAdminDateRange(datePreset, new Date(), { from: dateFrom, to: dateTo }), error: "" };
-    } catch (error) {
-      return { range: {}, error: error instanceof Error ? error.message : "Invalid date range." };
-    }
-  }, [datePreset, dateFrom, dateTo]);
-  const dateRange = dateRangeResult.range;
-  const customerCodes = new Map(customers.map((customer) => [customer.id, customer.code]));
-  const term = search.trim().toLocaleLowerCase();
-  const filtered = payments.filter((payment) => {
-    if (dateRangeResult.error) return false;
-    if (methodFilter !== "ALL" && payment.paymentMode !== methodFilter) return false;
-    if (customerFilter && payment.customerId !== customerFilter) return false;
-    if (dateRange.from && payment.paymentDate < dateRange.from) return false;
-    if (dateRange.to && payment.paymentDate > dateRange.to) return false;
-    if (term && ![
-      payment.paymentNumber, payment.customerName, customerCodes.get(payment.customerId),
-      payment.referenceNote, payment.invoiceNumber, payment.advanceNumber,
-      payment.paymentMode, payment.businessDivision,
-    ].some((value) => value?.toLocaleLowerCase().includes(term))) return false;
-    return true;
-  });
+  const searchPending = search !== debouncedSearch;
+  const filtered = listLoading || listError || searchPending ? [] : payments;
 
   const totalCollectedPaise = filtered.reduce((acc, curr) => acc + curr.amountPaise, 0);
   const customerById = new Map(customers.map((customer) => [customer.id, customer]));
 
-  const exportFiltered = () => {
-    if (dateRangeResult.error) return;
-    const csv = buildCsv([
-      ["Receipt Number", "Customer Code", "Customer", "Division", "Receipt Date", "Payment Method", "Allocation", "Invoice", "Advance", "Transaction Reference", "Amount (INR)"],
-      ...filtered.map((payment) => [
-        payment.paymentNumber, customerCodes.get(payment.customerId), payment.customerName,
-        payment.businessDivision, payment.paymentDate, paymentMethodLabel(payment.paymentMode),
-        payment.allocationType, payment.invoiceNumber, payment.advanceNumber,
-        payment.referenceNote, (payment.amountPaise / 100).toFixed(2),
-      ]),
-    ]);
-    const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = "cenexa-payments-filtered.csv";
-    anchor.click();
-    URL.revokeObjectURL(url);
-  };
+  const exportFiltered = (format: ReportFormat) => { void (async () => {
+    if (dateRangeResult.error) { setListError(dateRangeResult.error); return; }
+    try {
+      const matches = await getPaymentsForExport({ division, customerId: customerFilter || undefined, method: methodFilter as "ALL" | "BANK_TRANSFER" | "CASH", query: search, dateFrom: dateRange.from, dateTo: dateRange.to });
+      await downloadReport("cenexa-payments-filtered.csv", [["Receipt Number", "Customer Code", "Customer", "Division", "Receipt Date", "Payment Method", "Allocation", "Invoice", "Advance", "Transaction Reference", "Amount (INR)"], ...matches.map((payment) => [payment.paymentNumber, payment.customerCode, payment.customerName, payment.businessDivision === "WEB_DEV" ? "Web Development" : "Digital Marketing", payment.paymentDate, paymentMethodLabel(payment.paymentMode), payment.allocationType.replaceAll("_", " "), payment.invoiceNumber, payment.advanceNumber, payment.referenceNote, (payment.amountPaise / 100)])], format);
+    } catch (error) { setListError(error instanceof Error ? error.message : "Unable to export payments."); }
+  })(); };
 
   const handleRecord = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!customerId || isRecording) return;
     setIsRecording(true);
+    setRecordError("");
 
     const payload: RecordPaymentInput = {
       customerId,
@@ -151,7 +151,9 @@ export default function PaymentsPage() {
       });
       recordRequestKey.current = null;
       setIsModalOpen(false);
-      await loadData();
+      await loadData().catch((error) => setListError(error instanceof Error ? error.message : "Payment saved, but the list could not be refreshed."));
+    } catch (error) {
+      setRecordError(error instanceof Error ? error.message : "Could not record the payment.");
     } finally {
       setIsRecording(false);
     }
@@ -184,39 +186,39 @@ export default function PaymentsPage() {
       {/* KPI & Filters Bar */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <div className="relative overflow-hidden rounded-[14px] border border-white/70 bg-gradient-to-br from-[#f0fcf6] to-[#d7f5e8] p-4 shadow-[0_8px_24px_rgba(38,58,103,.05)]">
-          <div className="text-[11px] font-semibold text-slate-400">Total Collections Recorded</div>
+          <div className="text-[11px] font-semibold text-slate-400">Collections on this page</div>
           <div className="text-2xl font-bold font-mono text-emerald-600 mt-1">
-            {formatPaise(totalCollectedPaise)}
+            {listLoading || listError || searchPending ? "—" : formatPaise(totalCollectedPaise)}
           </div>
           <div className="text-[10px] text-slate-400 mt-1">{filtered.length} transactions in view</div>
         </div>
-        <div className="rounded-[14px] border border-[#e4e8f1] bg-white p-4 shadow-[0_8px_24px_rgba(38,58,103,.04)]"><div className="text-[11px] font-semibold text-slate-400">Bank Transfer / UPI</div><div className="mt-1 text-xl font-extrabold tabular-nums text-[#155dfc]">{formatPaise(filtered.filter((p) => p.paymentMode === "BANK_TRANSFER").reduce((s, p) => s + p.amountPaise, 0))}</div><div className="mt-1 text-[10px] text-slate-400">Digital collections in view</div></div>
-        <div className="rounded-[14px] border border-[#e4e8f1] bg-white p-4 shadow-[0_8px_24px_rgba(38,58,103,.04)]"><div className="text-[11px] font-semibold text-slate-400">Cash</div><div className="mt-1 text-xl font-extrabold tabular-nums text-emerald-600">{formatPaise(filtered.filter((p) => p.paymentMode === "CASH").reduce((s, p) => s + p.amountPaise, 0))}</div><div className="mt-1 text-[10px] text-slate-400">Cash collections in view</div></div>
-        <div className="rounded-[14px] border border-[#e4e8f1] bg-white p-4 shadow-[0_8px_24px_rgba(38,58,103,.04)]"><div className="text-[11px] font-semibold text-slate-400">Receipts in view</div><div className="mt-1 text-xl font-extrabold tabular-nums text-[#101828]">{filtered.length}</div><div className="mt-1 text-[10px] text-slate-400">Authorized records</div></div>
+        <div className="rounded-[14px] border border-[#e4e8f1] bg-white p-4 shadow-[0_8px_24px_rgba(38,58,103,.04)]"><div className="text-[11px] font-semibold text-slate-400">Bank Transfer / UPI</div><div className="mt-1 text-xl font-extrabold tabular-nums text-[#155dfc]">{listLoading || listError || searchPending ? "—" : formatPaise(filtered.filter((p) => paymentMovementCategory(p.paymentMode) === "DIGITAL").reduce((s, p) => s + p.amountPaise, 0))}</div><div className="mt-1 text-[10px] text-slate-400">On this page</div></div>
+        <div className="rounded-[14px] border border-[#e4e8f1] bg-white p-4 shadow-[0_8px_24px_rgba(38,58,103,.04)]"><div className="text-[11px] font-semibold text-slate-400">Cash</div><div className="mt-1 text-xl font-extrabold tabular-nums text-emerald-600">{listLoading || listError || searchPending ? "—" : formatPaise(filtered.filter((p) => p.paymentMode === "CASH").reduce((s, p) => s + p.amountPaise, 0))}</div><div className="mt-1 text-[10px] text-slate-400">On this page</div></div>
+        <div className="rounded-[14px] border border-[#e4e8f1] bg-white p-4 shadow-[0_8px_24px_rgba(38,58,103,.04)]"><div className="text-[11px] font-semibold text-slate-400">Matching receipts</div><div className="mt-1 text-xl font-extrabold tabular-nums text-[#101828]">{listLoading || listError || searchPending ? "—" : total}</div><div className="mt-1 text-[10px] text-slate-400">Across all pages</div></div>
       </div>
 
       <AdminFilterToolbar
         search={search}
-        onSearchChange={setSearch}
+        onSearchChange={(value) => { if (value !== search) { listRequest.current += 1; setListLoading(true); } setSearch(value); setPage(1); }}
         searchPlaceholder="Search receipt, customer, code, invoice or reference…"
         datePreset={datePreset}
-        onDatePresetChange={setDatePreset}
+        onDatePresetChange={(value) => { setDatePreset(value); setPage(1); }}
         dateFrom={dateFrom}
         dateTo={dateTo}
-        onDateFromChange={setDateFrom}
-        onDateToChange={setDateTo}
+        onDateFromChange={(value) => { setDateFrom(value); setPage(1); }}
+        onDateToChange={(value) => { setDateTo(value); setPage(1); }}
         customers={customers.map((customer) => ({ id: customer.id, code: customer.code, name: customer.companyName }))}
         customerId={customerFilter}
-        onCustomerChange={setCustomerFilter}
+        onCustomerChange={(value) => { setCustomerFilter(value); setPage(1); }}
         division={division}
-        onDivisionChange={setDivision}
+        onDivisionChange={(value) => { setDivision(value); setPage(1); }}
         paymentMethod={methodFilter}
         paymentMethods={[...PAYMENT_METHOD_OPTIONS]}
-        onPaymentMethodChange={setMethodFilter}
-        onClear={() => { setSearch(""); setDatePreset("ALL"); setDateFrom(""); setDateTo(""); setCustomerFilter(""); setDivision("COMBINED"); setMethodFilter("ALL"); }}
+        onPaymentMethodChange={(value) => { setMethodFilter(value); setPage(1); }}
+        onClear={() => { setSearch(""); setDatePreset("ALL"); setDateFrom(""); setDateTo(""); setCustomerFilter(""); setDivision("COMBINED"); setMethodFilter("ALL"); setPage(1); }}
         onExport={exportFiltered}
       />
-      {dateRangeResult.error && <p role="alert" className="-mt-3 text-xs font-medium text-rose-700">{dateRangeResult.error}</p>}
+      {listError && <p role="alert" className="-mt-3 text-xs font-medium text-rose-700">{listError}</p>}
 
       {/* Ledger Table */}
       <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
@@ -240,7 +242,7 @@ export default function PaymentsPage() {
               {filtered.length === 0 ? (
                 <tr>
                   <td colSpan={10} className="py-12 text-center space-y-3">
-                    <p className="text-slate-500 font-medium">No payments recorded yet.</p>
+                    <p className="text-slate-500 font-medium">{listLoading || searchPending ? "Loading payments…" : listError ? "Payments could not be loaded." : "No payments match the current filters."}</p>
                     <div>
                       <button
                         type="button"
@@ -286,7 +288,7 @@ export default function PaymentsPage() {
                   <td className="py-3 px-3 text-right font-mono font-bold text-emerald-600">
                     {formatPaise(pay.amountPaise)}
                   </td>
-                  <td className="py-3 px-3 text-right"><div className="flex items-center justify-end gap-3"><a href={`/api/admin/payments/${encodeURIComponent(pay.id)}/receipt`} target="_blank" rel="noreferrer" className="font-semibold text-[#124BFF] hover:underline">Download receipt</a>{(() => { const customer = customerById.get(pay.customerId); const href = buildWhatsAppUrl(customer?.phone, paymentWhatsAppMessage({ customerName: pay.customerName || customer?.companyName || "Customer", receiptNumber: pay.paymentNumber, amountPaise: pay.amountPaise, paymentMethod: paymentMethodLabel(pay.paymentMode), paymentDate: pay.paymentDate, linkedRecord: pay.invoiceNumber || pay.advanceNumber, })); return href ? <a href={href} target="_blank" rel="noreferrer" className="font-semibold text-emerald-700 hover:underline">WhatsApp</a> : null; })()}</div></td>
+                  <td className="py-3 px-3 text-right"><div className="flex items-center justify-end gap-3"><a href={`/api/admin/payments/${encodeURIComponent(pay.id)}/receipt`} target="_blank" rel="noreferrer" className="font-semibold text-[#124BFF] hover:underline">Download receipt</a>{(() => { const customer = customerById.get(pay.customerId); const href = buildWhatsAppUrl(pay.customerPhone || customer?.phone, paymentWhatsAppMessage({ customerName: pay.customerName || customer?.companyName || "Customer", receiptNumber: pay.paymentNumber, amountPaise: pay.amountPaise, paymentMethod: paymentMethodLabel(pay.paymentMode), paymentDate: pay.paymentDate, linkedRecord: pay.invoiceNumber || pay.advanceNumber, })); return href ? <a href={href} target="_blank" rel="noreferrer" className="font-semibold text-emerald-700 hover:underline">WhatsApp</a> : null; })()}</div></td>
                 </tr>
               ))
               )}
@@ -295,12 +297,15 @@ export default function PaymentsPage() {
         </div>
       </div>
 
+      <div className="flex items-center justify-between text-xs text-slate-600"><span>Page {page} of {totalPages}</span><div className="flex gap-2"><button type="button" disabled={page <= 1 || listLoading || searchPending} onClick={() => setPage((current) => current - 1)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 disabled:opacity-40">Previous</button><button type="button" disabled={page >= totalPages || listLoading || searchPending} onClick={() => setPage((current) => current + 1)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 disabled:opacity-40">Next</button></div></div>
+
       {/* Record Payment Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-md p-6 space-y-4 animate-in fade-in zoom-in-95">
-            <h2 className="text-base font-bold text-slate-900">Record Payment Collection</h2>
-            <form onSubmit={handleRecord} className="space-y-4">
+        <AdminDialog open onClose={() => { if (!isRecording) setIsModalOpen(false); }} size="medium" label="Record payment">
+            <div className="admin-dialog__header"><h2 className="text-base font-bold text-slate-900">Record Payment Collection</h2><button type="button" aria-label="Close payment form" disabled={isRecording} onClick={() => setIsModalOpen(false)} className="grid h-9 w-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100">?</button></div>
+            <form onSubmit={handleRecord} className="admin-dialog__form">
+              <div className="admin-dialog__body space-y-4">
+              {recordError && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">{recordError}</p>}
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Customer</label>
                 <CustomerSelector
@@ -398,10 +403,12 @@ export default function PaymentsPage() {
                 />
               </div>
 
-              <div className="flex justify-end gap-2 pt-2">
+              </div>
+              <div className="admin-dialog__footer">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
+                  disabled={isRecording}
                   className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-lg"
                 >
                   Cancel
@@ -415,8 +422,7 @@ export default function PaymentsPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </AdminDialog>
       )}
     </div>
   );

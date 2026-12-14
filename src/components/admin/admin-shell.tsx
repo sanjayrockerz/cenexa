@@ -22,7 +22,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen bg-[#F8FAFF] flex flex-col text-slate-800 font-sans antialiased">
+    <div className="admin-root min-h-screen bg-[#F8FAFF] flex flex-col text-slate-800 font-sans antialiased">
       {/* Sidebar Navigation */}
       <AdminSidebar
         collapsed={collapsed}

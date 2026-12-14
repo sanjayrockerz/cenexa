@@ -1,9 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { AdminDialog } from "@/components/admin/admin-dialog";
+
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
+import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
+import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
+import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
+import { downloadReport, type ReportFormat } from "@/lib/admin-controls/report-export";
+import { displayLabel } from "@/lib/admin-controls/display-labels";
 import {
-  getInternshipApplications,
+  getInternshipPage,
+  getInternshipsForExport,
   createInternshipApplication,
   updateInternshipApplicationStatus,
   updateInternshipResume,
@@ -16,7 +24,17 @@ export default function InternshipsPage() {
   const [applicants, setApplicants] = useState<InternshipApplicationEntity[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [stageFilter, setStageFilter] = useState<string>("ALL");
+  const [listError, setListError] = useState<string | null>(null);
+  const [stageFilter, setStageFilter] = useState<"ALL" | InternshipStatus>("ALL");
+  const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [datePreset, setDatePreset] = useState<AdminDatePreset>("ALL");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const listRequest = useRef(0);
   const [selectedApplicant, setSelectedApplicant] = useState<InternshipApplicationEntity | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
 
@@ -29,6 +47,8 @@ export default function InternshipsPage() {
   const [email, setEmail] = useState("");
   const [portfolioUrl, setPortfolioUrl] = useState("");
   const [resumeFile, setResumeFile] = useState<File | null>(null);
+  const uploadedResumePath = useRef<string | undefined>(undefined);
+  const [applicationAttempted, setApplicationAttempted] = useState(false);
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [uploadingResume, setUploadingResume] = useState(false);
@@ -78,22 +98,31 @@ export default function InternshipsPage() {
     }
   };
 
+  const dateRange = useMemo(() => {
+    try { return { range: normalizeAdminDateRange(datePreset, new Date(), { from: dateFrom, to: dateTo }), error: "" }; }
+    catch (err) { return { range: {}, error: err instanceof Error ? err.message : "Invalid date range." }; }
+  }, [datePreset, dateFrom, dateTo]);
   const loadData = async () => {
+    const request = ++listRequest.current;
+    if (dateRange.error) { setListError(dateRange.error); setLoading(false); return; }
+    if (query !== debouncedQuery) { setLoading(true); return; }
     setLoading(true);
-    setError(null);
+    setListError(null);
     try {
-      const list = await getInternshipApplications();
-      setApplicants(list);
+      const result = await getInternshipPage({ query: debouncedQuery, status: stageFilter, dateFrom: dateRange.range.from, dateTo: dateRange.range.to, page, limit: 20 });
+      if (request !== listRequest.current) return;
+      if (page > result.totalPages) { setPage(result.totalPages); return; }
+      setApplicants(result.applicants); setTotal(result.total); setTotalPages(result.totalPages);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load internship applications.");
+      if (request === listRequest.current) setListError(err instanceof Error ? err.message : "Failed to load internship applications.");
     } finally {
-      setLoading(false);
+      if (request === listRequest.current) setLoading(false);
     }
   };
 
-  useEffect(() => {
-    loadData();
-  }, []);
+  useAdminRefresh(loadData);
+  useEffect(() => { const timer = window.setTimeout(() => setDebouncedQuery(query), 300); return () => window.clearTimeout(timer); }, [query]);
+  useEffect(() => { void loadData(); return () => { listRequest.current += 1; }; }, [query, debouncedQuery, stageFilter, dateRange, page]);
 
   const handleStatusChange = async (id: string, newStatus: InternshipStatus) => {
     setSavingId(id);
@@ -105,6 +134,7 @@ export default function InternshipsPage() {
         if (selectedApplicant?.id === id) {
           setSelectedApplicant(updated);
         }
+        await loadData();
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update applicant status.");
@@ -115,14 +145,16 @@ export default function InternshipsPage() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || applicationAttempted) return;
     setSubmitting(true);
     setError(null);
     try {
-      let resumePath: string | undefined;
-      if (resumeFile) {
+      let resumePath = uploadedResumePath.current;
+      if (resumeFile && !resumePath) {
         resumePath = await uploadResumeFile(resumeFile);
+        uploadedResumePath.current = resumePath;
       }
+      setApplicationAttempted(true);
       await createInternshipApplication({
         fullName,
         roleApplied,
@@ -141,6 +173,8 @@ export default function InternshipsPage() {
       setEmail("");
       setPortfolioUrl("");
       setResumeFile(null);
+      uploadedResumePath.current = undefined;
+      setApplicationAttempted(false);
       setNotes("");
       await loadData();
     } catch (err) {
@@ -150,14 +184,25 @@ export default function InternshipsPage() {
     }
   };
 
-  const filteredApplicants = applicants.filter((a) => {
-    if (stageFilter === "ALL") return true;
-    return a.status === stageFilter;
-  });
+  const allowApplicationRetry = () => {
+    if (submitting || !window.confirm("Check the application list and audit history first. The previous request may already have created this application. Continuing could create a duplicate. Continue only if you have checked?")) return;
+    setApplicationAttempted(false);
+    setError(null);
+  };
 
-  const selectedCount = applicants.filter((a) => a.status === "SELECTED").length;
-  const interviewCount = applicants.filter((a) => a.status === "INTERVIEW").length;
-  const shortlistedCount = applicants.filter((a) => a.status === "SHORTLISTED").length;
+  const searchPending = query !== debouncedQuery;
+  const filteredApplicants = loading || searchPending || listError ? [] : applicants;
+
+  const selectedCount = filteredApplicants.filter((a) => a.status === "SELECTED").length;
+  const interviewCount = filteredApplicants.filter((a) => a.status === "INTERVIEW").length;
+  const shortlistedCount = filteredApplicants.filter((a) => a.status === "SHORTLISTED").length;
+  const exportApplications = (format: ReportFormat) => { void (async () => {
+    if (dateRange.error) { setListError(dateRange.error); return; }
+    try {
+      const rows = await getInternshipsForExport({ query, status: stageFilter, dateFrom: dateRange.range.from, dateTo: dateRange.range.to });
+      await downloadReport("cenexa-internship-applications.csv", [["Application", "Applicant", "Role", "College", "Phone", "Email", "Applied", "Status"], ...rows.map((item) => [item.applicationCode, item.fullName, item.roleApplied, item.college, item.phone, item.email, item.appliedDate, displayLabel(item.status)])], format);
+    } catch (err) { setListError(err instanceof Error ? err.message : "Unable to export applications."); }
+  })(); };
 
   return (
     <AdminModulePage
@@ -167,10 +212,10 @@ export default function InternshipsPage() {
       primaryActionLabel="Add Applicant"
       onPrimaryAction={() => setIsAddOpen(true)}
       stats={[
-        { label: "Total Applicants", value: String(applicants.length), change: "Supabase Live" },
-        { label: "Shortlisted", value: String(shortlistedCount), change: "Ready for call" },
-        { label: "In Interview", value: String(interviewCount), change: "Active technical screening" },
-        { label: "Selected", value: String(selectedCount), change: "Onboarded or Offered" },
+        { label: "Matching Applicants", value: loading || listError || searchPending ? "—" : String(total), change: "Across all pages" },
+        { label: "Shortlisted", value: loading || listError || searchPending ? "—" : String(shortlistedCount), change: "On this page" },
+        { label: "In Interview", value: loading || listError || searchPending ? "—" : String(interviewCount), change: "On this page" },
+        { label: "Selected", value: loading || listError || searchPending ? "—" : String(selectedCount), change: "On this page" },
       ]}
     >
       <div className="space-y-4">
@@ -180,31 +225,24 @@ export default function InternshipsPage() {
             <span>{error}</span>
           </div>
         )}
+        {listError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">{listError}</p>}
 
-        {/* Stage Filters */}
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          {["ALL", "NEW", "SHORTLISTED", "INTERVIEW", "SELECTED", "REJECTED"].map((st) => (
-            <button
-              key={st}
-              type="button"
-              onClick={() => setStageFilter(st)}
-              className={`px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
-                stageFilter === st
-                  ? "bg-[#124BFF] text-white"
-                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-              }`}
-            >
-              {st}
-            </button>
-          ))}
-        </div>
+        <AdminFilterToolbar
+          search={query} onSearchChange={(value) => { if (value !== query) { listRequest.current += 1; setLoading(true); } setQuery(value); setPage(1); }} searchPlaceholder="Search applicant, application, role, college or contact…"
+          datePreset={datePreset} onDatePresetChange={(value) => { setDatePreset(value); setPage(1); }} dateFrom={dateFrom} dateTo={dateTo}
+          onDateFromChange={(value) => { setDateFrom(value); setPage(1); }} onDateToChange={(value) => { setDateTo(value); setPage(1); }}
+          status={stageFilter} statuses={(["NEW", "SHORTLISTED", "INTERVIEW", "SELECTED", "REJECTED"] as const).map((value) => ({ value, label: displayLabel(value) }))}
+          onStatusChange={(value) => { setStageFilter(value as typeof stageFilter); setPage(1); }}
+          onClear={() => { setQuery(""); setStageFilter("ALL"); setDatePreset("ALL"); setDateFrom(""); setDateTo(""); setPage(1); }} onExport={exportApplications}
+        />
+        <p className="text-xs text-slate-500">Dates refer to the application date.</p>
 
         {/* Applicants Table */}
         <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto shadow-2xs">
-          {loading ? (
+          {loading || searchPending ? (
             <div className="p-10 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
               <Loader2 size={16} className="animate-spin text-[#124BFF]" />
-              <span>Loading applicants from Supabase...</span>
+              <span>Loading applicants…</span>
             </div>
           ) : (
             <table className="w-full text-left border-collapse text-xs">
@@ -222,7 +260,7 @@ export default function InternshipsPage() {
                 {filteredApplicants.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-10 text-center text-slate-400">
-                      No internship or job applicants recorded in this stage yet.
+                      {listError ? "Applications could not be loaded." : "No applications match the current filters."}
                     </td>
                   </tr>
                 ) : (
@@ -281,19 +319,23 @@ export default function InternshipsPage() {
             </table>
           )}
         </div>
+        <div className="flex items-center justify-between text-xs text-slate-600"><span>Page {page} of {totalPages}</span><div className="flex gap-2"><button type="button" disabled={page <= 1 || loading || searchPending} onClick={() => setPage((current) => current - 1)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 disabled:opacity-40">Previous</button><button type="button" disabled={page >= totalPages || loading || searchPending} onClick={() => setPage((current) => current + 1)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 disabled:opacity-40">Next</button></div></div>
       </div>
 
       {/* Add Applicant Modal */}
       {isAddOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
-          <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <AdminDialog open onClose={() => { if (!submitting) setIsAddOpen(false); }} size="medium" label="Add applicant">
+            <div className="admin-dialog__header">
               <h3 className="text-base font-bold text-[#0B1F40]">Add Applicant</h3>
-              <button type="button" onClick={() => setIsAddOpen(false)} className="text-slate-400 hover:text-slate-600">
+              <button type="button" onClick={() => setIsAddOpen(false)} disabled={submitting} aria-label="Close applicant form" className="grid h-9 w-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100">
                 <X size={18} />
               </button>
             </div>
-            <form onSubmit={handleCreate} className="space-y-3 text-xs">
+            <form onSubmit={handleCreate} className="admin-dialog__form">
+              <div className="admin-dialog__body space-y-3 text-xs">
+              {error && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-rose-700">{error}</p>}
+              {applicationAttempted && <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">The application may already have been created. Check the application list and audit history before submitting again. This form cannot safely retry automatically. Refreshing or leaving this page clears these details.<button type="button" disabled={submitting} onClick={allowApplicationRetry} className="ml-2 font-bold underline">Continue after checking</button></div>}
+              <fieldset disabled={applicationAttempted} className="space-y-3">
               <input
                 type="text"
                 required
@@ -349,7 +391,7 @@ export default function InternshipsPage() {
                 <input
                   type="file"
                   accept="application/pdf"
-                  onChange={(e) => setResumeFile(e.target.files?.[0] || null)}
+                  onChange={(e) => { uploadedResumePath.current = undefined; setResumeFile(e.target.files?.[0] || null); }}
                   className="w-full text-[11px] text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-slate-100 file:font-semibold file:text-slate-700"
                 />
               </div>
@@ -360,25 +402,27 @@ export default function InternshipsPage() {
                 onChange={(e) => setNotes(e.target.value)}
                 className="w-full p-2.5 rounded-lg border border-slate-200"
               />
-              <div className="flex justify-end gap-2 pt-2">
+              </fieldset>
+              </div>
+              <div className="admin-dialog__footer">
                 <button
                   type="button"
                   onClick={() => setIsAddOpen(false)}
+                  disabled={submitting}
                   className="px-4 py-2 rounded-lg border border-slate-200 font-semibold text-slate-600"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || applicationAttempted}
                   className="px-4 py-2 rounded-lg bg-[#124BFF] text-white font-bold disabled:opacity-50"
                 >
                   {submitting ? "Saving..." : "Save Applicant"}
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </AdminDialog>
       )}
 
       {/* Applicant Details Drawer */}

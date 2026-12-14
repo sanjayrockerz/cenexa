@@ -1,5 +1,7 @@
 "use client";
 
+import { AdminDialog } from "@/components/admin/admin-dialog";
+
 import { useState, useEffect } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
 import { ReviewImageManager } from "@/components/admin/review-image-manager";
@@ -32,6 +34,8 @@ export default function WebsiteReviewsPage() {
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [editingReview, setEditingReview] = useState<WebsiteReviewEntity | null>(null);
   const [formData, setFormData] = useState({
     customerName: "",
@@ -57,6 +61,7 @@ export default function WebsiteReviewsPage() {
   }, [search, statusFilter]);
 
   const handleOpenAdd = () => {
+    setSaveError(null);
     setEditingReview(null);
     setFormData({
       customerName: "",
@@ -72,6 +77,7 @@ export default function WebsiteReviewsPage() {
   };
 
   const handleOpenEdit = (rev: WebsiteReviewEntity) => {
+    setSaveError(null);
     setEditingReview(rev);
     setFormData({
       customerName: rev.customerName,
@@ -88,8 +94,11 @@ export default function WebsiteReviewsPage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.customerName.trim() || !formData.reviewText.trim()) return;
+    if (isSaving || !formData.customerName.trim() || !formData.reviewText.trim()) return;
+    setIsSaving(true);
+    setSaveError(null);
 
+    try {
     if (editingReview) {
       await updateWebsiteReview(editingReview.id, {
         customerName: formData.customerName,
@@ -117,7 +126,12 @@ export default function WebsiteReviewsPage() {
     }
 
     setIsModalOpen(false);
-    loadData();
+    await loadData().catch(() => setNotice("Review saved. Refresh the page to reload the list."));
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "Could not save the review.");
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleToggleStatus = async (rev: WebsiteReviewEntity) => {
@@ -356,21 +370,25 @@ export default function WebsiteReviewsPage() {
 
         {/* Create / Edit Modal */}
         {isModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto">
-              <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+          <AdminDialog open onClose={() => { if (!isSaving) setIsModalOpen(false); }} size="large" label={editingReview ? "Edit review record" : "Add review record"}>
+              <div className="admin-dialog__header">
                 <h3 className="font-bold text-slate-900 text-sm">
-                  {editingReview ? "Edit Google Review" : "Add Verified Google Review"}
+                  {editingReview ? "Edit Review Record" : "Add Review Record"}
                 </h3>
                 <button
+                  type="button"
                   onClick={() => setIsModalOpen(false)}
+                  disabled={isSaving}
+                  aria-label="Close review form"
                   className="text-slate-400 hover:text-slate-600 font-bold"
                 >
                   ✕
                 </button>
               </div>
 
-              <form onSubmit={handleSave} className="space-y-4 pt-4 text-xs">
+              <form onSubmit={handleSave} className="admin-dialog__form">
+                <div className="admin-dialog__body space-y-4 text-xs">
+                {saveError && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-rose-700">{saveError}</p>}
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Customer / Reviewer Name *</label>
                   <input
@@ -423,7 +441,7 @@ export default function WebsiteReviewsPage() {
                     >
                       <option value="GOOGLE">Google Review</option>
                       <option value="DIRECT">Direct Client Feedback</option>
-                      <option value="OTHER">Other Verified Platform</option>
+                      <option value="OTHER">Other Platform</option>
                     </select>
                   </div>
                 </div>
@@ -471,31 +489,33 @@ export default function WebsiteReviewsPage() {
                       }
                       className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                     >
-                      <option value="PUBLISHED">Published (Visible on Website)</option>
+                      <option value="PUBLISHED">Published</option>
                       <option value="DRAFT">Draft (Admin Only)</option>
                       <option value="HIDDEN">Hidden</option>
                     </select>
                   </div>
                 </div>
 
-                <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
+                </div>
+                <div className="admin-dialog__footer">
                   <button
                     type="button"
                     onClick={() => setIsModalOpen(false)}
+                    disabled={isSaving}
                     className="px-4 py-2 border border-slate-200 text-slate-600 hover:bg-slate-50 rounded-lg font-semibold"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
+                    disabled={isSaving}
                     className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold shadow-sm"
                   >
-                    {editingReview ? "Save Changes" : "Create Review"}
+                    {isSaving ? "Saving..." : editingReview ? "Save Changes" : "Create Review"}
                   </button>
                 </div>
               </form>
-            </div>
-          </div>
+          </AdminDialog>
         )}
       </div>
     </AdminModulePage>

@@ -1,13 +1,16 @@
 "use client";
 
-import { useState, useEffect, useMemo, useTransition } from "react";
+import { useState, useEffect, useMemo, useTransition, useRef } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
+import { AdminDialog } from "@/components/admin/admin-dialog";
 import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
 import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
-import { downloadCsv } from "@/lib/admin-controls/csv";
+import { downloadReport } from "@/lib/admin-controls/report-export";
+import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
 import { WorkerEntity, formatPaise } from "@/types/admin";
 import {
   getWorkers,
+  getWorkerDirectoryMetrics,
   createWorker,
   updateWorker,
   setWorkerStatus,
@@ -16,8 +19,6 @@ import {
 } from "@/lib/data/workers";
 import { reassignCustomerResponsibility, reassignAgreementOwner } from "@/lib/data/agreements";
 import { reassignProjectManager } from "@/lib/data/projects";
-import { isMfaStepUpActive } from "@/lib/auth/mfa";
-import { MfaStepUpDialog } from "@/components/admin/mfa-stepup-dialog";
 import { WorkerAccountsPanel } from "@/components/admin/workers/worker-accounts-panel";
 import { saveCustomFieldValues } from "@/lib/data/custom-fields";
 import { DynamicCustomFields } from "@/components/admin/custom-fields/dynamic-custom-fields";
@@ -25,10 +26,7 @@ import { NumericInput } from "@/components/ui/numeric-input";
 import { orderPaymentMethods } from "@/lib/admin-controls/payment-methods";
 import {
   UserCheck,
-  Plus,
-  ShieldCheck,
   Lock,
-  Unlock,
   Edit2,
   CheckCircle2,
   AlertCircle,
@@ -39,13 +37,17 @@ import {
 
 export default function WorkersPage() {
   const [workers, setWorkers] = useState<WorkerEntity[]>([]);
+  const [workerMetrics, setWorkerMetrics] = useState({ total: 0, active: 0, fullTime: 0, contractors: 0 });
   const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [datePreset, setDatePreset] = useState<AdminDatePreset>("ALL");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [listError, setListError] = useState<string | null>(null);
+  const [loadingWorkers, setLoadingWorkers] = useState(true);
+  const requestId = useRef(0);
   const [divisionFilter, setDivisionFilter] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
   const [statusFilter, setStatusFilter] = useState<"ACTIVE" | "INACTIVE" | "ARCHIVED" | "ALL">("ACTIVE");
-
-  // MFA Step-Up Confidential Compensation State
-  const [compensationUnlocked, setCompensationUnlocked] = useState(false);
-  const [mfaDialogOpen, setMfaDialogOpen] = useState(false);
 
   // Modal State
   const [modalOpen, setModalOpen] = useState(false);
@@ -72,23 +74,45 @@ export default function WorkersPage() {
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
   const [customFields, setCustomFields] = useState<Record<string, string>>({});
 
+  const dateRange = useMemo(() => {
+    try { return { range: normalizeAdminDateRange(datePreset, new Date(), { from: dateFrom, to: dateTo }), error: "" }; }
+    catch (error) { return { range: {}, error: error instanceof Error ? error.message : "Invalid date range." }; }
+  }, [datePreset, dateFrom, dateTo]);
   const fetchWorkers = async () => {
-    const unlocked = await isMfaStepUpActive();
-    setCompensationUnlocked(unlocked);
-    const list = await getWorkers({
-      query,
-      division: divisionFilter,
-      status: statusFilter,
-      includeCompensation: unlocked,
-    });
-    setWorkers(list);
+    const request = ++requestId.current;
+    setLoadingWorkers(true);
+    if (dateRange.error) { setListError(dateRange.error); setLoadingWorkers(false); return; }
+    try {
+      const [list, metrics] = await Promise.all([getWorkers({
+        query: debouncedQuery,
+        division: divisionFilter,
+        status: statusFilter,
+        includeCompensation: true,
+        dateFrom: dateRange.range.from,
+        dateTo: dateRange.range.to,
+      }), getWorkerDirectoryMetrics()]);
+      if (request !== requestId.current) return;
+      setWorkers(list);
+      setWorkerMetrics(metrics);
+      setListError(null);
+    } catch (error) {
+      if (request === requestId.current) setListError(error instanceof Error ? error.message : "Unable to load workers.");
+    } finally {
+      if (request === requestId.current) setLoadingWorkers(false);
+    }
   };
 
   useAdminRefresh(fetchWorkers);
 
   useEffect(() => {
-    fetchWorkers();
-  }, [query, divisionFilter, statusFilter, compensationUnlocked]);
+    const timer = window.setTimeout(() => setDebouncedQuery(query), 300);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  useEffect(() => {
+    void fetchWorkers();
+    return () => { requestId.current += 1; };
+  }, [debouncedQuery, divisionFilter, statusFilter, dateRange]);
 
   const openCreateModal = () => {
     setEditingWorker(null);
@@ -269,73 +293,35 @@ export default function WorkersPage() {
     }
   };
 
-  const toggleDivision = (div: "WEB_DEV" | "DIGITAL_MKT") => {
-    if (businessDivisions.includes(div)) {
-      if (businessDivisions.length > 1) {
-        setBusinessDivisions(businessDivisions.filter((d) => d !== div));
-      }
-    } else {
-      setBusinessDivisions([...businessDivisions, div]);
-    }
-  };
-
   const stats = useMemo(() => {
-    const total = workers.length;
-    const active = workers.filter((w) => w.status === "ACTIVE").length;
-    const fullTime = workers.filter((w) => w.engagementType === "FULL_TIME").length;
+    const { total, active, fullTime, contractors } = workerMetrics;
     return [
-      { label: "Active Workers", value: String(active), change: `${fullTime} Full-time` },
-      { label: "Total Roster", value: String(total) },
-      { label: "Compensation Access", value: compensationUnlocked ? "Unlocked" : "Locked" },
-      { label: "Payroll Records", value: "Protected" },
+      { label: "Total Workers", value: loadingWorkers ? "—" : String(total), tone: "blue" as const, icon: <UserCheck size={18} /> },
+      { label: "Active Workers", value: loadingWorkers ? "—" : String(active), description: "Currently active", tone: "green" as const, icon: <CheckCircle2 size={18} /> },
+      { label: "Full-time Employees", value: loadingWorkers ? "—" : String(fullTime), tone: "purple" as const, icon: <Briefcase size={18} /> },
+      { label: "Contractors", value: loadingWorkers ? "—" : String(contractors), tone: "orange" as const, icon: <CreditCard size={18} /> },
     ];
-  }, [workers, compensationUnlocked]);
+  }, [workerMetrics, loadingWorkers]);
 
   return (
     <AdminModulePage
-      title="Team Directory & Payroll Configuration"
-      description="Internal engineering and marketing roster, role assignments, and confidential salary structures."
+      title="Workers & Payroll"
+      description="Manage your team, compensation and payouts."
       badge="MANAGEMENT / WORKERS"
-      primaryActionLabel="Add Team Member"
+      primaryActionLabel="Add Worker"
       onPrimaryAction={openCreateModal}
       stats={stats}
     >
       <div className="space-y-4">
-        {/* Step-Up Compensation Notice */}
-        <div className={`p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs ${
-          compensationUnlocked
-            ? "bg-emerald-50/70 border-emerald-200 text-emerald-800"
-            : "bg-blue-50/70 border-blue-200 text-blue-900"
-        }`}>
-          <div className="flex items-center gap-2.5">
-            {compensationUnlocked ? (
-              <Unlock size={18} className="text-emerald-600 flex-shrink-0" />
-            ) : (
-              <Lock size={18} className="text-[#124BFF] flex-shrink-0" />
-            )}
-            <div>
-              <p className="font-bold">
-                {compensationUnlocked
-                  ? "Confidential Compensation Access: ACTIVE"
-                  : "Confidential Compensation Access: LOCKED"}
-              </p>
-              <p className="text-[11px] opacity-80">
-                {compensationUnlocked
-                  ? "15-minute sliding security window is active. Monthly salaries, incentives and payout accounts are viewable."
-                  : "Worker salary and bank/UPI payout details require secondary 6-digit TOTP verification."}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setMfaDialogOpen(true)}
-            className="px-3.5 py-1.5 rounded-lg bg-[#124BFF] text-white font-bold hover:bg-blue-700 transition-colors flex-shrink-0"
-          >
-            {compensationUnlocked ? "Re-verify Step-Up" : "Unlock Compensation"}
-          </button>
-        </div>
-
+        {listError && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">{listError}</p>}
+        <p className="text-xs text-slate-500">Date filter uses the worker&apos;s joining date.</p>
         <AdminFilterToolbar
+          datePreset={datePreset}
+          onDatePresetChange={setDatePreset}
+          dateFrom={dateFrom}
+          dateTo={dateTo}
+          onDateFromChange={setDateFrom}
+          onDateToChange={setDateTo}
           search={query}
           onSearchChange={setQuery}
           searchPlaceholder="Search worker, code, phone or role…"
@@ -344,8 +330,14 @@ export default function WorkersPage() {
           status={statusFilter}
           statuses={[{ value: "ACTIVE", label: "Active" }, { value: "INACTIVE", label: "Inactive" }, { value: "ARCHIVED", label: "Archived" }, { value: "ALL", label: "All statuses" }]}
           onStatusChange={(value) => setStatusFilter(value as "ACTIVE" | "INACTIVE" | "ARCHIVED" | "ALL")}
-          onClear={() => { setQuery(""); setDivisionFilter("COMBINED"); setStatusFilter("ACTIVE"); }}
-          onExport={() => downloadCsv("cenexa-workers.csv", [["Worker code", "Name", "Phone", "Email", "Role", "Divisions", "Status", "Joining date"], ...workers.map((worker) => [worker.code, worker.fullName, worker.phone, worker.email, worker.designation, worker.businessDivisions.join("; "), worker.status, worker.joiningDate])])}
+          onClear={() => { setQuery(""); setDatePreset("ALL"); setDateFrom(""); setDateTo(""); setDivisionFilter("COMBINED"); setStatusFilter("ACTIVE"); }}
+          onExport={(format) => { void (async () => {
+            if (dateRange.error) { setListError(dateRange.error); return; }
+            try {
+              const matches = await getWorkers({ query, division: divisionFilter, status: statusFilter, dateFrom: dateRange.range.from, dateTo: dateRange.range.to });
+              await downloadReport("cenexa-workers.csv", [["Worker code", "Name", "Phone", "Email", "Role", "Divisions", "Status", "Joining date"], ...matches.map((worker) => [worker.code, worker.fullName, worker.phone, worker.email, worker.designation, worker.businessDivisions.join("; "), worker.status, worker.joiningDate])], format);
+            } catch (error) { setListError(error instanceof Error ? error.message : "Unable to export workers."); }
+          })(); }}
         />
 
         {/* Workers Table */}
@@ -357,26 +349,21 @@ export default function WorkersPage() {
                 <th className="py-2.5 px-3">Team Member</th>
                 <th className="py-2.5 px-3">Designation &amp; Type</th>
                 <th className="py-2.5 px-3">Division</th>
-                <th className="py-2.5 px-3 text-right">Monthly Compensation</th>
+                <th className="py-2.5 px-3 text-right">Compensation</th>
                 <th className="py-2.5 px-3">Payout Method</th>
                 <th className="py-2.5 px-3">Status</th>
                 <th className="py-2.5 px-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {workers.length === 0 ? (
+              {loadingWorkers ? (
+                <tr><td colSpan={8} className="py-10 text-center text-slate-500" role="status">Loading workers…</td></tr>
+              ) : workers.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-10 text-center space-y-3">
-                    <p className="text-slate-500">No workers found matching the search criteria.</p>
-                    <div>
-                      <button
-                        type="button"
-                        onClick={() => setModalOpen(true)}
-                        className="px-4 py-2 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-sm"
-                      >
-                        + Add First Worker
-                      </button>
-                    </div>
+                    <p className="font-semibold text-slate-700">{query || datePreset !== "ALL" || divisionFilter !== "COMBINED" || statusFilter !== "ACTIVE" ? "No workers match the selected filters." : "No team members yet."}</p>
+                    <p className="text-xs text-slate-500">{query || datePreset !== "ALL" || divisionFilter !== "COMBINED" || statusFilter !== "ACTIVE" ? "Clear filters or change your search." : "Add your first employee or contractor."}</p>
+                    {!query && datePreset === "ALL" && divisionFilter === "COMBINED" && statusFilter === "ACTIVE" && <button type="button" onClick={openCreateModal} className="rounded-lg bg-[#124BFF] px-4 py-2 text-xs font-bold text-white hover:bg-blue-600">+ Add Worker</button>}
                   </td>
                 </tr>
               ) : (
@@ -410,10 +397,12 @@ export default function WorkersPage() {
                       </div>
                     </td>
                     <td className="py-3 px-3 text-right">
-                      {compensationUnlocked && w.compensation ? (
+                      {w.compensation ? (
                         <div>
                           <span className="font-bold text-[#0B1F40] tabular-nums">
-                            {formatPaise(w.compensation.monthlySalaryPaise)}/mo
+                            {w.engagementType === "CONTRACT" || w.compensation.monthlySalaryPaise === 0
+                              ? w.compensation.projectRatePaise > 0 ? `${formatPaise(w.compensation.projectRatePaise)} / project` : "Project-based"
+                              : `${formatPaise(w.compensation.monthlySalaryPaise)} / month`}
                           </span>
                           {w.compensation.incentivePercentage > 0 && (
                             <span className="text-[10px] text-emerald-600 block font-semibold">
@@ -429,7 +418,7 @@ export default function WorkersPage() {
                       )}
                     </td>
                     <td className="py-3 px-3">
-                      {compensationUnlocked && w.compensation ? (
+                      {w.compensation ? (
                         <span className="font-medium text-slate-700">
                           {w.compensation.payoutMethod?.replace("_", " ") || "Not Configured"}
                         </span>
@@ -470,9 +459,8 @@ export default function WorkersPage() {
 
       {/* Add / Edit Worker Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="w-full max-w-lg bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <AdminDialog open onClose={() => { if (!isPending) setModalOpen(false); }} size="large" label="Team member">
+            <div className="admin-dialog__header">
               <div className="flex items-center gap-2">
                 <UserCheck size={18} className="text-[#124BFF]" />
                 <h3 className="font-bold text-sm text-[#0B1F40]">
@@ -482,27 +470,31 @@ export default function WorkersPage() {
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600"
+                disabled={isPending}
+                aria-label="Close form"
+                className="grid h-9 w-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100"
               >
                 <X size={16} />
               </button>
             </div>
 
+            <form onSubmit={handleSubmit} className="admin-dialog__form">
+              <div className="admin-dialog__body space-y-3.5 text-xs">
             {formError && (
-              <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-center gap-2">
+              <div role="alert" className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-center gap-2">
                 <AlertCircle size={15} className="flex-shrink-0" />
                 <span>{formError}</span>
               </div>
             )}
 
             {formSuccess && (
-              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-700 flex items-center gap-2">
+              <div role="status" className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-700 flex items-center gap-2">
                 <CheckCircle2 size={15} className="flex-shrink-0" />
                 <span>{formSuccess}</span>
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Full Legal Name *</label>
@@ -591,7 +583,7 @@ export default function WorkersPage() {
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5">
                 <div className="flex items-center gap-1.5 font-bold text-slate-800 text-[11px] uppercase tracking-wider">
                   <Lock size={12} className="text-[#124BFF]" />
-                  <span>Confidential Compensation Configuration</span>
+                  <span>Compensation</span>
                 </div>
 
                 <label className="block text-slate-600 text-[11px]">Compensation arrangement
@@ -648,10 +640,12 @@ export default function WorkersPage() {
                 onChange={setCustomFields}
               />
 
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+              </div>
+              <div className="admin-dialog__footer">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
+                  disabled={isPending}
                   className="px-3.5 py-2 rounded-lg border border-slate-200 text-slate-600 font-semibold hover:bg-slate-50"
                 >
                   Cancel
@@ -665,8 +659,7 @@ export default function WorkersPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </AdminDialog>
       )}
 
       {/* Worker Deactivation Dependency Resolution Modal (G2.3) */}
@@ -749,18 +742,6 @@ export default function WorkersPage() {
           </div>
         </div>
       )}
-
-      {/* MFA Step-Up Dialog */}
-      <MfaStepUpDialog
-        isOpen={mfaDialogOpen}
-        onClose={() => setMfaDialogOpen(false)}
-        onSuccess={() => {
-          setCompensationUnlocked(true);
-          fetchWorkers();
-        }}
-        title="Unlock Confidential Compensation Data"
-        description="Viewing internal worker salaries, incentive percentages and payout accounts requires secondary 2-factor authentication."
-      />
 
       <WorkerAccountsPanel workers={workers} />
     </AdminModulePage>

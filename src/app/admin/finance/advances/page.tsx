@@ -1,10 +1,14 @@
 "use client";
 
+import { AdminDialog } from "@/components/admin/admin-dialog";
+
 import { useState, useEffect, useRef, useMemo } from "react";
-import { Clock, Plus, CheckCircle2, AlertCircle, ChevronDown, ChevronRight, Check, Pencil, AlertTriangle } from "lucide-react";
+import { Clock, CheckCircle2, AlertCircle, ChevronDown, ChevronRight, Check, Pencil, AlertTriangle } from "lucide-react";
 import { AdvanceOrderEntity, CustomerEntity, formatPaise, rupeesToPaise } from "@/types/admin";
 import {
-  getAdvanceOrders,
+  getAdvancePage,
+  getAdvanceSummary,
+  getAdvancesForExport,
   createAdvanceOrder,
   getAdvanceRelationshipOptions,
   markAdvanceInstalmentPaid,
@@ -18,7 +22,7 @@ import { NumericInput } from "@/components/ui/numeric-input";
 import { PAYMENT_METHOD_OPTIONS } from "@/lib/admin-controls/payment-methods";
 import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
 import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
-import { buildCsv } from "@/lib/admin-controls/csv";
+import { downloadReport, type ReportFormat } from "@/lib/admin-controls/report-export";
 import { displayLabel, divisionLabel } from "@/lib/admin-controls/display-labels";
 import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
 
@@ -28,6 +32,15 @@ export default function AdvancesPage() {
   const [division, setDivision] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "OPEN" | "PARTLY_PAID" | "SETTLED" | "CANCELLED">("ALL");
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [filteredTotals, setFilteredTotals] = useState({ orderValuePaise: 0, receivedPaise: 0, balancePaise: 0 });
+  const [listLoading, setListLoading] = useState(true);
+  const [listError, setListError] = useState("");
+  const [linkedAdvanceId, setLinkedAdvanceId] = useState("");
+  const listRequest = useRef(0);
   const [datePreset, setDatePreset] = useState<AdminDatePreset>("ALL");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
@@ -52,7 +65,10 @@ export default function AdvancesPage() {
   const [createError, setCreateError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const createRequestKey = useRef<string | null>(null);
-  const [balanceDueDate, setBalanceDueDate] = useState(() => {
+  const pendingAdvance = useRef<CreateAdvanceOrderInput | null>(null);
+  const requireCustomerSelection = useRef(false);
+  const [requestStarted, setRequestStarted] = useState(false);
+  const [balanceDueDate] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() + 15);
     return d.toISOString().split("T")[0];
@@ -69,30 +85,53 @@ export default function AdvancesPage() {
   const [correctionError, setCorrectionError] = useState<string | null>(null);
   const [isCorrectingDuplicate, setIsCorrectingDuplicate] = useState(false);
 
-  const loadData = async () => {
-    const [advData, cusData] = await Promise.all([getAdvanceOrders(division), getCustomers()]);
-    setAdvances(advData);
+  const dateRangeResult = useMemo(() => {
+    try { return { range: normalizeAdminDateRange(datePreset, new Date(), { from: dateFrom, to: dateTo }), error: "" }; }
+    catch (error) { return { range: {}, error: error instanceof Error ? error.message : "Invalid date range." }; }
+  }, [datePreset, dateFrom, dateTo]);
+  const fetchAdvances = async () => {
+    const request = ++listRequest.current;
+    if (dateRangeResult.error) { setListError(dateRangeResult.error); setListLoading(false); return; }
+    if (searchQuery !== debouncedSearch) { setListLoading(true); return; }
+    setListLoading(true);
+    try {
+      const filters = { division, status: statusFilter, customerId: customerFilter || undefined, advanceId: linkedAdvanceId || undefined, query: debouncedSearch, dateFrom: dateRangeResult.range.from, dateTo: dateRangeResult.range.to };
+      const [result, summary] = await Promise.all([
+        getAdvancePage({ ...filters, page, limit: 20 }),
+        getAdvanceSummary(filters),
+      ]);
+      if (request !== listRequest.current) return;
+      if (page > result.totalPages) { setPage(result.totalPages); return; }
+      setAdvances(result.advances); setTotal(result.total); setTotalPages(result.totalPages); setListError("");
+      setFilteredTotals(summary);
+      if (linkedAdvanceId && result.advances.some((advance) => advance.id === linkedAdvanceId)) setExpandedId(linkedAdvanceId);
+    } catch (error) { if (request === listRequest.current) setListError(error instanceof Error ? error.message : "Unable to load advances."); }
+    finally { if (request === listRequest.current) setListLoading(false); }
+  };
+  const loadLookups = async () => {
+    const cusData = await getCustomers();
     const requestedAdvanceId = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("advanceId") : null;
-    if (requestedAdvanceId && advData.some((advance) => advance.id === requestedAdvanceId)) setExpandedId(requestedAdvanceId);
+    if (requestedAdvanceId) setLinkedAdvanceId(requestedAdvanceId);
     setCustomers(cusData.customers);
-    if (cusData.customers.length > 0 && !selectedCustomerId) {
+    if (cusData.customers.length > 0 && !selectedCustomerId && !requireCustomerSelection.current) {
       setSelectedCustomerId(cusData.customers[0].id);
     }
   };
+  const loadData = async () => { await Promise.all([loadLookups(), fetchAdvances()]); };
 
   useAdminRefresh(loadData);
 
   useEffect(() => {
-    loadData();
+    void loadLookups();
     if (typeof window !== "undefined") {
       const sp = new URLSearchParams(window.location.search);
       const qCus = sp.get("customerId");
-      if (qCus) {
-        setSelectedCustomerId(qCus);
-        setIsModalOpen(true);
-      }
+      if (qCus && !pendingAdvance.current && !requireCustomerSelection.current) setSelectedCustomerId(qCus);
     }
-  }, [division]);
+  }, []);
+
+  useEffect(() => { const timer = window.setTimeout(() => setDebouncedSearch(searchQuery), 300); return () => window.clearTimeout(timer); }, [searchQuery]);
+  useEffect(() => { void fetchAdvances(); return () => { listRequest.current += 1; }; }, [division, statusFilter, searchQuery, debouncedSearch, dateRangeResult, customerFilter, linkedAdvanceId, page]);
 
   useEffect(() => {
     if (!isModalOpen || !selectedCustomerId) return;
@@ -104,46 +143,36 @@ export default function AdvancesPage() {
     return () => { cancelled = true; };
   }, [isModalOpen, selectedCustomerId]);
 
-  const dateRangeResult = useMemo(() => {
-    try { return { range: normalizeAdminDateRange(datePreset, new Date(), { from: dateFrom, to: dateTo }), error: "" }; }
-    catch (error) { return { range: {}, error: error instanceof Error ? error.message : "Invalid date range." }; }
-  }, [datePreset, dateFrom, dateTo]);
-  const filteredAdvances = advances.filter((a) => {
-    if (dateRangeResult.error) return false;
-    if (statusFilter !== "ALL" && a.status !== statusFilter) return false;
-    if (customerFilter && a.customerId !== customerFilter) return false;
-    if (dateRangeResult.range.from && (!a.nextDueDate || a.nextDueDate < dateRangeResult.range.from)) return false;
-    if (dateRangeResult.range.to && (!a.nextDueDate || a.nextDueDate > dateRangeResult.range.to)) return false;
-    const term = searchQuery.trim().toLocaleLowerCase();
-    if (term && ![a.advanceNumber, a.customerName, a.invoiceNumber, a.businessDivision, a.status, a.notes].some((value) => value?.toLocaleLowerCase().includes(term))) return false;
-    return true;
-  });
+  const searchPending = searchQuery !== debouncedSearch;
+  const filteredAdvances = listLoading || listError || searchPending ? [] : advances;
 
-  const exportAdvances = () => {
-    if (dateRangeResult.error) return;
-    const csv = buildCsv([
-      ["Advance Number", "Customer", "Division", "Invoice", "Next Due Date", "Total Order (INR)", "Received (INR)", "Outstanding (INR)", "Status"],
-      ...filteredAdvances.map((advance) => [advance.advanceNumber, advance.customerName, advance.businessDivision, advance.invoiceNumber || "", advance.nextDueDate || "", (advance.totalOrderValuePaise / 100).toFixed(2), (advance.receivedPaise / 100).toFixed(2), (advance.balancePaise / 100).toFixed(2), advance.status]),
-    ]);
-    const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
-    const anchor = document.createElement("a"); anchor.href = url; anchor.download = "cenexa-advances-filtered.csv"; anchor.click(); URL.revokeObjectURL(url);
-  };
+  const exportAdvances = (format: ReportFormat) => { void (async () => {
+    if (dateRangeResult.error) { setListError(dateRangeResult.error); return; }
+    try {
+      const rows = await getAdvancesForExport({ division, status: statusFilter, customerId: customerFilter || undefined, advanceId: linkedAdvanceId || undefined, query: searchQuery, dateFrom: dateRangeResult.range.from, dateTo: dateRangeResult.range.to });
+      await downloadReport("cenexa-advances-filtered.csv", [["Advance Number", "Created", "Customer", "Division", "Invoice", "Next Due Date", "Total Order (INR)", "Received (INR)", "Outstanding (INR)", "Status"], ...rows.map((advance) => [advance.advanceNumber, advance.createdAt, advance.customerName, divisionLabel(advance.businessDivision), advance.invoiceNumber || "", advance.nextDueDate || "", (advance.totalOrderValuePaise / 100), (advance.receivedPaise / 100), (advance.balancePaise / 100), displayLabel(advance.status)])], format);
+    } catch (error) { setListError(error instanceof Error ? error.message : "Unable to export advances."); }
+  })(); };
 
-  const openAdvances = filteredAdvances.filter((advance) => advance.status === "OPEN" || advance.status === "PARTLY_PAID");
-  const totalOrderValuePaise = openAdvances.reduce((acc, curr) => acc + curr.totalOrderValuePaise, 0);
-  const totalReceivedPaise = filteredAdvances
-    .filter((advance) => advance.status !== "CANCELLED")
-    .reduce((acc, curr) => acc + curr.receivedPaise, 0);
-  const totalBalancePaise = openAdvances.reduce((acc, curr) => acc + curr.balancePaise, 0);
-
-  const openNewAdvance = () => {
+  const startSeparateAdvance = () => {
+    if (isSubmitting || !window.confirm("Check the advance orders, payments and audit history first. The previous request may already have been recorded. Starting a separate advance creates a new request and could duplicate it. Continue?")) return;
+    pendingAdvance.current = null;
+    createRequestKey.current = null;
+    setRequestStarted(false);
+    requireCustomerSelection.current = true;
+    setSelectedCustomerId("");
+    setBusinessDivision("DIGITAL_MKT");
     setCreateError(null);
+    setTotalOrderRupees(0);
+    setDepositRupees(0);
     setDepositReceived(false);
     setDepositReference("");
+    setDepositPaymentMode("BANK_TRANSFER");
+    setDepositDueDate(new Date().toISOString().split("T")[0]);
+    setDepositPaidDate(new Date().toISOString().split("T")[0]);
     setProjectId("");
-    setFutureInstalments([{ amountRupees: Math.max(0, totalOrderRupees - depositRupees), dueDate: balanceDueDate }]);
-    createRequestKey.current = null;
-    setIsModalOpen(true);
+    setFutureInstalments([]);
+    setNotes("");
   };
 
   const handleCreateAdvance = async (e: React.FormEvent) => {
@@ -156,7 +185,7 @@ export default function AdvancesPage() {
       return;
     }
 
-    const payload: CreateAdvanceOrderInput = {
+    const payload: CreateAdvanceOrderInput = pendingAdvance.current || {
       idempotencyKey: createRequestKey.current || (createRequestKey.current = crypto.randomUUID()),
       customerId: selectedCustomerId,
       projectId: projectId || undefined,
@@ -183,12 +212,16 @@ export default function AdvancesPage() {
       notes,
     };
 
+    pendingAdvance.current = payload;
+    setRequestStarted(true);
     setIsSubmitting(true);
     try {
       await createAdvanceOrder(payload);
       createRequestKey.current = null;
+      pendingAdvance.current = null;
+      setRequestStarted(false);
       setIsModalOpen(false);
-      await loadData();
+      await loadData().catch(() => { setCreateError("Advance saved, but the list could not be refreshed. Refresh the page before recording another."); });
     } catch (error) {
       setCreateError(error instanceof Error ? error.message : "Could not save the advance order. Your entries are still here; retry safely.");
     } finally {
@@ -224,6 +257,7 @@ export default function AdvancesPage() {
 
   return (
     <div className="space-y-6">
+      {!isModalOpen && createError && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">{createError}</p>}
       {/* Top Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-100 shadow-sm">
         <div>
@@ -237,73 +271,60 @@ export default function AdvancesPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={openNewAdvance}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-md shadow-blue-500/10 transition-all hover:scale-[1.02]"
-        >
-          <Plus size={15} /> New Advance Order
-        </button>
       </div>
 
       {/* KPI Stats */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
-          <div className="text-[11px] font-semibold text-slate-400">Total Advance Orders</div>
-          <div className="text-xl font-bold font-mono text-[#0B1F40] mt-1">{formatPaise(totalOrderValuePaise)}</div>
-          <div className="text-[10px] text-slate-400 mt-1">{openAdvances.length} open orders</div>
+          <div className="text-[11px] font-semibold text-slate-400">Open order value</div>
+          <div className="text-xl font-bold font-mono text-[#0B1F40] mt-1">{listLoading || listError || searchPending ? "—" : formatPaise(filteredTotals.orderValuePaise)}</div>
+          <div className="text-[10px] text-slate-400 mt-1">Across all matching records</div>
         </div>
         <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
           <div className="text-[11px] font-semibold text-slate-400">Advance Collected</div>
-          <div className="text-xl font-bold font-mono text-emerald-600 mt-1">{formatPaise(totalReceivedPaise)}</div>
-          <div className="text-[10px] text-emerald-600 font-bold mt-1">● Realized in payments</div>
+          <div className="text-xl font-bold font-mono text-emerald-600 mt-1">{listLoading || listError || searchPending ? "—" : formatPaise(filteredTotals.receivedPaise)}</div>
+          <div className="text-[10px] text-emerald-600 font-bold mt-1">Across all matching records</div>
         </div>
         <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
           <div className="text-[11px] font-semibold text-slate-400">Pending Advance Balance</div>
-          <div className="text-xl font-bold font-mono text-amber-600 mt-1">{formatPaise(totalBalancePaise)}</div>
-          <div className="text-[10px] text-amber-600 font-medium mt-1">Awaiting delivery settlement</div>
+          <div className="text-xl font-bold font-mono text-amber-600 mt-1">{listLoading || listError || searchPending ? "—" : formatPaise(filteredTotals.balancePaise)}</div>
+          <div className="text-[10px] text-amber-600 font-medium mt-1">Across all matching open orders</div>
         </div>
       </div>
 
       <AdminFilterToolbar
         search={searchQuery}
-        onSearchChange={setSearchQuery}
+        onSearchChange={(value) => { if (value !== searchQuery) { listRequest.current += 1; setListLoading(true); } setSearchQuery(value); setPage(1); }}
         searchPlaceholder="Search advance, customer, invoice or note…"
         datePreset={datePreset}
-        onDatePresetChange={(preset) => { setDatePreset(preset); if (preset !== "CUSTOM") { const range = normalizeAdminDateRange(preset); setDateFrom(range.from || ""); setDateTo(range.to || ""); } }}
+        onDatePresetChange={(preset) => { setDatePreset(preset); setPage(1); if (preset !== "CUSTOM") { const range = normalizeAdminDateRange(preset); setDateFrom(range.from || ""); setDateTo(range.to || ""); } }}
         dateFrom={dateFrom}
         dateTo={dateTo}
-        onDateFromChange={(value) => { setDateFrom(value); setDatePreset("CUSTOM"); }}
-        onDateToChange={(value) => { setDateTo(value); setDatePreset("CUSTOM"); }}
+        onDateFromChange={(value) => { setDateFrom(value); setDatePreset("CUSTOM"); setPage(1); }}
+        onDateToChange={(value) => { setDateTo(value); setDatePreset("CUSTOM"); setPage(1); }}
         customers={customers.map((customer) => ({ id: customer.id, code: customer.code, name: customer.companyName }))}
         customerId={customerFilter}
-        onCustomerChange={setCustomerFilter}
+        onCustomerChange={(value) => { setCustomerFilter(value); setPage(1); }}
         division={division}
-        onDivisionChange={setDivision}
+        onDivisionChange={(value) => { setDivision(value); setPage(1); }}
         status={statusFilter}
         statuses={[{ value: "OPEN", label: "Open" }, { value: "PARTLY_PAID", label: "Partly paid" }, { value: "SETTLED", label: "Settled" }, { value: "CANCELLED", label: "Cancelled" }]}
-        onStatusChange={(value) => setStatusFilter(value as typeof statusFilter)}
-        onClear={() => { setSearchQuery(""); setDatePreset("ALL"); setDateFrom(""); setDateTo(""); setCustomerFilter(""); setDivision("COMBINED"); setStatusFilter("ALL"); }}
+        onStatusChange={(value) => { setStatusFilter(value as typeof statusFilter); setPage(1); }}
+        onClear={() => { setSearchQuery(""); setDatePreset("ALL"); setDateFrom(""); setDateTo(""); setCustomerFilter(""); setDivision("COMBINED"); setStatusFilter("ALL"); setPage(1); setLinkedAdvanceId(""); const url = new URL(window.location.href); url.searchParams.delete("advanceId"); window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`); }}
         onExport={exportAdvances}
       />
-      <p className="-mt-4 text-[11px] text-slate-500">Date filters use each advance order’s next due date.</p>
-      {dateRangeResult.error && <p role="alert" className="text-xs font-medium text-rose-700">{dateRangeResult.error}</p>}
+      <p className="-mt-4 text-[11px] text-slate-500">Date filters use the advance order creation date in India time.</p>
+      {linkedAdvanceId && <div className="flex items-center gap-3 text-xs text-slate-600"><span>Showing the linked advance.</span><button type="button" className="font-semibold text-[#124BFF] underline" onClick={() => { setLinkedAdvanceId(""); const url = new URL(window.location.href); url.searchParams.delete("advanceId"); window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`); setPage(1); }}>Show all advances</button></div>}
+      {listError && <p role="alert" className="text-xs font-medium text-rose-700">{listError}</p>}
 
       {/* Advance Orders List */}
       <div className="space-y-4">
         {filteredAdvances.length === 0 ? (
           <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-12 text-center space-y-3">
-            <p className="text-sm font-semibold text-slate-600">No advance orders found.</p>
+            <p className="text-sm font-semibold text-slate-600">{listLoading || searchPending ? "Loading advances…" : listError ? "Advances could not be loaded." : "No advance orders match the current filters."}</p>
             <p className="text-xs text-slate-400">
-              Create an advance order to track upfront deposits and instalment schedules.
+              New advance obligations are created with their invoice. Existing advance history and settlements remain available here.
             </p>
-            <button
-              type="button"
-              onClick={() => setIsModalOpen(true)}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-sm"
-            >
-              <Plus size={14} /> Create First Advance Order
-            </button>
           </div>
         ) : (
         filteredAdvances.map((adv) => {
@@ -467,6 +488,8 @@ export default function AdvancesPage() {
         )}
       </div>
 
+      <div className="flex items-center justify-between text-xs text-slate-600"><span>{total} matching · Page {page} of {totalPages}</span><div className="flex gap-2"><button type="button" disabled={page <= 1 || listLoading || searchPending} onClick={() => setPage((current) => current - 1)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 disabled:opacity-40">Previous</button><button type="button" disabled={page >= totalPages || listLoading || searchPending} onClick={() => setPage((current) => current + 1)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 disabled:opacity-40">Next</button></div></div>
+
       {/* Edit Advance Order Modal (P1.6) */}
       {editingAdv && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
@@ -608,11 +631,13 @@ export default function AdvancesPage() {
 
       {/* Create Advance Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-lg p-6 space-y-4 animate-in fade-in zoom-in-95">
-            <h2 className="text-base font-bold text-slate-900">New Advance Order</h2>
-            <form onSubmit={handleCreateAdvance} className="space-y-4">
+        <AdminDialog open onClose={() => { if (!isSubmitting) setIsModalOpen(false); }} size="large" label="New advance order">
+            <div className="admin-dialog__header"><h2 className="text-base font-bold text-slate-900">New Advance Order</h2><button type="button" aria-label="Close advance form" disabled={isSubmitting} onClick={() => setIsModalOpen(false)} className="grid h-9 w-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100">×</button></div>
+            <form onSubmit={handleCreateAdvance} className="admin-dialog__form">
+              <div className="admin-dialog__body space-y-4">
               {createError && <div role="alert" className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700"><AlertCircle size={15} className="mt-0.5 shrink-0" />{createError}</div>}
+              {requestStarted && <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">The previous request may have completed. Its details are locked; retry the same request or check the advance orders, payments and audit history before starting another. Refreshing or leaving this page clears the retry details.<button type="button" disabled={isSubmitting} onClick={startSeparateAdvance} className="ml-2 font-bold underline">Start a separate advance</button></div>}
+              <fieldset disabled={requestStarted} className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">Customer *</label>
@@ -628,6 +653,7 @@ export default function AdvancesPage() {
                     }}
                     className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white"
                   >
+                    <option value="">Select a customer</option>
                     {customers.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.companyName}
@@ -712,7 +738,7 @@ export default function AdvancesPage() {
                       {PAYMENT_METHOD_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                     </select>
                   </div>
-                  <div className="col-span-2">
+                  <div className="sm:col-span-2">
                     <label className="block text-xs font-medium text-slate-600 mb-1">Transaction reference (optional)</label>
                     <input value={depositReference} onChange={(event) => setDepositReference(event.target.value)} className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200" />
                   </div>
@@ -742,10 +768,13 @@ export default function AdvancesPage() {
                 />
               </div>
 
-              <div className="flex justify-end gap-2 pt-2">
+              </fieldset>
+              </div>
+              <div className="admin-dialog__footer">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
+                  disabled={isSubmitting}
                   className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-lg"
                 >
                   Cancel
@@ -755,12 +784,11 @@ export default function AdvancesPage() {
                   disabled={isSubmitting}
                   className="px-4 py-2 text-xs font-bold text-white bg-[#124BFF] hover:bg-blue-600 disabled:opacity-60 rounded-lg"
                 >
-                  {isSubmitting ? "Saving…" : "Create Advance Order"}
+                  {isSubmitting ? "Saving…" : requestStarted ? "Retry saving" : "Create Advance Order"}
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </AdminDialog>
       )}
     </div>
   );

@@ -512,6 +512,8 @@ export interface PaymentEntity {
   advanceNumber?: string;
   customerId: string;
   customerName?: string;
+  customerCode?: string;
+  customerPhone?: string;
   businessDivision: "WEB_DEV" | "DIGITAL_MKT";
   amountPaise: number;
   paymentMode: PaymentMethod;

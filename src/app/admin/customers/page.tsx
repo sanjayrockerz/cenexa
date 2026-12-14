@@ -3,10 +3,11 @@
 import { useState, useEffect, useMemo, useTransition } from "react";
 import Link from "next/link";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
+import { AdminDialog } from "@/components/admin/admin-dialog";
 import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
 import { ConfirmActionDialog } from "@/components/admin/confirm-action-dialog";
 import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
-import { buildCsv } from "@/lib/admin-controls/csv";
+import { downloadReport, type ReportFormat } from "@/lib/admin-controls/report-export";
 import { CustomerEntity } from "@/types/admin";
 import {
   getCustomers,
@@ -267,17 +268,15 @@ export default function CustomersPage() {
     } finally { setArchiveBusy(false); }
   };
 
-  const exportFilteredCustomers = async () => {
+  const exportFilteredCustomers = async (format: ReportFormat) => {
     if (exportBusy) return;
     setExportBusy(true);
     try {
     const rows = await getCustomersForExport({ query, division: divisionFilter, status: statusFilter, dateFrom: dateRange.from, dateTo: dateRange.to });
-      const csv = buildCsv([
+      await downloadReport("cenexa-customers-filtered.csv", [
         ["Customer Code", "Company", "Contact", "Phone", "Email", "Division", "Status", "Registered"],
       ...rows.map((customer) => [customerCodeLabel(customer.code), customer.companyName, customer.contactPerson, customer.phone, customer.email, customer.businessDivisions.join(" / "), customer.status, customer.createdAt]),
-      ]);
-      const url = URL.createObjectURL(new Blob(["\\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
-      const anchor = document.createElement("a"); anchor.href = url; anchor.download = "cenexa-customers-filtered.csv"; anchor.click(); URL.revokeObjectURL(url);
+      ], format);
     } catch (error) { setFormError(error instanceof Error ? error.message : "Customer export failed."); }
     finally { setExportBusy(false); }
   };
@@ -319,7 +318,7 @@ export default function CustomersPage() {
           statuses={[{ value: "ACTIVE", label: "Active" }, { value: "INACTIVE", label: "Inactive" }, { value: "ARCHIVED", label: "Archived" }]}
           onStatusChange={(value) => { setStatusFilter(value as "ACTIVE" | "INACTIVE" | "ARCHIVED" | "ALL"); setCurrentPage(1); }}
           onClear={() => { setQuery(""); setDivisionFilter("COMBINED"); setStatusFilter("ALL"); setDatePreset("ALL"); setDateFrom(""); setDateTo(""); setCurrentPage(1); }}
-          onExport={() => void exportFilteredCustomers()}
+          onExport={(format) => void exportFilteredCustomers(format)}
           exportLabel={exportBusy ? "Preparing CSV…" : "Export CSV"}
         />
 
@@ -423,39 +422,31 @@ export default function CustomersPage() {
 
       {/* Add / Edit Customer Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="w-full max-w-lg bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <AdminDialog open onClose={() => { if (!isPending) setModalOpen(false); }} size="large" label={editingCustomer ? "Edit customer" : "Add customer"}>
+            <div className="admin-dialog__header">
               <div className="flex items-center gap-2">
-                <Users size={18} className="text-[#124BFF]" />
-                <h3 className="font-bold text-sm text-[#0B1F40]">
+                <span className="grid h-10 w-10 place-items-center rounded-xl bg-blue-50 text-[#246bfe]"><Users size={19} /></span>
+                <div><h3 className="font-bold text-base text-[#17212b]">
                   {editingCustomer ? `Edit Customer (${customerCodeLabel(editingCustomer.code)})` : "Add Customer"}
-                </h3>
+                </h3><p className="mt-0.5 text-xs font-normal text-[#596777]">Register a new business account</p></div>
               </div>
               <button
                 type="button"
-                onClick={() => setModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600"
+                onClick={() => { if (!isPending) setModalOpen(false); }}
+                disabled={isPending}
+                aria-label="Close customer form"
+                className="grid h-9 w-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100"
               >
                 <X size={16} />
               </button>
             </div>
-
-            {formError && (
-              <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-center gap-2">
-                <AlertTriangle size={15} className="flex-shrink-0" />
-                <span>{formError}</span>
-              </div>
-            )}
-
-            {formSuccess && (
-              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-700 flex items-center gap-2">
-                <CheckCircle2 size={15} className="flex-shrink-0" />
-                <span>{formSuccess}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
+            <form onSubmit={handleSubmit} className="admin-dialog__form">
+              <div className="admin-dialog__body text-xs">
+              {formError && <div role="alert" className="mb-4 flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700"><AlertTriangle size={15} className="flex-shrink-0" /><span>{formError}</span></div>}
+              {formSuccess && <div role="status" className="mb-4 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-700"><CheckCircle2 size={15} className="flex-shrink-0" /><span>{formSuccess}</span></div>}
+              <section className="admin-form-section">
+                <h4 className="admin-form-section__title">01 — Customer information</h4>
+                <div className="space-y-3.5">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Company / Brand Name *</label>
@@ -552,8 +543,12 @@ export default function CustomersPage() {
                   </div>
                 </div>
               </div>
+                </div>
+              </section>
 
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-3">
+              <section className="admin-form-section">
+                <h4 className="admin-form-section__title">02 — Customer acquisition</h4>
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Acquisition Source *</label>
                   <select
@@ -655,8 +650,11 @@ export default function CustomersPage() {
                     {!referralPartnerId && <div className="grid grid-cols-2 gap-3"><input placeholder="Partner phone (optional)" value={referralPartnerPhone} onChange={(e) => setReferralPartnerPhone(e.target.value)} className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white" /><input type="email" placeholder="Partner email (optional)" value={referralPartnerEmail} onChange={(e) => setReferralPartnerEmail(e.target.value)} className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white" /></div>}
                   </div>
                 )}
-              </div>
+                </div>
+              </section>
 
+              <section className="admin-form-section">
+              <h4 className="admin-form-section__title">03 — Additional information</h4>
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Account Notes & Preferences</label>
                 <textarea
@@ -674,11 +672,13 @@ export default function CustomersPage() {
                 values={customFields}
                 onChange={setCustomFields}
               />
-
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+              </section>
+              </div>
+              <div className="admin-dialog__footer">
                 <button
                   type="button"
-                  onClick={() => setModalOpen(false)}
+                  onClick={() => { if (!isPending) setModalOpen(false); }}
+                  disabled={isPending}
                   className="px-3.5 py-2 rounded-lg border border-slate-200 text-slate-600 font-semibold hover:bg-slate-50"
                 >
                   Cancel
@@ -688,12 +688,11 @@ export default function CustomersPage() {
                   disabled={isPending}
                   className="px-4 py-2 rounded-lg bg-[#124BFF] hover:bg-blue-700 text-white font-bold disabled:opacity-50"
                 >
-                  {isPending ? "Saving..." : editingCustomer ? "Save Changes" : "Create Master Record"}
+                  {isPending ? "Saving..." : editingCustomer ? "Save Changes" : "Create Customer"}
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </AdminDialog>
       )}
       <ConfirmActionDialog
         open={Boolean(archiveTarget)}

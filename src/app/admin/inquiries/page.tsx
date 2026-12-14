@@ -1,24 +1,59 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
+import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
+import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
+import { downloadReport } from "@/lib/admin-controls/report-export";
+import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
 import { InquiryEntity } from "@/types/admin";
-import { getInquiries, convertInquiryToLead, convertInquiryToCustomer } from "@/lib/data/inquiries";
+import { getInquiryPage, getInquiriesForExport, convertInquiryToLead, convertInquiryToCustomer } from "@/lib/data/inquiries";
 import { CheckCircle2 } from "lucide-react";
 
 export default function InquiriesPage() {
   const [inquiries, setInquiries] = useState<InquiryEntity[]>([]);
   const [filter, setFilter] = useState<"ALL" | "NEW" | "CONVERTED">("ALL");
+  const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [datePreset, setDatePreset] = useState<AdminDatePreset>("ALL");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [listError, setListError] = useState("");
+  const requestId = useRef(0);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
 
+  const dateRange = useMemo(() => {
+    try { return { range: normalizeAdminDateRange(datePreset, new Date(), { from: dateFrom, to: dateTo }), error: "" }; }
+    catch (error) { return { range: {}, error: error instanceof Error ? error.message : "Invalid date range." }; }
+  }, [datePreset, dateFrom, dateTo]);
+
   const loadData = async () => {
-    const data = await getInquiries();
-    setInquiries(data);
+    const request = ++requestId.current;
+    if (dateRange.error) { setListError(dateRange.error); setLoading(false); return; }
+    setLoading(true);
+    try {
+      const result = await getInquiryPage({ query: debouncedQuery, status: filter, dateFrom: dateRange.range.from, dateTo: dateRange.range.to, page, limit: 20 });
+      if (request !== requestId.current) return;
+      if (page > result.totalPages) { setPage(result.totalPages); return; }
+      setInquiries(result.inquiries);
+      setTotal(result.total);
+      setTotalPages(result.totalPages);
+      setListError("");
+    } catch (error) {
+      if (request === requestId.current) setListError(error instanceof Error ? error.message : "Unable to load inquiries.");
+    } finally { if (request === requestId.current) setLoading(false); }
   };
 
+  useAdminRefresh(loadData);
+  useEffect(() => { const timer = window.setTimeout(() => setDebouncedQuery(query), 300); return () => window.clearTimeout(timer); }, [query]);
   useEffect(() => {
-    loadData();
-  }, []);
+    void loadData();
+    return () => { requestId.current += 1; };
+  }, [debouncedQuery, filter, dateRange, page]);
 
   const handleConvertLead = async (inq: InquiryEntity) => {
     const lead = await convertInquiryToLead(inq.id);
@@ -36,25 +71,16 @@ export default function InquiriesPage() {
     }
   };
 
-  const filteredInquiries = inquiries.filter((inq) => {
-    if (filter === "NEW") return inq.status === "NEW";
-    if (filter === "CONVERTED") return inq.status === "CONVERTED_LEAD" || inq.status === "CONVERTED_CUSTOMER";
-    return true;
-  });
-
-  const newCount = inquiries.filter((i) => i.status === "NEW").length;
-  const convertedCount = inquiries.filter((i) => i.status !== "NEW").length;
+  const waitingForSearch = query !== debouncedQuery;
+  const filteredInquiries = loading || waitingForSearch || listError ? [] : inquiries;
 
   return (
     <AdminModulePage
       title="Website consultation inquiries"
-      description="Real-time intake queue from public consultation forms with one-click conversion to CRM leads."
+      description="Review and respond to requests from the website."
       badge="WORKSPACE / INQUIRIES"
       stats={[
-        { label: "New Inquiries", value: String(newCount), change: "Action required" },
-        { label: "Converted to Business", value: String(convertedCount) },
-        { label: "Total Captured", value: String(inquiries.length) },
-        { label: "Avg Response Time", value: "1.4 hrs" },
+        { label: "Matching inquiries", value: loading || waitingForSearch || listError ? "—" : String(total), change: "Selected filters" },
       ]}
     >
       <div className="space-y-4">
@@ -74,28 +100,26 @@ export default function InquiriesPage() {
           </div>
         )}
 
-        {/* Filter Bar */}
-        <div className="flex items-center justify-between gap-3 bg-white p-3 rounded-xl border border-slate-200 shadow-2xs">
-          <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-lg">
-            {(["ALL", "NEW", "CONVERTED"] as const).map((mode) => (
-              <button
-                key={mode}
-                onClick={() => setFilter(mode)}
-                className={`text-xs px-3 py-1.5 rounded-md font-semibold transition-all ${
-                  filter === mode
-                    ? "bg-white text-[#124BFF] shadow-2xs"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                {mode === "ALL" ? "All Inquiries" : mode === "NEW" ? `New Alerts (${newCount})` : "Converted"}
-              </button>
-            ))}
-          </div>
-
-          <span className="text-xs text-slate-400">
-            Showing {filteredInquiries.length} intake submissions
-          </span>
-        </div>
+        <AdminFilterToolbar
+          search={query} onSearchChange={(value) => { setQuery(value); setPage(1); }}
+          searchPlaceholder="Search name, business, email, phone or message…"
+          datePreset={datePreset} onDatePresetChange={(value) => { setDatePreset(value); setPage(1); }}
+          dateFrom={dateFrom} dateTo={dateTo}
+          onDateFromChange={(value) => { setDateFrom(value); setPage(1); }}
+          onDateToChange={(value) => { setDateTo(value); setPage(1); }}
+          status={filter} statuses={[{ value: "NEW", label: "New" }, { value: "CONVERTED", label: "Converted" }]}
+          onStatusChange={(value) => { setFilter(value as typeof filter); setPage(1); }}
+          onClear={() => { setQuery(""); setFilter("ALL"); setDatePreset("ALL"); setDateFrom(""); setDateTo(""); setPage(1); }}
+          onExport={(format) => { void (async () => {
+            if (dateRange.error) { setListError(dateRange.error); return; }
+            try {
+              const matches = await getInquiriesForExport({ query, status: filter, dateFrom: dateRange.range.from, dateTo: dateRange.range.to });
+              await downloadReport("cenexa-inquiries.csv", [["Submitted", "Name", "Business", "Phone", "Email", "Services", "Budget", "Message", "Status"], ...matches.map((item) => [item.createdAt, item.name, item.businessName, item.phone, item.email, item.services.join("; "), item.budgetRange, item.message, item.status === "NEW" ? "New" : item.status === "CONVERTED_LEAD" ? "Converted to lead" : item.status === "CONVERTED_CUSTOMER" ? "Converted to customer" : "Archived"])], format);
+            } catch (error) { setListError(error instanceof Error ? error.message : "Unable to export inquiries."); }
+          })(); }}
+        />
+        <p className="text-xs text-slate-500">Dates refer to inquiry submission.{!loading && !waitingForSearch && !listError && ` ${total} matching inquiries.`}</p>
+        {listError && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">{listError}</p>}
 
         {/* Inquiries Table */}
         <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
@@ -116,7 +140,7 @@ export default function InquiriesPage() {
                 {filteredInquiries.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="py-8 text-center text-slate-400 italic">
-                      No inquiries match the current filter.
+                      {loading || waitingForSearch ? "Loading inquiries…" : listError ? "Inquiries could not be loaded." : "No inquiries match the current filters."}
                     </td>
                   </tr>
                 ) : (
@@ -166,7 +190,7 @@ export default function InquiriesPage() {
                             ? "New Intake"
                             : inq.status === "CONVERTED_LEAD"
                             ? "Converted to Lead"
-                            : "Active Customer"}
+                            : inq.status === "CONVERTED_CUSTOMER" ? "Active Customer" : "Archived"}
                         </span>
                       </td>
                       <td className="py-3 px-3 text-right whitespace-nowrap">
@@ -197,6 +221,10 @@ export default function InquiriesPage() {
               </tbody>
             </table>
           </div>
+        </div>
+        <div className="flex items-center justify-between gap-3 text-xs text-slate-600">
+          <span>Page {page} of {totalPages}</span>
+          <div className="flex gap-2"><button type="button" disabled={page <= 1 || loading} onClick={() => setPage((current) => current - 1)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 disabled:opacity-40">Previous</button><button type="button" disabled={page >= totalPages || loading} onClick={() => setPage((current) => current + 1)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 disabled:opacity-40">Next</button></div>
         </div>
       </div>
     </AdminModulePage>

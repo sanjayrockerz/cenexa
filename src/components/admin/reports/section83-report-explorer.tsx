@@ -1,25 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Download, Printer } from "lucide-react";
+import { Printer } from "lucide-react";
+import { ReportExportControls } from "@/components/admin/report-export-controls";
+import { downloadReport } from "@/lib/admin-controls/report-export";
 import { formatPaise } from "@/types/admin";
 
-function sanitizeCsvCell(val: unknown): string {
-  const s = String(val ?? "");
-  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-  return `"${safe.replace(/"/g, '""')}"`;
-}
-
-function downloadCsv(filename: string, rows: string[][]) {
-  const csv = rows.map((r) => r.map(sanitizeCsvCell).join(",")).join("\n");
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
 import {
   getDetailedReportDataset,
   ReportKind,
@@ -30,13 +16,12 @@ const REPORT_OPTIONS: { value: ReportKind; label: string }[] = [
   { value: "GST", label: "GST & Non-GST (CGST / SGST / IGST)" },
   { value: "REVENUE_COLLECTION", label: "Revenue and Collection" },
   { value: "ADVANCES", label: "Advance Orders" },
-  { value: "CREDIT_AGEING", label: "Credit & Receivables Ageing (0-30 / 31-60 / 61-90 / 90+)" },
+  { value: "CREDIT_AGEING", label: "Receivables Ageing (0-30 / 31-60 / 61-90 / 90+)" },
   { value: "EMI", label: "EMI Plans & Instalments" },
   { value: "REFUNDS", label: "Refunds" },
-  { value: "EXPENSES_BUDGET", label: "Expenses & Budget vs Actual" },
+  { value: "EXPENSES_BUDGET", label: "Expenses" },
   { value: "WORKER_PAY", label: "Worker Payroll (MFA Protected)" },
   { value: "REFERRALS", label: "Referral Commissions" },
-  { value: "CLIENT_SPEND", label: "Historical Client Funds Reconciliation" },
   { value: "PROFIT_LOSS", label: "Profit & Loss" },
 ];
 
@@ -93,7 +78,7 @@ export function Section83ReportExplorer({
         <div>
           <h3 className="text-base font-bold text-[#0B1F40]">Financial Reports (Section 8.3)</h3>
           <p className="text-xs text-slate-500">
-            Authoritative database reports with reconciled division &amp; period filtering.
+            Review report data for the selected division and period.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -104,20 +89,7 @@ export function Section83ReportExplorer({
           >
             <Printer size={13} /> Print
           </button>
-          <button
-            type="button"
-            disabled={!dataset}
-            onClick={() => {
-              if (!dataset) return;
-              downloadCsv(
-                `cenexa-${reportKind.toLowerCase()}-${division.toLowerCase()}.csv`,
-                [dataset.columns, ...dataset.rows]
-              );
-            }}
-            className="px-3 py-1.5 rounded-xl bg-[#0B1F40] text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-50 inline-flex items-center gap-1.5"
-          >
-            <Download size={13} /> Export CSV
-          </button>
+          <ReportExportControls disabled={!dataset || loading} label="Export loaded report" onExport={async (format) => { if (dataset) await downloadReport(`cenexa-${reportKind.toLowerCase()}-${division.toLowerCase()}`, [dataset.columns, ...dataset.rows], format); }} />
         </div>
       </div>
 

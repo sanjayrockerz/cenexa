@@ -3,10 +3,11 @@
 import { useState, useEffect } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
+import { AdminDialog } from "@/components/admin/admin-dialog";
 import { ProjectEntity, WorkerEntity, formatPaise } from "@/types/admin";
 import {
   getProjectById,
-  updateProjectStatus,
+  updateProject,
   reassignProjectManager,
   updateProjectMilestoneStatus,
   addProjectMilestone,
@@ -21,14 +22,11 @@ import { getExpenses } from "@/lib/data/expenses";
 import { getWorkerPayrollLedger, type WorkerPayrollEntryEntity } from "@/lib/data/payroll";
 import { getCustomerResponsibilityHistory } from "@/lib/data/agreements";
 import {
-  FolderGit2,
   ArrowLeft,
-  Calendar,
   Users,
-  CheckCircle2,
-  Clock,
   AlertCircle,
-  Layers,
+  Pencil,
+  X,
 } from "lucide-react";
 import { displayLabel } from "@/lib/admin-controls/display-labels";
 
@@ -59,9 +57,20 @@ export default function ProjectDetailPage() {
   const [assignWorkerRole, setAssignWorkerRole] = useState("Execution Engineer");
   const [workerError, setWorkerError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [editStartDate, setEditStartDate] = useState("");
+  const [editTargetDate, setEditTargetDate] = useState("");
+  const [editNotes, setEditNotes] = useState("");
 
   const fetchProject = async () => {
     if (!projectId) return;
+    setLoadError(null);
+    try {
     const [p, wrks] = await Promise.all([
       getProjectById(projectId),
       getWorkers({ status: "ACTIVE" }),
@@ -70,35 +79,74 @@ export default function ProjectDetailPage() {
     setWorkers(wrks);
     if (p) {
       setSelectedPmId(p.projectManagerId || wrks[0]?.id || "");
-      const hist = await getCustomerResponsibilityHistory(p.customerId).catch(() => []);
-      setPmHistory(
-        (hist as Record<string, unknown>[]).filter(
-          (h) => String(h.responsibility_type) === "PROJECT_MANAGER"
-        )
-      );
-      const [invs, pays, exps, payroll] = await Promise.all([
+      const [hist, invs, pays, exps, payroll] = await Promise.all([
+        getCustomerResponsibilityHistory(p.customerId).catch(() => []),
         getInvoices({ projectId: p.id }),
         getPayments(undefined, p.customerId),
         getExpenses(undefined, undefined, [p.id]),
         getWorkerPayrollLedger({ projectId: p.id }),
       ]);
+      setPmHistory(
+        (hist as Record<string, unknown>[]).filter(
+          (h) => String(h.responsibility_type) === "PROJECT_MANAGER"
+        )
+      );
       const invoiceIds = new Set(invs.map((invoice) => invoice.id));
       setProjectInvoices(invs);
       setProjectPayments(pays.filter((payment) => Boolean(payment.invoiceId && invoiceIds.has(payment.invoiceId))));
       setProjectExpenses(exps.filter((expense) => expense.projectId === p.id));
       setProjectPayroll(payroll);
     }
-    setLoading(false);
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : "Unable to load project details.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
     fetchProject();
   }, [projectId]);
 
-  const handleStatusUpdate = async (newStatus: ProjectEntity["status"]) => {
+  const openEditProject = () => {
     if (!project) return;
-    await updateProjectStatus(project.id, newStatus);
-    await fetchProject();
+    setEditName(project.name);
+    setEditDescription(project.description || "");
+    setEditStartDate(project.startDate || "");
+    setEditTargetDate(project.expectedCompletionDate || "");
+    setEditNotes(project.notes || "");
+    setEditError(null);
+    setEditOpen(true);
+  };
+
+  const handleEditProject = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!project || editSaving) return;
+    if (editTargetDate < editStartDate) {
+      setEditError("Target date must be on or after the start date.");
+      return;
+    }
+    setEditSaving(true);
+    setEditError(null);
+    try {
+      const result = await updateProject(project.id, {
+        name: editName,
+        description: editDescription,
+        startDate: editStartDate,
+        expectedCompletionDate: editTargetDate,
+        notes: editNotes,
+      }, project.updatedAt);
+      if (!result.success) {
+        setEditError(result.error || "The project could not be updated.");
+        return;
+      }
+      setEditOpen(false);
+      await fetchProject();
+    } catch (error) {
+      setEditError(error instanceof Error ? error.message : "The project could not be updated.");
+    } finally {
+      setEditSaving(false);
+    }
   };
 
   const handleReassignPm = async (e: React.FormEvent) => {
@@ -184,8 +232,14 @@ export default function ProjectDetailPage() {
 
   const handleRemoveWorker = async (workerId: string) => {
     if (!project) return;
+    const reason = window.prompt("Why are you removing this worker from the project?");
+    if (reason === null) return;
+    if (reason.trim().length < 3) {
+      setWorkerError("Enter a removal reason with at least 3 characters.");
+      return;
+    }
     setWorkerError(null);
-    const res = await removeProjectWorkerAssignment(project.id, workerId);
+    const res = await removeProjectWorkerAssignment(project.id, workerId, reason);
     if (!res.success) {
       setWorkerError(res.error || "Failed to remove worker.");
       return;
@@ -195,6 +249,10 @@ export default function ProjectDetailPage() {
 
   if (loading) {
     return <div className="p-8 text-center text-xs text-slate-500">Loading project details...</div>;
+  }
+
+  if (loadError) {
+    return <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-800"><p>Project details could not be loaded. {loadError}</p><button type="button" onClick={() => { setLoading(true); void fetchProject(); }} className="mt-3 rounded-lg bg-white px-3 py-2 font-semibold text-rose-800 ring-1 ring-rose-200">Try again</button></div>;
   }
 
   if (!project) {
@@ -229,9 +287,6 @@ export default function ProjectDetailPage() {
         >
           <ArrowLeft size={14} /> Back to Projects
         </Link>
-        <span className="font-mono text-xs text-[#124BFF] font-bold bg-blue-50 px-2 py-0.5 rounded">
-          {project.code}
-        </span>
       </div>
 
       {/* Project Header */}
@@ -247,25 +302,36 @@ export default function ProjectDetailPage() {
               {displayLabel(project.status)}
             </span>
           </div>
-          <p className="text-xs text-slate-500 flex items-center gap-3">
-            <span>Client: <strong>{project.customerName}</strong></span>
+          <p className="text-xs text-slate-500 flex flex-wrap items-center gap-3">
+            <span>{project.code}</span>
+            <Link className="font-semibold text-[#124BFF] hover:underline" href={`/admin/customers/${project.customerId}`}>{project.customerName}</Link>
             <span>•</span>
             <span>Division: <strong>{project.businessDivision === "WEB_DEV" ? "Web Development" : "Digital Marketing"}</strong></span>
           </p>
+          <div className="mt-4 grid grid-cols-1 gap-3 text-xs sm:grid-cols-3 sm:gap-6">
+            <div><span className="block text-slate-500">Project manager</span><strong>{project.projectManagerName || "Not assigned"}</strong></div>
+            <div><span className="block text-slate-500">Start date</span><strong>{project.startDate ? new Date(`${project.startDate}T00:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "Not set"}</strong></div>
+            <div><span className="block text-slate-500">Target date</span><strong>{project.expectedCompletionDate ? new Date(`${project.expectedCompletionDate}T00:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "Not set"}</strong></div>
+          </div>
         </div>
 
-        <div className="text-right">
+        <div className="text-left md:text-right">
           <span className="text-[11px] text-slate-400 block font-medium">Agreed Contract Value</span>
           <span className="text-2xl font-extrabold text-[#0B1F40] tabular-nums">
             {formatPaise(project.agreedValuePaise)}
           </span>
-          <p className="text-[10px] text-slate-400 mt-0.5">Sum of agreed rate items (not recognized revenue)</p>
+          <p className="text-[10px] text-slate-500 mt-0.5">Agreed project value · separate from invoiced revenue</p>
+          <div className="mt-3 flex flex-wrap gap-2 md:justify-end">
           <Link
+            aria-label="Create invoice for this project"
             href={`/admin/finance/invoices/new?customerId=${encodeURIComponent(project.customerId)}&projectId=${encodeURIComponent(project.id)}`}
-            className="inline-flex mt-3 items-center rounded-lg bg-[#124BFF] px-3 py-2 text-xs font-bold text-white hover:bg-blue-700"
+            className="inline-flex items-center rounded-lg bg-[#124BFF] px-3 py-2 text-xs font-bold text-white hover:bg-blue-700"
           >
-            Create invoice for this project
+            Create Invoice
           </Link>
+          <button type="button" onClick={openEditProject} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"><Pencil size={13} /> Edit Project</button>
+          <a href="#project-team" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"><Users size={13} /> Manage Team</a>
+          </div>
         </div>
       </div>
 
@@ -274,11 +340,11 @@ export default function ProjectDetailPage() {
           ["Issued invoice value", formatPaise(issuedPaise), "bg-[#e7f0ff] text-[#155dfc]"],
           ["Actual collections", formatPaise(collectedPaise), "bg-[#e5f8ef] text-emerald-700"],
           ["Outstanding receivables", formatPaise(receivablePaise), "bg-[#fff0e3] text-orange-700"],
-          ["Project contribution", formatPaise(issuedPaise - earnedCompensationPaise - directExpensesPaise), "bg-[#efe8ff] text-violet-700"],
+          ["Contribution · issued invoice basis", formatPaise(issuedPaise - earnedCompensationPaise - directExpensesPaise), "bg-[#efe8ff] text-violet-700"],
         ].map(([label, value, tone]) => (
           <div key={label} className={`rounded-xl border border-white p-4 ${tone}`}>
             <p className="text-[11px] font-semibold opacity-80">{label}</p>
-            <p className="mt-1 text-lg font-extrabold tabular-nums">{value}</p>
+            <p className="mt-2 text-2xl font-extrabold tabular-nums text-[#0B1F40]">{value}</p>
           </div>
         ))}
       </section>
@@ -304,7 +370,7 @@ export default function ProjectDetailPage() {
         <div className="lg:col-span-2 space-y-6">
           <div className="p-5 bg-white rounded-xl border border-slate-200 space-y-3">
             <h3 className="font-bold text-xs uppercase tracking-wider text-[#0B1F40]">
-              Contracted Service Items (Snapshot Rates)
+              Services &amp; Deliverables
             </h3>
             <div className="divide-y divide-slate-100">
               {project.services.map((s) => (
@@ -338,18 +404,21 @@ export default function ProjectDetailPage() {
         </div>
 
         {/* Right Column: Milestones & Team */}
-        <div className="space-y-6">
+        <div id="project-team" className="space-y-6 scroll-mt-24">
           {/* Milestones Card */}
           <div className="p-5 bg-white rounded-xl border border-slate-200 space-y-3">
             <h3 className="font-bold text-xs uppercase tracking-wider text-[#0B1F40]">
-              Milestones
+              Project timeline
             </h3>
+            {project.status === "COMPLETED" && project.milestones.some((milestone) => milestone.status !== "COMPLETED") && <p role="status" className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">Project completion and milestone status require review.</p>}
+            <div className="grid grid-cols-2 gap-3 rounded-lg bg-slate-50 p-3 text-xs"><div><span className="block text-slate-500">Start date</span><strong className="text-slate-900">{project.startDate || "Not set"}</strong></div><div><span className="block text-slate-500">Target date</span><strong className="text-slate-900">{project.expectedCompletionDate || "Not set"}</strong></div></div>
             {milestoneNotice && (
               <div className="p-2 rounded bg-blue-50 border border-blue-200 text-[11px] text-blue-800 font-semibold">
                 {milestoneNotice}
               </div>
             )}
             <div className="space-y-2.5">
+              {project.milestones.length === 0 && <p className="text-xs text-slate-500">No milestones have been added yet.</p>}
               {project.milestones.map((m) => (
                 <div key={m.id} className="p-2.5 rounded-lg border border-slate-100 bg-slate-50/50 space-y-2 text-xs">
                   {editingMilestoneId === m.id ? (
@@ -423,7 +492,7 @@ export default function ProjectDetailPage() {
               ))}
             </div>
             <form onSubmit={handleAddMilestone} className="pt-2 border-t border-slate-100 flex flex-col gap-2 text-xs">
-              <div className="flex gap-1.5">
+              <div className="flex flex-col gap-1.5 sm:flex-row">
                 <input
                   type="text"
                   placeholder="New milestone title"
@@ -579,6 +648,26 @@ export default function ProjectDetailPage() {
           </div>
         </div>
       </div>
+      {editOpen && <AdminDialog open onClose={() => { if (!editSaving) setEditOpen(false); }} size="large" label="Edit project">
+        <form onSubmit={handleEditProject} className="admin-dialog__form">
+          <header className="admin-dialog__header">
+            <div><h2 className="text-lg font-bold text-[#0B1F40]">Edit Project</h2><p className="mt-1 text-xs text-slate-500">{project.code} · {project.customerName}</p></div>
+            <button type="button" aria-label="Close edit project" disabled={editSaving} onClick={() => setEditOpen(false)} className="grid h-9 w-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100"><X size={18} /></button>
+          </header>
+          <div className="admin-dialog__body space-y-5">
+            <section className="admin-form-section"><h3 className="admin-form-section__title">Project information</h3><div className="admin-form-grid">
+              <div className="admin-form-field admin-form-span"><label htmlFor="edit-project-name">Project name *</label><input id="edit-project-name" required minLength={2} maxLength={160} value={editName} onChange={(event) => setEditName(event.target.value)} /></div>
+              <div className="admin-form-field"><label htmlFor="edit-project-start">Start date *</label><input id="edit-project-start" type="date" required value={editStartDate} onChange={(event) => setEditStartDate(event.target.value)} /></div>
+              <div className="admin-form-field"><label htmlFor="edit-project-target">Target date *</label><input id="edit-project-target" type="date" required min={editStartDate || undefined} value={editTargetDate} onChange={(event) => setEditTargetDate(event.target.value)} /></div>
+              <div className="admin-form-field admin-form-span"><label htmlFor="edit-project-description">Scope and deliverables</label><textarea id="edit-project-description" rows={4} maxLength={5000} value={editDescription} onChange={(event) => setEditDescription(event.target.value)} className="w-full rounded-lg border border-slate-200 p-3 text-sm" /></div>
+              <div className="admin-form-field admin-form-span"><label htmlFor="edit-project-notes">Internal notes <span className="font-normal text-slate-500">(optional)</span></label><textarea id="edit-project-notes" rows={3} maxLength={3000} value={editNotes} onChange={(event) => setEditNotes(event.target.value)} className="w-full rounded-lg border border-slate-200 p-3 text-sm" /></div>
+            </div></section>
+            <p className="rounded-lg bg-blue-50 p-3 text-xs leading-5 text-blue-900">Existing service price snapshots and delivery milestones are preserved. Use the project timeline controls to edit milestones.</p>
+            {editError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-xs font-semibold text-rose-800">{editError}</p>}
+          </div>
+          <footer className="admin-dialog__footer"><button type="button" disabled={editSaving} onClick={() => setEditOpen(false)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700">Cancel</button><button type="submit" disabled={editSaving || !editName.trim() || !editStartDate || !editTargetDate} className="rounded-lg bg-[#155dfc] px-5 py-2 text-sm font-bold text-white disabled:opacity-50">{editSaving ? "Saving…" : "Save Project"}</button></footer>
+        </form>
+      </AdminDialog>}
     </div>
   );
 }

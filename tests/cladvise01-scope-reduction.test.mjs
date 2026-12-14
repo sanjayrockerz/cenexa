@@ -41,8 +41,8 @@ assert.match(occurrenceLoader, /eq\("state", "ELIGIBLE"\)/,
   "only eligible scheduled charges may be imported into an invoice");
 assert.doesNotMatch(alerts, /Low Ad Fund|\/admin\/management\/client-spend|\/admin\/commercial\/agreements/,
   "alerts must not point into removed management routes");
-assert.match(reports, /Historical Client Funds Reconciliation/,
-  "legacy client funds remain available through the historical finance report");
+assert.doesNotMatch(reports, /Client Funds Reconciliation|Client AD Spend/,
+  "the discontinued client funds feature must not remain in the active report catalogue");
 assert.match(legacyHistory, /export async function getClientSpends/,
   "historical client fund records remain readable");
 assert.doesNotMatch(legacyHistory, /export async function (recordClientSpend|markSpendReBilled|recordRecoverableReimbursement)/,

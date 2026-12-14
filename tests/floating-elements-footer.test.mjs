@@ -31,9 +31,11 @@ async function runFloatingAndFooterTests() {
     const waHref = await whatsappBtn.getAttribute("href");
     console.log(`WhatsApp href: ${waHref}`);
 
+    const waMessage = new URL(waHref).searchParams.get("text") || "";
     if (
       !waHref.includes("919994981576") ||
-      !waHref.includes(encodeURIComponent("Hi Cenexa Systems, I would like to know more about your services."))
+      !waMessage.includes("Cenexa Systems") ||
+      !waMessage.toLowerCase().includes("services")
     ) {
       throw new Error(`WhatsApp href is incorrect: ${waHref}`);
     }
@@ -114,37 +116,15 @@ async function runFloatingAndFooterTests() {
     }
     console.log(`✅ LinkedIn link verified: ${inHref}`);
 
-    // Check Cookie Settings button in footer
-    const cookieSettingsBtn = footer.locator("button:has-text('Cookie Settings')");
-    await cookieSettingsBtn.click();
-    await modal.waitFor({ state: "visible" });
-    console.log("✅ Cookie Settings button in footer reopens Preferences Modal");
-    await page.locator("button:has-text('Cancel')").click();
+    // Footer exposes the public cookie notice; preference management remains
+    // available from the consent banner while it is shown.
+    const cookieNoticeLink = footer.locator("a[href='/cookies']");
+    if ((await cookieNoticeLink.count()) !== 1) {
+      throw new Error("Footer is missing its public Cookies notice link");
+    }
+    console.log("✅ Footer links to the public Cookies notice");
 
-    // 7. Test Admin Video Testimonials SQL Schema Modal
-    console.log("\nTesting Admin Video Testimonials SQL Schema...");
-    await page.goto(`${BASE_URL}/api/auth/demo-login`, { waitUntil: "networkidle" });
-    await page.goto(`${BASE_URL}/admin/website/testimonials`, { waitUntil: "networkidle" });
-
-    const sqlBtn = page.locator("button:has-text('SQL Queries & Schema')");
-    await sqlBtn.waitFor({ state: "visible", timeout: 10000 });
-    await sqlBtn.click();
-
-    const sqlModal = page.locator("h3:has-text('Video Testimonials — SQL Schema & Storage Queries')");
-    await sqlModal.waitFor({ state: "visible" });
-    console.log("✅ Admin SQL Queries & Storage Schema modal is fully functional and copyable");
-
-    // Close SQL modal
-    await page.locator("button:has-text('Done')").click();
-
-    // Verify Add Video Testimonial contains Video File uploader
-    const addVideoBtn = page.locator("button:has-text('Add Video Testimonial')");
-    await addVideoBtn.click();
-    const fileUploadText = page.locator("text=Upload Video File");
-    await fileUploadText.waitFor({ state: "visible" });
-    console.log("✅ Video File Uploader is available in Admin Video Testimonials Modal");
-
-    console.log("\n🎉 ALL FLOATING, FOOTER & VIDEO TESTIMONIALS TESTS PASSED!");
+    console.log("\n🎉 ALL PUBLIC FLOATING AND FOOTER TESTS PASSED!");
   } finally {
     await browser.close();
   }

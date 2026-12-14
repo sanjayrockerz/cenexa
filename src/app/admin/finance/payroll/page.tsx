@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { AdminDialog } from "@/components/admin/admin-dialog";
+
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
 import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
 import { MfaStepUpDialog } from "@/components/admin/mfa-stepup-dialog";
@@ -9,7 +11,8 @@ import { formatPaise, rupeesToPaise, ProjectEntity } from "@/types/admin";
 import {
   getWorkerCompensationHistory,
   upsertWorkerCompensationConfig,
-  getWorkerPayrollLedger,
+  getPayrollLedgerPage,
+  getPayrollLedgerForExport,
   getWorkerPayrollSummaries,
   recordPayrollEntry,
   type WorkerCompConfigEntity,
@@ -20,16 +23,38 @@ import {
 import { getProjects } from "@/lib/data/projects";
 import { AlertCircle, CheckCircle2, Lock, Plus, ShieldCheck, X } from "lucide-react";
 import { orderPaymentMethods } from "@/lib/admin-controls/payment-methods";
+import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
+import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
+import { downloadReport, type ReportFormat } from "@/lib/admin-controls/report-export";
+import { displayLabel, divisionLabel } from "@/lib/admin-controls/display-labels";
 
 export default function PayrollPage() {
   const [summaries, setSummaries] = useState<WorkerPayrollSummary[]>([]);
   const [ledger, setLedger] = useState<WorkerPayrollEntryEntity[]>([]);
   const [projects, setProjects] = useState<ProjectEntity[]>([]);
   const [division, setDivision] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
+  const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [typeFilter, setTypeFilter] = useState<"ALL" | PayrollEntryType>("ALL");
+  const [datePreset, setDatePreset] = useState<AdminDatePreset>("ALL");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [page, setPage] = useState(1);
+  const [linkedProjectId, setLinkedProjectId] = useState("");
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [listLoading, setListLoading] = useState(true);
+  const [listError, setListError] = useState("");
+  const listRequest = useRef(0);
+  const [summaryLoading, setSummaryLoading] = useState(true);
+  const summaryRequest = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const handledPayoutLink = useRef(false);
   const payrollRequestKey = useRef<string | null>(null);
+  const pendingPayroll = useRef<Parameters<typeof recordPayrollEntry>[0] | null>(null);
+  const requireWorkerSelection = useRef(false);
+  const [payrollRequestStarted, setPayrollRequestStarted] = useState(false);
 
   // Entry Modal
   const [isEntryOpen, setIsEntryOpen] = useState(false);
@@ -60,18 +85,36 @@ export default function PayrollPage() {
   const [upiId, setUpiId] = useState("");
   const [approvedTerms, setApprovedTerms] = useState("");
 
-  const loadData = async () => {
+  const dateRange = useMemo(() => {
+    try { return { range: normalizeAdminDateRange(datePreset, new Date(), { from: dateFrom, to: dateTo }), error: "" }; }
+    catch (error) { return { range: {}, error: error instanceof Error ? error.message : "Invalid date range." }; }
+  }, [datePreset, dateFrom, dateTo]);
+  const fetchLedger = async () => {
+    const request = ++listRequest.current;
+    if (dateRange.error) { setListError(dateRange.error); setListLoading(false); return; }
+    if (query !== debouncedQuery) { setListLoading(true); return; }
+    setListLoading(true);
+    try {
+      const result = await getPayrollLedgerPage({ division, projectId: linkedProjectId || undefined, entryType: typeFilter, query: debouncedQuery, dateFrom: dateRange.range.from, dateTo: dateRange.range.to, page, limit: 20 });
+      if (request !== listRequest.current) return;
+      if (page > result.totalPages) { setPage(result.totalPages); return; }
+      setLedger(result.entries); setTotal(result.total); setTotalPages(result.totalPages); setListError("");
+    } catch (err) { if (request === listRequest.current) setListError(err instanceof Error ? err.message : "Unable to load payroll entries."); }
+    finally { if (request === listRequest.current) setListLoading(false); }
+  };
+  const loadSummaries = async () => {
+    const request = ++summaryRequest.current;
+    setSummaryLoading(true);
     setError(null);
     try {
-      const [sums, led, prjs] = await Promise.all([
+      const [sums, prjs] = await Promise.all([
         getWorkerPayrollSummaries(division),
-        getWorkerPayrollLedger({ division }),
         getProjects({ division: "ALL" }),
       ]);
+      if (request !== summaryRequest.current) return;
       setSummaries(sums);
-      setLedger(led);
       setProjects(prjs);
-      if (!handledPayoutLink.current && typeof window !== "undefined") {
+      if (!handledPayoutLink.current && !pendingPayroll.current && typeof window !== "undefined") {
         const params = new URLSearchParams(window.location.search);
         const requestedWorkerId = params.get("workerId");
         if (params.get("action") === "payout" && requestedWorkerId) {
@@ -86,19 +129,26 @@ export default function PayrollPage() {
           handledPayoutLink.current = true;
         }
       }
-      if (sums.length > 0 && !workerId) {
+      if (sums.length > 0 && !workerId && !requireWorkerSelection.current) {
         setWorkerId(sums[0].workerId);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load payroll data.");
-    }
+      if (request === summaryRequest.current) { setSummaries([]); setError(err instanceof Error ? err.message : "Failed to load payroll data."); }
+    } finally { if (request === summaryRequest.current) setSummaryLoading(false); }
   };
+  const loadData = async () => { await Promise.all([loadSummaries(), fetchLedger()]); };
 
   useAdminRefresh(loadData);
 
   useEffect(() => {
-    loadData();
+    void loadSummaries();
   }, [division]);
+  useEffect(() => { const timer = window.setTimeout(() => setDebouncedQuery(query), 300); return () => window.clearTimeout(timer); }, [query]);
+  useEffect(() => { void fetchLedger(); return () => { listRequest.current += 1; }; }, [division, linkedProjectId, typeFilter, query, debouncedQuery, dateRange, page]);
+  useEffect(() => {
+    const projectId = new URLSearchParams(window.location.search).get("projectId");
+    if (projectId) { setLinkedProjectId(projectId); setPage(1); }
+  }, []);
 
   const openCompModal = async (w: WorkerPayrollSummary) => {
     setCompWorker(w);
@@ -169,7 +219,7 @@ export default function PayrollPage() {
     setSubmitting(true);
     setError(null);
     try {
-      await recordPayrollEntry({
+      const payload = pendingPayroll.current || {
         workerId,
         projectId: projectId || undefined,
         businessDivision: entryDivision,
@@ -178,9 +228,15 @@ export default function PayrollPage() {
         paymentMethod,
         referenceNote,
         notes,
+        entryDate: new Date().toISOString().split("T")[0],
         idempotencyKey: payrollRequestKey.current || (payrollRequestKey.current = crypto.randomUUID()),
-      });
+      };
+      pendingPayroll.current = payload;
+      setPayrollRequestStarted(true);
+      await recordPayrollEntry(payload);
       payrollRequestKey.current = null;
+      pendingPayroll.current = null;
+      setPayrollRequestStarted(false);
       setIsEntryOpen(false);
       setReferenceNote("");
       setNotes("");
@@ -192,10 +248,36 @@ export default function PayrollPage() {
     }
   };
 
+  const startSeparatePayrollEntry = () => {
+    if (submitting || !window.confirm("Check the payroll ledger, payout records and audit history first. The previous request may already have been recorded. Starting a separate entry creates a new request and could duplicate it. Continue?")) return;
+    payrollRequestKey.current = null;
+    pendingPayroll.current = null;
+    setPayrollRequestStarted(false);
+    requireWorkerSelection.current = true;
+    setWorkerId("");
+    setEntryType("SALARY_ACCRUAL");
+    setEntryDivision("WEB_DEV");
+    setProjectId("");
+    setAmountRupees(0);
+    setPaymentMethod("BANK_TRANSFER");
+    setReferenceNote("");
+    setNotes("");
+    setError(null);
+  };
+
   const totalEarned = summaries.reduce((s, w) => s + w.earnedCompensationPaise, 0);
   const totalPaid = summaries.reduce((s, w) => s + w.actualPayoutPaise, 0);
   const totalLiability = summaries.reduce((s, w) => s + w.outstandingLiabilityPaise, 0);
   const totalAdvances = summaries.reduce((s, w) => s + w.outstandingAdvancePaise, 0);
+  const searchPending = query !== debouncedQuery;
+  const displayedLedger = listLoading || listError || searchPending ? [] : ledger;
+  const exportLedger = (format: ReportFormat) => { void (async () => {
+    if (dateRange.error) { setListError(dateRange.error); return; }
+    try {
+      const rows = await getPayrollLedgerForExport({ division, projectId: linkedProjectId || undefined, entryType: typeFilter, query, dateFrom: dateRange.range.from, dateTo: dateRange.range.to });
+      await downloadReport("cenexa-payroll-ledger.csv", [["Entry", "Date", "Worker", "Type", "Project", "Division", "Amount (INR)", "Reference"], ...rows.map((entry) => [entry.entryCode, entry.entryDate, entry.workerName, displayLabel(entry.entryType), entry.projectName || "", divisionLabel(entry.businessDivision), (entry.amountPaise / 100), entry.referenceNote || ""])], format);
+    } catch (err) { setListError(err instanceof Error ? err.message : "Unable to export payroll entries."); }
+  })(); };
 
   return (
     <AdminModulePage
@@ -205,10 +287,10 @@ export default function PayrollPage() {
       primaryActionLabel="Record Payroll Entry"
       onPrimaryAction={() => setIsEntryOpen(true)}
       stats={[
-        { label: "Total Earned", value: formatPaise(totalEarned) },
-        { label: "Total Paid Out", value: formatPaise(totalPaid) },
-        { label: "Outstanding Liability", value: formatPaise(totalLiability) },
-        { label: "Unrecovered Advances", value: formatPaise(totalAdvances) },
+        { label: "Total Earned", value: summaryLoading || error ? "—" : formatPaise(totalEarned) },
+        { label: "Total Paid Out", value: summaryLoading || error ? "—" : formatPaise(totalPaid) },
+        { label: "Outstanding Liability", value: summaryLoading || error ? "—" : formatPaise(totalLiability) },
+        { label: "Unrecovered Advances", value: summaryLoading || error ? "—" : formatPaise(totalAdvances) },
       ]}
     >
       <div className="space-y-6 text-xs">
@@ -219,20 +301,18 @@ export default function PayrollPage() {
           </div>
         )}
 
-        <div className="flex items-center gap-2">
-          {(["COMBINED", "WEB_DEV", "DIGITAL_MKT"] as const).map((d) => (
-            <button
-              key={d}
-              type="button"
-              onClick={() => setDivision(d)}
-              className={`px-3 py-1.5 rounded-lg font-bold cursor-pointer ${
-                division === d ? "bg-[#124BFF] text-white" : "bg-slate-100 text-slate-600"
-              }`}
-            >
-              {d}
-            </button>
-          ))}
-        </div>
+        <AdminFilterToolbar
+          search={query} onSearchChange={(value) => { if (value !== query) { listRequest.current += 1; setListLoading(true); } setQuery(value); setPage(1); }} searchPlaceholder="Search entry, worker, project or reference…"
+          datePreset={datePreset} onDatePresetChange={(value) => { setDatePreset(value); setPage(1); }} dateFrom={dateFrom} dateTo={dateTo}
+          onDateFromChange={(value) => { setDateFrom(value); setPage(1); }} onDateToChange={(value) => { setDateTo(value); setPage(1); }}
+          division={division} onDivisionChange={(value) => { setDivision(value); setPage(1); }}
+          status={typeFilter} statuses={(["SALARY_ACCRUAL", "PROJECT_COMPENSATION", "INCENTIVE_ACCRUAL", "ADVANCE_GIVEN", "ADVANCE_RECOVERY", "ADJUSTMENT", "PAYOUT"] as const).map((value) => ({ value, label: displayLabel(value) }))}
+          onStatusChange={(value) => { setTypeFilter(value as typeof typeFilter); setPage(1); }}
+          onClear={() => { setQuery(""); setTypeFilter("ALL"); setDatePreset("ALL"); setDateFrom(""); setDateTo(""); setDivision("COMBINED"); setLinkedProjectId(""); const url = new URL(window.location.href); url.searchParams.delete("projectId"); window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`); setPage(1); }} onExport={exportLedger}
+        />
+        <p className="text-slate-500">Balances are all-time for the selected division; a linked project filters the ledger only. Search, date and entry type also filter the ledger, using entry date. Shared entries appear in the combined view.</p>
+        {linkedProjectId && <div className="flex items-center gap-3 text-slate-600"><span>Showing payroll entries for the linked project.</span><button type="button" className="font-semibold text-[#124BFF] underline" onClick={() => { setLinkedProjectId(""); const url = new URL(window.location.href); url.searchParams.delete("projectId"); window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`); setPage(1); }}>Show all projects</button></div>}
+        {listError && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-rose-700">{listError}</p>}
 
         {/* Worker Balances */}
         <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
@@ -249,10 +329,10 @@ export default function PayrollPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {summaries.length === 0 ? (
+              {summaryLoading || summaries.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-slate-400">
-                    No workers registered yet.
+                    {summaryLoading ? "Loading worker balances…" : error ? "Worker balances could not be loaded." : "No workers registered yet."}
                   </td>
                 </tr>
               ) : (
@@ -290,7 +370,7 @@ export default function PayrollPage() {
         {/* Ledger History */}
         <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
           <div className="px-4 py-3 border-b border-slate-100 font-bold text-[#0B1F40]">
-            Authoritative Payroll Ledger Entries
+            Payroll ledger · {listLoading || listError || searchPending ? "Loading" : `${total} matching entries`}
           </div>
           <table className="w-full text-left border-collapse">
             <thead>
@@ -304,10 +384,10 @@ export default function PayrollPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {ledger.length === 0 ? (
+              {displayedLedger.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-10 text-center space-y-3">
-                    <p className="text-slate-500">No payroll accruals or payouts recorded yet.</p>
+                    <p className="text-slate-500">{listLoading || searchPending ? "Loading payroll entries…" : listError ? "Payroll entries could not be loaded." : "No payroll entries match the current filters."}</p>
                     <div>
                       <button
                         type="button"
@@ -320,7 +400,7 @@ export default function PayrollPage() {
                   </td>
                 </tr>
               ) : (
-                ledger.map((e) => (
+                displayedLedger.map((e) => (
                   <tr key={e.id}>
                     <td className="py-2.5 px-4">
                       <p className="font-mono font-bold">{e.entryCode}</p>
@@ -329,11 +409,11 @@ export default function PayrollPage() {
                     <td className="py-2.5 px-4 font-semibold">{e.workerName}</td>
                     <td className="py-2.5 px-4">
                       <span className="px-2 py-0.5 rounded bg-slate-100 font-bold text-[10px]">
-                        {e.entryType}
+                        {displayLabel(e.entryType)}
                       </span>
                     </td>
                     <td className="py-2.5 px-4">
-                      {e.projectName ? `${e.projectName} (${e.businessDivision})` : e.businessDivision}
+                      {e.projectName ? `${e.projectName} (${divisionLabel(e.businessDivision)})` : divisionLabel(e.businessDivision)}
                     </td>
                     <td className="py-2.5 px-4 font-mono font-bold">{formatPaise(e.amountPaise)}</td>
                     <td className="py-2.5 px-4 text-slate-500">
@@ -345,21 +425,25 @@ export default function PayrollPage() {
             </tbody>
           </table>
         </div>
+        <div className="flex items-center justify-between text-xs text-slate-600"><span>Page {page} of {totalPages}</span><div className="flex gap-2"><button type="button" disabled={page <= 1 || listLoading || searchPending} onClick={() => setPage((current) => current - 1)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 disabled:opacity-40">Previous</button><button type="button" disabled={page >= totalPages || listLoading || searchPending} onClick={() => setPage((current) => current + 1)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 disabled:opacity-40">Next</button></div></div>
       </div>
 
       {/* Record Payroll Entry Modal */}
       {isEntryOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
-          <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <AdminDialog open onClose={() => { if (!submitting) setIsEntryOpen(false); }} size="medium" label="Record payroll entry">
+            <div className="admin-dialog__header">
               <h3 className="text-sm font-bold text-[#0B1F40] flex items-center gap-2">
                 <Plus size={15} className="text-[#124BFF]" /> Record Payroll Entry
               </h3>
-              <button type="button" onClick={() => setIsEntryOpen(false)} className="text-slate-400">
+              <button type="button" onClick={() => setIsEntryOpen(false)} disabled={submitting} aria-label="Close payroll form" className="grid h-9 w-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100">
                 <X size={18} />
               </button>
             </div>
-            <form onSubmit={handleRecordEntry} className="space-y-3 text-xs">
+            <form onSubmit={handleRecordEntry} className="admin-dialog__form">
+              <div className="admin-dialog__body space-y-3 text-xs">
+              {error && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-rose-700">{error}</p>}
+              {payrollRequestStarted && <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">The previous request may have completed. Its details are locked; retry the same request or check the payroll ledger and audit history before starting another. Refreshing or leaving this page clears the retry details.<button type="button" disabled={submitting} onClick={startSeparatePayrollEntry} className="ml-2 font-bold underline">Start a separate entry</button></div>}
+              <fieldset disabled={payrollRequestStarted} className="space-y-3">
               <div>
                 <label className="block font-semibold text-slate-600 mb-1">Worker *</label>
                 <select
@@ -368,6 +452,7 @@ export default function PayrollPage() {
                   onChange={(e) => setWorkerId(e.target.value)}
                   className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white"
                 >
+                  <option value="">Select a worker</option>
                   {summaries.map((w) => (
                     <option key={w.workerId} value={w.workerId}>
                       {w.workerName} ({w.workerStatus}) — Due: {formatPaise(w.outstandingLiabilityPaise)}
@@ -450,10 +535,13 @@ export default function PayrollPage() {
                 onChange={(e) => setReferenceNote(e.target.value)}
                 className="w-full h-9 px-3 rounded-lg border border-slate-200"
               />
-              <div className="flex justify-end gap-2 pt-2">
+              </fieldset>
+              </div>
+              <div className="admin-dialog__footer">
                 <button
                   type="button"
                   onClick={() => setIsEntryOpen(false)}
+                  disabled={submitting}
                   className="px-4 py-2 rounded-lg border border-slate-200 font-semibold"
                 >
                   Cancel
@@ -463,12 +551,11 @@ export default function PayrollPage() {
                   disabled={submitting}
                   className="px-4 py-2 rounded-lg bg-[#124BFF] text-white font-bold disabled:opacity-50"
                 >
-                  {submitting ? "Saving..." : "Save Entry"}
+                  {submitting ? "Saving..." : payrollRequestStarted ? "Retry saving" : "Save Entry"}
                 </button>
               </div>
             </form>
-          </div>
-        </div>
+        </AdminDialog>
       )}
 
       {/* Effective-Dated Compensation Config Modal */}

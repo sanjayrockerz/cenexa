@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { CustomerEntity } from "@/types/admin";
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
+import { toBusinessTimestampBounds } from "@/lib/admin-controls/date-range";
 
 type BusinessDivisionCode = "WEB_DEV" | "DIGITAL_MKT";
 
@@ -111,15 +112,19 @@ export async function getCustomers(options?: {
   let query = supabase
     .from("customers")
     .select("*", { count: "exact" })
-    .order(sortColumns[options?.sortField || ""] || "created_at", { ascending: options?.sortOrder === "asc" });
+    .order(sortColumns[options?.sortField || ""] || "created_at", { ascending: options?.sortOrder === "asc" })
+    .order("id", { ascending: true });
 
   if (options?.status && options.status !== "ALL") {
     query = query.eq("status", options.status);
   }
   if (divisionCustomerIds) query = query.in("id", divisionCustomerIds);
-  if (options?.dateFrom) query = query.gte("created_at", `${options.dateFrom}T00:00:00+05:30`);
-  if (options?.dateTo) query = query.lt("created_at", `${options.dateTo}T23:59:59.999+05:30`);
-  const rawSearch = (options?.search || options?.query || "").trim().replace(/[,*()\\"%]/g, " ").replace(/\s+/g, " ");
+  const dateBounds = toBusinessTimestampBounds({ from: options?.dateFrom, to: options?.dateTo });
+  if (dateBounds.from) query = query.gte("created_at", dateBounds.from);
+  if (dateBounds.toExclusive) query = query.lt("created_at", dateBounds.toExclusive);
+  const searchInput = (options?.search || options?.query || "").trim();
+  const rawSearch = searchInput.replace(/[,*()\\"%_]/g, " ").replace(/\s+/g, " ").trim();
+  if (searchInput && !rawSearch) return { customers: [], total: 0, totalPages: 1 };
   if (rawSearch) {
     const pattern = `%${rawSearch}%`;
     query = query.or(`company_name.ilike.${pattern},contact_person.ilike.${pattern},code.ilike.${pattern},phone.ilike.${pattern},email.ilike.${pattern}`);
