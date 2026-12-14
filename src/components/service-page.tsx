@@ -2,15 +2,42 @@ import Link from "next/link";
 import { ArrowRight, CheckCircle2, MessageCircle } from "lucide-react";
 import { serviceDetails, type ServiceSlug } from "@/data/website-content";
 import { serviceHeroVisuals } from "@/data/visual-assets";
-import { WEBSITE_PORTFOLIO_PROJECTS } from "@/data/portfolio-projects";
-import { WebsiteProjectCard } from "./portfolio/website-project-card";
+import {
+  BILLING_SOFTWARE_PROJECTS,
+  CUSTOM_SOFTWARE_PROJECTS,
+  WEBSITE_PORTFOLIO_PROJECTS,
+  type ShowcaseProject,
+} from "@/data/portfolio-projects";
+import { ProjectShowcaseCard } from "@/components/portfolio/project-showcase-card";
 import { ConsultationCta, PageHero, SectionHeading, ServiceFeatureGrid, TrustNote } from "./site-primitives";
 import { CorporatePage } from "./corporate-page";
 import { getWebsitePublicSettings } from "@/lib/data/website-content";
 import { buildWhatsAppUrl, configuredWhatsAppNumber, SERVICE_WHATSAPP_MESSAGES } from "@/lib/whatsapp";
 
+const serviceShowcases: Partial<Record<ServiceSlug, { eyebrow: string; title: string; description: string; projects: ShowcaseProject[] }>> = {
+  "website-development": {
+    eyebrow: "Selected websites",
+    title: "Our Website Projects",
+    description: "Completed website projects for businesses across retail, food and home furnishings.",
+    projects: WEBSITE_PORTFOLIO_PROJECTS,
+  },
+  "billing-software": {
+    eyebrow: "Completed projects",
+    title: "Proven Billing Software Solutions",
+    description: "Explore billing systems built for real businesses across different industries.",
+    projects: BILLING_SOFTWARE_PROJECTS,
+  },
+  "custom-software": {
+    eyebrow: "Completed projects",
+    title: "Custom Software in Action",
+    description: "Purpose-built business software designed around real operational requirements.",
+    projects: CUSTOM_SOFTWARE_PROJECTS,
+  },
+};
+
 export async function ServicePage({ slug }: { slug: ServiceSlug }) {
   const service = serviceDetails[slug];
+  const showcase = serviceShowcases[slug];
   const settings = await getWebsitePublicSettings();
   const whatsappUrl = buildWhatsAppUrl(SERVICE_WHATSAPP_MESSAGES[slug], configuredWhatsAppNumber(settings.whatsappCountryCode, settings.whatsappNumber));
   return (
@@ -27,12 +54,12 @@ export async function ServicePage({ slug }: { slug: ServiceSlug }) {
         <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="cx-button cx-button--outline"><MessageCircle size={15} />Ask on WhatsApp</a>
       </PageHero>
 
-      {slug === "website-development" && (
-        <section className="cx-content-section cx-content-section--soft" aria-labelledby="website-projects-heading">
+      {showcase && (
+        <section className="cx-content-section cx-content-section--soft" aria-label={showcase.title}>
           <div className="cx-container">
-            <SectionHeading eyebrow="Selected websites" title="Our Website Projects" description="Websites built for Red Rose Sweets, Shawarma Inn, Palani Bed and Shalistone." />
+            <SectionHeading eyebrow={showcase.eyebrow} title={showcase.title} description={showcase.description} />
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {[WEBSITE_PORTFOLIO_PROJECTS[0], WEBSITE_PORTFOLIO_PROJECTS[1], WEBSITE_PORTFOLIO_PROJECTS[3], WEBSITE_PORTFOLIO_PROJECTS[2]].map((project) => <WebsiteProjectCard key={project.id} project={project} sizes="(max-width: 767px) 100vw, 50vw" />)}
+              {showcase.projects.map((project) => <ProjectShowcaseCard key={project.id} project={project} sizes="(max-width: 767px) 100vw, 50vw" />)}
             </div>
           </div>
         </section>
