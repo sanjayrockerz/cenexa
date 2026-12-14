@@ -217,11 +217,11 @@ export default function CustomerDetailPage() {
     .reduce((sum, payment) => sum + payment.amountPaise, 0);
   const processedRefunds = refunds.filter((refund) => refund.status === "PROCESSED");
   const issuedInvoices = invoices.filter((invoice) => invoice.status !== "CANCELLED" && invoice.status !== "DRAFT");
-  const cashRefundsPaise = processedRefunds.filter((refund) => refund.refundMode !== "CREDIT_NOTE").reduce((sum, refund) => sum + refund.refundAmountPaise, 0);
+  const refundOutflowsPaise = processedRefunds.filter((refund) => refund.refundMode !== "CREDIT_NOTE").reduce((sum, refund) => sum + refund.refundAmountPaise, 0);
   const customerDirectExpensesPaise = expenses.filter((expense) => expense.paymentStatus !== "REVERSED").reduce((sum, expense) => sum + expense.amountPaise, 0);
   const contractorCostsPaise = projectPayroll.filter((entry) => entry.entryType === "PROJECT_COMPENSATION" || entry.entryType === "INCENTIVE_ACCRUAL").reduce((sum, entry) => sum + entry.amountPaise, 0);
   const referralCostsPaise = referrals.reduce((sum, referral) => sum + referral.earnedPaise, 0);
-  const customerContributionPaise = grossCollectionsPaise - cashRefundsPaise - customerDirectExpensesPaise - contractorCostsPaise - referralCostsPaise;
+  const customerContributionPaise = grossCollectionsPaise - refundOutflowsPaise - customerDirectExpensesPaise - contractorCostsPaise - referralCostsPaise;
   const outstandingPaise = invoices
     .filter((invoice) => invoice.status !== "CANCELLED" && invoice.status !== "DRAFT")
     .reduce((sum, invoice) => sum + invoice.balancePaise, 0);
@@ -373,7 +373,7 @@ export default function CustomerDetailPage() {
       <section className="rounded-xl border border-slate-200 bg-white p-4" aria-label="Customer cost breakdown">
         <h2 className="text-sm font-bold text-[#0B1F40]">Customer-linked costs and refunds</h2>
         <div className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
-          <div><span className="block text-slate-500">Refunds</span><strong className="mt-1 block text-base tabular-nums text-[#102447]">{formatPaise(cashRefundsPaise)}</strong></div>
+          <div><span className="block text-slate-500">Refunds</span><strong className="mt-1 block text-base tabular-nums text-[#102447]">{formatPaise(refundOutflowsPaise)}</strong></div>
           <div><span className="block text-slate-500">Direct expenses</span><strong className="mt-1 block text-base tabular-nums text-[#102447]">{formatPaise(customerDirectExpensesPaise)}</strong></div>
           <div><span className="block text-slate-500">Contractor costs accrued</span><strong className="mt-1 block text-base tabular-nums text-[#102447]">{formatPaise(contractorCostsPaise)}</strong></div>
           <div><span className="block text-slate-500">Referral commissions accrued</span><strong className="mt-1 block text-base tabular-nums text-[#102447]">{formatPaise(referralCostsPaise)}</strong></div>
