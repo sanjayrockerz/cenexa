@@ -1,98 +1,131 @@
-export type PortfolioCategory = "Websites" | "Software" | "Marketing";
-
-export interface WebsitePortfolioProject {
-  id: string;
-  businessName: string;
-  industry: string;
-  serviceCategory: "Website Development";
-  filterCategory: "Websites";
-  websiteUrl: string;
-  imageSrc: string;
-  imageAlt: string;
-  description: string;
-}
-
-export interface SolutionPortfolioProject {
+export type ShowcaseProject = {
   id: string;
   businessName: string;
   industry: string;
   serviceCategory: string;
-  filterCategory: Exclude<PortfolioCategory, "Websites">;
   description: string;
-  tags: string[];
-  artClass: string;
   imageSrc: string;
   imageAlt: string;
-}
+  imageFit: "cover" | "contain";
+  websiteUrl?: string;
+};
 
-export type PortfolioProject = WebsitePortfolioProject | SolutionPortfolioProject;
-
-export const WEBSITE_PORTFOLIO_PROJECTS: WebsitePortfolioProject[] = [
-  { id: "red-rose-sweets", businessName: "Red Rose Sweets", industry: "Bakery, Pastries & Sweets", serviceCategory: "Website Development", filterCategory: "Websites", websiteUrl: "https://redrosesweets.com", imageSrc: "/images/portfolio/websites/red-rose-sweets.png", imageAlt: "Red Rose Sweets pastry and cake ordering website homepage handcrafted in Al Qurain, Kuwait", description: "Bespoke pastry and cake ordering website with curated menus, catering inquiries, and direct order flow." },
-  { id: "shawarma-inn", businessName: "Shawarma Inn", industry: "Food & Beverage / Restaurant", serviceCategory: "Website Development", filterCategory: "Websites", websiteUrl: "https://www.shawarmainn.in/", imageSrc: "/images/portfolio/websites/shawarma-inn.png", imageAlt: "Shawarma Inn restaurant direct ordering website homepage with branch menu and WhatsApp ordering", description: "Direct online food ordering platform with branch menus, franchise details, and WhatsApp order integration." },
-  { id: "palani-bed", businessName: "Palani Bed House", industry: "Mattresses & Home Furnishings", serviceCategory: "Website Development", filterCategory: "Websites", websiteUrl: "https://www.palanibedhouse.in/", imageSrc: "/images/portfolio/websites/palani-bed.webp", imageAlt: "Palani Bed House website homepage", description: "Mattress and home furnishing storefront." },
-  { id: "shali-stone", businessName: "Shalistone", industry: "Fashion & Kids Apparel", serviceCategory: "Website Development", filterCategory: "Websites", websiteUrl: "https://shalistone.com", imageSrc: "/images/portfolio/websites/shali-stone.png", imageAlt: "Shalistone e-commerce website homepage featuring kids apparel collections and featured outfit cards", description: "Modern e-commerce storefront for kids apparel with curated lookbooks, product search, and cart checkout." },
+export const WEBSITE_PORTFOLIO_PROJECTS: ShowcaseProject[] = [
+  {
+    id: "red-rose-sweets",
+    businessName: "Red Rose Sweets",
+    industry: "E-commerce",
+    serviceCategory: "E-commerce",
+    description: "An online storefront for sweets, bakery orders and catering enquiries.",
+    imageSrc: "/images/portfolio/websites/red-rose-sweets.png",
+    imageAlt: "Red Rose Sweets online ordering website",
+    imageFit: "contain",
+    websiteUrl: "https://redrosesweets.com",
+  },
+  {
+    id: "shawarma-inn",
+    businessName: "Shawarma Inn",
+    industry: "Food & Beverage",
+    serviceCategory: "Website Development",
+    description: "A restaurant website with branch menus and direct online ordering.",
+    imageSrc: "/images/portfolio/websites/shawarma-inn.png",
+    imageAlt: "Shawarma Inn restaurant website with menu and ordering information",
+    imageFit: "contain",
+    websiteUrl: "https://www.shawarmainn.in/",
+  },
+  {
+    id: "palani-bed",
+    businessName: "Palani Bed",
+    industry: "Home Furnishings",
+    serviceCategory: "Website Development",
+    description: "A product-led storefront for beds, mattresses and bedroom furnishings.",
+    imageSrc: "/images/portfolio/websites/palani-bed.webp",
+    imageAlt: "Palani Bed website homepage",
+    imageFit: "contain",
+    websiteUrl: "https://www.palanibedhouse.in/",
+  },
+  {
+    id: "shalistone",
+    businessName: "Shalistone",
+    industry: "Fashion & Kids Apparel",
+    serviceCategory: "Website Development",
+    description: "A kids apparel storefront with curated collections and product discovery.",
+    imageSrc: "/images/portfolio/websites/shali-stone.png",
+    imageAlt: "Shalistone e-commerce website featuring kids apparel collections",
+    imageFit: "contain",
+    websiteUrl: "https://shalistone.com",
+  },
 ];
 
-/** Existing approved work retained for records, outside the four featured projects. */
-export const ADDITIONAL_WEBSITE_PORTFOLIO_PROJECTS: WebsitePortfolioProject[] = [
+export const SOFTWARE_PORTFOLIO_PROJECTS: ShowcaseProject[] = [
+  {
+    id: "sri-sakthi-pugazh-tex",
+    businessName: "Sri Sakthi Pugazh Tex",
+    industry: "Textile & Wholesale",
+    serviceCategory: "Billing & POS Software",
+    description: "Textile billing, advance orders, inventory and business operations management.",
+    imageSrc: "/images/portfolio/software/sri-sakthi-pugazh-tex-pos.webp",
+    imageAlt: "Sri Sakthi Pugazh Tex point-of-sale billing panel",
+    imageFit: "contain",
+  },
+  {
+    id: "nalam-care-medicals",
+    businessName: "Nalam Care Medicals",
+    industry: "Healthcare / Pharmacy",
+    serviceCategory: "Pharmacy Billing Software",
+    description: "Pharmacy billing, medicine inventory, stock alerts and retail management.",
+    imageSrc: "/images/portfolio/software/nalam-care-medicals-billing.webp",
+    imageAlt: "Nalam Care Medicals pharmacy billing and inventory workspace",
+    imageFit: "contain",
+  },
+  {
+    id: "sri-saraswathy-musicals",
+    businessName: "Sri Saraswathy Musicals",
+    industry: "Retail & Wholesale",
+    serviceCategory: "Custom Business Management Software",
+    description: "Multi-branch inventory, sales, service management and business operations.",
+    imageSrc: "/images/portfolio/software/sri-saraswathy-musicals-activity.webp",
+    imageAlt: "Sri Saraswathy Musicals multi-branch activity dashboard",
+    imageFit: "contain",
+  },
+  {
+    id: "chaayakkaada",
+    businessName: "8:2 Chaayakkaada",
+    industry: "F&B / Hospitality",
+    serviceCategory: "Custom Restaurant Management Software",
+    description: "Restaurant inventory, menu management, orders and operational workflows.",
+    imageSrc: "/images/portfolio/software/chaayakkaada-inventory.webp",
+    imageAlt: "8:2 Chaayakkaada restaurant inventory management workspace",
+    imageFit: "contain",
+  },
+];
+
+export const HOMEPAGE_FEATURED_PROJECTS: ShowcaseProject[] = [
+  ...WEBSITE_PORTFOLIO_PROJECTS,
+  SOFTWARE_PORTFOLIO_PROJECTS[0],
+  SOFTWARE_PORTFOLIO_PROJECTS[2],
+];
+
+export const BILLING_SOFTWARE_PROJECTS: ShowcaseProject[] = SOFTWARE_PORTFOLIO_PROJECTS.slice(0, 2);
+export const CUSTOM_SOFTWARE_PROJECTS: ShowcaseProject[] = SOFTWARE_PORTFOLIO_PROJECTS.slice(2);
+
+/** Historical website portfolio data retained for internal references. */
+export const ADDITIONAL_WEBSITE_PORTFOLIO_PROJECTS: ShowcaseProject[] = [
   {
     id: "look-and-feel-beauty-parlour",
     businessName: "Look & Feel Beauty Parlour",
     industry: "Beauty, Bridal & Salon",
     serviceCategory: "Website Development",
-    filterCategory: "Websites",
-    websiteUrl: "https://lookandfeelbeautyparlour.com",
+    description: "A website for bridal makeup, salon services and beautician courses.",
     imageSrc: "/images/portfolio/websites/look-and-feel-beauty-parlour.png",
-    imageAlt: "Look & Feel Beauty Parlour website homepage showcasing bridal makeup, beauty services, and beautician courses",
-    description: "Bridal makeup, salon services, and beautician course showcase with service booking and product catalog.",
+    imageAlt: "Look & Feel Beauty Parlour website homepage",
+    imageFit: "contain",
+    websiteUrl: "https://lookandfeelbeautyparlour.com",
   },
 ];
 
-export const SOLUTION_PORTFOLIO_PROJECTS: SolutionPortfolioProject[] = [
-  {
-    id: "cloud-billing-pos",
-    businessName: "Cloud Billing & Multi-Counter POS Suite",
-    industry: "Retail & Wholesale",
-    serviceCategory: "Billing Software",
-    filterCategory: "Software",
-    description:
-      "Real-time GST billing software featuring barcode scanning, thermal printing, warehouse stock tracking, and supplier ledgers.",
-    tags: ["Custom Software", "GST Invoicing", "Inventory"],
-    artClass: "cx-portfolio-art--2",
-    imageSrc: "/images/illustrations/selected-work/retail-pos-inventory.webp",
-    imageAlt: "3D retail point-of-sale workspace with barcode scanner, inventory grid and invoice cards",
-  },
-  {
-    id: "healthcare-clinic-management",
-    businessName: "Healthcare Appointments & Clinic Management",
-    industry: "Healthcare & Clinics",
-    serviceCategory: "Custom Software",
-    filterCategory: "Software",
-    description:
-      "Streamlined patient scheduling system, automated WhatsApp appointment reminders, and digital consultation records.",
-    tags: ["Web Application", "Appointment Booking", "Database"],
-    artClass: "cx-portfolio-art--3",
-    imageSrc: "/images/illustrations/selected-work/apex-clinic-management.webp",
-    imageAlt: "3D healthcare dashboard with appointment planning, patient records and medical workflow panels",
-  },
-  {
-    id: "omnichannel-whatsapp-marketing",
-    businessName: "Omnichannel WhatsApp Chatbot & Marketing Suite",
-    industry: "E-Commerce & Growth",
-    serviceCategory: "Digital Marketing & AI",
-    filterCategory: "Marketing",
-    description:
-      "Automated customer inquiry routing, WhatsApp catalog checkout, customer support ticketing, and campaign performance analytics.",
-    tags: ["WhatsApp API", "AI Automation", "Lead Generation"],
-    artClass: "cx-portfolio-art--4",
-    imageSrc: "/images/illustrations/selected-work/ecommerce-brands.webp",
-    imageAlt: "3D e-commerce storefront with product cards, shopping bag and checkout interface",
-  },
-];
-
-export const ALL_PORTFOLIO_PROJECTS: PortfolioProject[] = [
+export const ALL_PORTFOLIO_PROJECTS: ShowcaseProject[] = [
   ...WEBSITE_PORTFOLIO_PROJECTS,
   ...ADDITIONAL_WEBSITE_PORTFOLIO_PROJECTS,
-  ...SOLUTION_PORTFOLIO_PROJECTS,
+  ...SOFTWARE_PORTFOLIO_PROJECTS,
 ];

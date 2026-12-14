@@ -1,40 +1,7 @@
 import Link from "next/link";
-import Image from "next/image";
-import { ArrowRight, Search, FileText, ClipboardList, Rocket, ChartNoAxesColumnIncreasing } from "lucide-react";
-import { selectedWorkProjects } from "@/data/visual-assets";
-
-const steps = [
-  {
-    number: "01",
-    title: "Discover",
-    description: "We immerse in your business, understand core bottlenecks, and identify high-impact technical opportunities.",
-    icon: Search,
-  },
-  {
-    number: "02",
-    title: "Plan",
-    description: "Scope definition, technical architecture, wireframes, milestone roadmap, and transparent fixed-cost budgets.",
-    icon: FileText,
-  },
-  {
-    number: "03",
-    title: "Design & Build",
-    description: "Modern UI/UX craftsmanship, robust full-stack engineering, and strict automated quality checks.",
-    icon: ClipboardList,
-  },
-  {
-    number: "04",
-    title: "Launch",
-    description: "Production deployment, domain setup, security hardening, performance tuning, and staff onboarding.",
-    icon: Rocket,
-  },
-  {
-    number: "05",
-    title: "Grow & Support",
-    description: "Continuous monitoring, feature iterations, analytics reviews, and dedicated post-launch support.",
-    icon: ChartNoAxesColumnIncreasing,
-  },
-] as const;
+import { ArrowRight } from "lucide-react";
+import { HOMEPAGE_FEATURED_PROJECTS } from "@/data/portfolio-projects";
+import { ProjectShowcaseCard } from "@/components/portfolio/project-showcase-card";
 
 export function SelectedWorkSection() {
   return (
@@ -54,34 +21,9 @@ export function SelectedWorkSection() {
         </div>
 
         {/* Description to project grid: 36px (32-40px range) */}
-        <div className="cx-work-grid mt-9 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6">
-          {selectedWorkProjects.map((project) => (
-            <article key={project.id} className="selected-work-card group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs transition-all duration-200 hover:-translate-y-1 hover:border-[#175cff]/40 hover:shadow-md">
-              <Link href={project.href} target="_blank" rel="noopener noreferrer" className="selected-work-card__visual relative block aspect-[16/10] overflow-hidden border-b border-slate-100 bg-[#eaf2ff]" aria-label={`Visit ${project.title} website`}>
-                <Image
-                  src={project.imageSrc}
-                  alt={project.imageAlt}
-                  fill
-                  sizes="(max-width: 639px) 100vw, (max-width: 1279px) 50vw, 33vw"
-                  className="object-cover transition-transform duration-500 group-hover:scale-[1.035]"
-                />
-              </Link>
-              <div className="flex flex-1 flex-col p-5 md:p-6">
-                <div className="mb-3 flex items-center justify-between gap-3">
-                  <span className="inline-flex rounded-full bg-[#eaf2ff] px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#175cff]">
-                    {project.category}
-                  </span>
-                  <span className="font-mono text-[10px] font-semibold tracking-[0.18em] text-slate-400">{project.number}</span>
-                </div>
-                <h3 className="text-lg font-extrabold leading-snug text-[#0d2240] transition-colors group-hover:text-[#175cff]">
-                  {project.title}
-                </h3>
-                <p className="mt-2 text-xs font-semibold leading-relaxed text-slate-500">{project.copy}</p>
-                <Link href={project.href} target="_blank" rel="noopener noreferrer" className="mt-auto inline-flex items-center gap-1.5 border-t border-slate-100 pt-4 mt-5 text-sm font-bold text-[#175cff] hover:text-[#073fd4]">
-                  Visit website <ArrowRight size={14} />
-                </Link>
-              </div>
-            </article>
+        <div className="cx-work-grid mt-9 grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
+          {HOMEPAGE_FEATURED_PROJECTS.map((project) => (
+            <ProjectShowcaseCard key={project.id} project={project} sizes="(max-width: 639px) 100vw, (max-width: 1279px) 50vw, 33vw" />
           ))}
         </div>
 
