@@ -51,11 +51,14 @@ export async function POST(request: NextRequest) {
       documentFormatVersion: "CENEXA_A4_RECTANGULAR_V1",
       companyName: String(settings.company_name || settings.agency_name || "Cenexa Systems"),
       legalName: companyName,
-      address: [settings.address_line1, settings.address_city, settings.address_state, settings.address_pincode, settings.address_country].filter(Boolean).join(", "),
+      address: [settings.address_line1, settings.address_city, settings.address_state, settings.address_pincode, settings.address_country].filter(Boolean).join(", ") || "REGISTERED ADDRESS NOT CONFIGURED · PREVIEW ONLY",
       email: COMPANY_PUBLIC_EMAIL,
       phone: String(settings.phone || ""), gstin: String(settings.gstin || ""),
-      bankAccountHolder: String(settings.bank_account_holder || ""), bankName: String(settings.bank_name || ""),
-      accountNumber: String(settings.account_number || ""), ifscCode: String(settings.ifsc_code || ""), upiId: String(settings.upi_id || ""),
+      bankAccountHolder: String(settings.bank_account_holder || "SAMPLE ACCOUNT HOLDER · PREVIEW ONLY"),
+      bankName: String(settings.bank_name || "SAMPLE BANK · NOT FOR PAYMENT"),
+      accountNumber: String(settings.account_number || "000000000000 · SAMPLE"),
+      ifscCode: String(settings.ifsc_code || "SAMP0000000"),
+      upiId: String(settings.upi_id || "sample@invalid"),
     };
     const customerSnapshot = {
       code: String(customer.code || ""), companyName: String(customer.company_name || ""),

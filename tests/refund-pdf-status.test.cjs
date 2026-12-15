@@ -28,6 +28,7 @@ test('refund PDF endpoint authorizes and refuses cancelled vouchers', async () =
       if (request === 'next/server') return { NextResponse: Response };
       if (request === '@/lib/auth/verify-admin-api') return { verifyAdminApiRequest: async () => ({ authorized: allowed }) };
       if (request === '@/lib/supabase/admin') return { createAdminClient: () => client };
+      if (request === '@/lib/company-contact') return { COMPANY_PUBLIC_EMAIL: 'cenexasystems@gmail.com' };
       if (request === '@/lib/pdf/credit-note-pdf') return { generateCreditNotePdf: async () => { renders += 1; return new Uint8Array([1]); } };
       return originalLoad.call(this, request, ...rest);
     };

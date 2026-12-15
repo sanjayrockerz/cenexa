@@ -214,9 +214,15 @@ export default function NewInvoiceWorkspacePage() {
   });
   const selectedCustomer = customers.find((c) => c.id === selectedCustomerId) || customers[0];
   const hasConfiguredBankDetails = Boolean(companySettings?.bankName || companySettings?.accountNumber || companySettings?.ifscCode || companySettings?.upiId);
-  // Customer-facing documents must only display payment details saved in the
-  // company profile. Omit the block until genuine details are configured.
-  const previewBankDetails = hasConfiguredBankDetails ? companySettings : null;
+  // Clearly fictional values exist only in this unissued in-page preview. The
+  // issuance action and PDF snapshot continue to use saved company settings.
+  const previewBankDetails = hasConfiguredBankDetails ? companySettings : {
+    bankAccountHolder: "SAMPLE ACCOUNT HOLDER",
+    bankName: "SAMPLE BANK · NOT FOR PAYMENT",
+    accountNumber: "000000000000",
+    ifscCode: "SAMP0000000",
+    upiId: "sample@invalid",
+  };
   const customerProjects = projects.filter((p) => p.customerId === selectedCustomer?.id);
 
   // Services
@@ -932,7 +938,7 @@ export default function NewInvoiceWorkspacePage() {
             </button>
           </div>
           {!hasConfiguredBankDetails && (
-            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-4 text-amber-900">Sample bank values are shown in this unissued preview only. Add approved payment details in Company Profile before issuing an invoice.</p>
+            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-4 text-amber-900">Sample bank values are shown in this unissued preview only. Invoice issuance remains available. Customer documents use saved company details and omit bank details until the owner configures them.</p>
           )}
 
           {/* High-Fidelity A4 Document Card */}
@@ -947,11 +953,11 @@ export default function NewInvoiceWorkspacePage() {
               <div className="flex min-w-0 items-start gap-4 border-r border-slate-300 p-4">
                 <Image src="/images/cenexa-horizontal.png" alt="Cenexa Systems" width={2300} height={560} className="mt-1 h-auto w-28 shrink-0 object-contain" priority />
                 <div className="min-w-0 break-words text-[10px] leading-5 text-slate-600 [overflow-wrap:anywhere]">
-                  <strong className="block whitespace-normal break-words text-[14px] leading-5 text-[#17212b]">{companySettings?.legalName || companySettings?.companyName}</strong>
-                  {companySettings?.gstin && <span className="block">GSTIN: {companySettings.gstin}</span>}
-                  {companySettings?.address && <span className="block">{companySettings.address}</span>}
+                  <strong className="block whitespace-normal break-words text-[14px] leading-5 text-[#17212b]">{companySettings?.legalName || companySettings?.companyName || "Cenexa Systems"}</strong>
+                  {companySettings?.gstin ? <span className="block">GSTIN: {companySettings.gstin}</span> : <span className="block text-amber-700">GSTIN not configured · preview only</span>}
+                  {companySettings?.address ? <span className="block">{companySettings.address}</span> : <span className="block text-amber-700">Registered address not configured · preview only</span>}
                   {companySettings?.phone && <span className="block">Mobile: {companySettings.phone}</span>}
-                  {companySettings?.email && <span className="block">Email: {companySettings.email}</span>}
+                  <span className="block">Email: {companySettings?.email || "cenexasystems@gmail.com"}</span>
                 </div>
               </div>
               <div className="space-y-3 p-4 text-[10px]">

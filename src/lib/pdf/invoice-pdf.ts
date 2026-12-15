@@ -250,7 +250,14 @@ export async function generateInvoicePdf(raw: InvoicePdfInput, logoBytes?: Uint8
     }
   }
   totalRows.push(["Total", money(invoice.totalPaise), true]);
-  const detailsHeight = 192 + totalRows.length * 14;
+  const bankLines = [
+    textValue(company.bankAccountHolder) ? `Account Name: ${textValue(company.bankAccountHolder)}` : "",
+    textValue(company.bankName) ? `Bank: ${textValue(company.bankName)}` : "",
+    textValue(company.accountNumber) ? `Account Number: ${textValue(company.accountNumber)}` : "",
+    textValue(company.ifscCode) ? `IFSC Code: ${textValue(company.ifscCode)}` : "",
+    textValue(company.upiId) ? `UPI ID: ${textValue(company.upiId)}` : "",
+  ].filter(Boolean);
+  const detailsHeight = (111 + (bankLines.length > 0 ? 81 : 0)) + totalRows.length * 14;
   if (table.y - detailsHeight < 75) { page = pdf.addPage([PAGE_W, PAGE_H]); pages.push(page); drawOuter(page); table = drawTop(page, true); serviceTableStartY = table.y; }
   const minServiceBodyHeight = 170;
   const currentServiceBodyHeight = serviceTableStartY - table.y;
@@ -291,20 +298,15 @@ export async function generateInvoicePdf(raw: InvoicePdfInput, logoBytes?: Uint8
   const bankW = table.tableW * 0.58;
   const signW = table.tableW - bankW;
   const bankH = 81;
-  rect(page, bankX, y, bankW, bankH, WHITE);
-  rect(page, bankX + bankW, y, signW, bankH, WHITE);
-  page.drawText("Bank Details", { x: bankX + 8, y: y - 15, size: 7.8, font: bold, color: NAVY });
-  const bankLines = [
-    textValue(company.bankAccountHolder) ? `Account Name: ${textValue(company.bankAccountHolder)}` : "",
-    textValue(company.bankName) ? `Bank: ${textValue(company.bankName)}` : "",
-    textValue(company.accountNumber) ? `Account Number: ${textValue(company.accountNumber)}` : "",
-    textValue(company.ifscCode) ? `IFSC Code: ${textValue(company.ifscCode)}` : "",
-    textValue(company.upiId) ? `UPI ID: ${textValue(company.upiId)}` : "",
-  ].filter(Boolean);
-  bankLines.slice(0, 5).forEach((line, index) => page.drawText(line, { x: bankX + 8, y: y - 29 - index * 10, size: 6.8, font: regular, color: GREY, maxWidth: bankW - 16 }));
-  page.drawText(`For ${companyName}`, { x: bankX + bankW + 8, y: y - 16, size: 7.4, font: bold, color: NAVY, maxWidth: signW - 16 });
-  page.drawText("Authorised Signatory", { x: bankX + bankW + 8, y: y - bankH + 13, size: 7, font: regular, color: GREY });
-  y -= bankH;
+  if (bankLines.length > 0) {
+    rect(page, bankX, y, bankW, bankH, WHITE);
+    rect(page, bankX + bankW, y, signW, bankH, WHITE);
+    page.drawText("Bank Details", { x: bankX + 8, y: y - 15, size: 7.8, font: bold, color: NAVY });
+    bankLines.slice(0, 5).forEach((line, index) => page.drawText(line, { x: bankX + 8, y: y - 29 - index * 10, size: 6.8, font: regular, color: GREY, maxWidth: bankW - 16 }));
+    page.drawText(`For ${companyName}`, { x: bankX + bankW + 8, y: y - 16, size: 7.4, font: bold, color: NAVY, maxWidth: signW - 16 });
+    page.drawText("Authorised Signatory", { x: bankX + bankW + 8, y: y - bankH + 13, size: 7, font: regular, color: GREY });
+    y -= bankH;
+  }
 
   const paymentH = 68;
   const payW = table.tableW * 0.58;
