@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import type { EmiPlanEntity, EmiInstalmentEntity, InvoiceEntity } from "@/types/admin";
-import { requireAdminSession } from "@/lib/auth/require-admin";
+import { requireAdminRpcSession, requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
 import { getInvoices } from "./invoices";
 import { recordInvoiceSchedulePayment } from "./payments";
@@ -196,8 +196,8 @@ export async function getEmiPlansPage(
 
 export async function createEmiPlan(input: CreateEmiPlanInput): Promise<EmiPlanEntity> {
   const parsed = createEmiPlanSchema.parse(input);
-  const { session, supabase } = await requireAdminSession();
-  const { data, error } = await supabase.rpc("create_emi_plan_atomic", {
+  const { session, rpcSupabase } = await requireAdminRpcSession();
+  const { data, error } = await rpcSupabase.rpc("create_emi_plan_atomic", {
     p_plan: {
       customer_id: parsed.customerId,
       invoice_id: parsed.invoiceId || null,
@@ -261,8 +261,8 @@ export async function generateEmiInstalmentInvoice(
   instalmentId: string,
   issueAsDraft = true
 ): Promise<{ invoiceId: string }> {
-  const { supabase } = await requireAdminSession();
-  const { data, error } = await (supabase as unknown as {
+  const { rpcSupabase } = await requireAdminRpcSession();
+  const { data, error } = await (rpcSupabase as unknown as {
     rpc: (n: string, a: Record<string, unknown>) => Promise<{ data: string | null; error: { message: string } | null }>;
   }).rpc("generate_emi_instalment_invoice_atomic", {
     p_emi_id: emiId,
@@ -288,7 +288,7 @@ export async function recordEmiInstalmentCollection(input: {
   paymentDate?: string;
   referenceNote?: string;
 }): Promise<void> {
-  const { session, supabase } = await requireAdminSession();
+  const { session, supabase, rpcSupabase } = await requireAdminRpcSession();
   const { data: plan } = await supabase.from("emi_plans").select("*").eq("id", input.emiId).single();
   const { data: inst } = await supabase.from("emi_instalments").select("*").eq("id", input.instalmentId).single();
   if (!plan || !inst) throw new Error("EMI plan or instalment not found.");
@@ -314,7 +314,7 @@ export async function recordEmiInstalmentCollection(input: {
   const { invoiceId } = await generateEmiInstalmentInvoice(p.id, i.id, false);
   const payDate = input.paymentDate || getBusinessDateString();
 
-  const { error: payErr } = await (supabase as unknown as {
+  const { error: payErr } = await (rpcSupabase as unknown as {
     rpc: (n: string, a: Record<string, unknown>) => Promise<{ error: { message: string } | null }>;
   }).rpc("record_payment_atomic", {
     p_invoice_id: invoiceId,
@@ -329,7 +329,7 @@ export async function recordEmiInstalmentCollection(input: {
   });
   if (payErr) throw new Error(payErr.message);
 
-  const { error: settleError } = await supabase.rpc("mark_emi_instalment_paid_atomic", {
+  const { error: settleError } = await rpcSupabase.rpc("mark_emi_instalment_paid_atomic", {
     p_emi_id: p.id,
     p_instalment_id: i.id,
     p_paid_date: payDate,
@@ -343,9 +343,9 @@ export async function amendEmiSchedule(input: {
   reason: string;
   updates: { instalmentId: string; dueDate: string; amountPaise: number }[];
 }): Promise<void> {
-  const { session, supabase } = await requireAdminSession();
+  const { session, rpcSupabase } = await requireAdminRpcSession();
   if (!input.reason?.trim()) throw new Error("Audit reason is required to amend an EMI schedule.");
-  const { error } = await supabase.rpc("amend_emi_schedule_atomic", {
+  const { error } = await rpcSupabase.rpc("amend_emi_schedule_atomic", {
     p_emi_id: input.emiId,
     p_updates: input.updates.map((update) => ({
       instalmentId: update.instalmentId,

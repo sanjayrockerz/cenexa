@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import type { InvoiceEntity, InvoiceItemEntity, SplitPaymentDetail } from "@/types/admin";
-import { requireAdminSession } from "@/lib/auth/require-admin";
+import { requireAdminSession, requireAdminRpcSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
 import { addBusinessCalendarDays, getBusinessDateString, toBusinessTimestampBounds } from "@/lib/admin-controls/date-range";
 import { getInvoiceRpcUnavailableMessage } from "@/lib/admin-controls/invoice-rpc-errors";
@@ -426,7 +426,7 @@ export async function getInvoiceById(id: string): Promise<InvoiceEntity | null> 
 
 export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceEntity> {
   const parsed = createInvoiceSchema.parse(input);
-  const { supabase, session } = await requireAdminSession();
+  const { supabase, rpcSupabase, session } = await requireAdminRpcSession();
 
   const [{ data: customer }, { data: agency }] = await Promise.all([
     supabase
@@ -612,7 +612,7 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceE
   })) || [];
 
   const { data: resultData, error } = paymentSchedule && !parsed.isDraft
-    ? await supabase.rpc("create_invoice_with_payment_schedule_atomic", {
+    ? await rpcSupabase.rpc("create_invoice_with_payment_schedule_atomic", {
       p_invoice: invoicePayload,
       p_items: invoiceItems,
       p_schedule: {
@@ -628,7 +628,7 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceE
       p_actor_id: session.profile.id,
       p_idempotency_key: idempotencyKey,
     } as never)
-    : await supabase.rpc("create_invoice_with_issued_number_atomic", {
+    : await rpcSupabase.rpc("create_invoice_with_issued_number_atomic", {
     p_invoice: invoicePayload,
     p_items: invoiceItems,
     p_splits: paymentSplits,
@@ -653,10 +653,10 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceE
 }
 
 export async function issueDraftInvoice(id: string): Promise<InvoiceEntity> {
-  const { supabase, session } = await requireAdminSession();
+  const { rpcSupabase, session } = await requireAdminRpcSession();
   const inv = await getInvoiceById(id);
   if (!inv) throw new Error("Invoice not found.");
-  const { error } = await supabase.rpc("issue_draft_invoice_atomic", {
+  const { error } = await rpcSupabase.rpc("issue_draft_invoice_atomic", {
     p_invoice_id: id,
     p_actor_id: session.profile.id,
   } as never);
@@ -796,7 +796,7 @@ export async function recordInvoicePartPayment(
   _referenceNote?: string,
   options?: { paymentDate?: string; idempotencyKey?: string }
 ): Promise<InvoiceEntity> {
-  const { supabase } = await requireAdminSession();
+  const { rpcSupabase } = await requireAdminRpcSession();
   const inv = await getInvoiceById(invoiceId);
   if (!inv) throw new Error("Invoice not found.");
   if (inv.status === "DRAFT" || inv.status === "CANCELLED" || inv.status === "PAID") {
@@ -807,7 +807,7 @@ export async function recordInvoicePartPayment(
   }
 
   const paymentDate = options?.paymentDate || getBusinessDateString();
-  const { data: paymentId, error } = await supabase.rpc("record_payment_atomic", {
+  const { data: paymentId, error } = await rpcSupabase.rpc("record_payment_atomic", {
     p_invoice_id: invoiceId,
     p_customer_id: inv.customerId,
     p_business_division: inv.businessDivision,
@@ -892,8 +892,8 @@ export async function updateInvoiceDueDate(input: {
 export async function cancelInvoice(id: string, reason: string): Promise<InvoiceEntity> {
   const normalizedReason = reason.trim();
   if (normalizedReason.length < 8) throw new Error("A cancellation reason of at least 8 characters is required.");
-  const { supabase } = await requireAdminSession();
-  const { error } = await supabase.rpc("cancel_invoice_atomic", {
+  const { rpcSupabase } = await requireAdminRpcSession();
+  const { error } = await rpcSupabase.rpc("cancel_invoice_atomic", {
     p_invoice_id: id,
     p_reason: normalizedReason,
   } as never);

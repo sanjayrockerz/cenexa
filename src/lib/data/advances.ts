@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import type { AdvanceOrderEntity, AdvanceInstalmentEntity } from "@/types/admin";
-import { requireAdminSession } from "@/lib/auth/require-admin";
+import { requireAdminRpcSession, requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
 import { selectNextUnpaidAdvanceInstalment } from "@/lib/utils/advance-schedule";
 import { getBusinessDateString, toBusinessTimestampBounds } from "@/lib/admin-controls/date-range";
@@ -290,8 +290,8 @@ export async function createAdvanceOrder(
   input: CreateAdvanceOrderInput
 ): Promise<void> {
   const parsed = createAdvanceOrderSchema.parse(input);
-  const { supabase, session } = await requireAdminSession();
-  const { data, error } = await supabase.rpc("create_advance_order_atomic", {
+  const { rpcSupabase, session } = await requireAdminRpcSession();
+  const { data, error } = await rpcSupabase.rpc("create_advance_order_atomic", {
     p_advance: {
       customer_id: parsed.customerId,
       invoice_id: parsed.invoiceId || null,
@@ -361,8 +361,8 @@ export async function correctDuplicateAdvanceReceipt(input: {
   reason: string;
 }): Promise<void> {
   if (input.reason.trim().length < 12) throw new Error("Enter an audit reason of at least 12 characters.");
-  const { supabase } = await requireAdminSession();
-  const { error } = await supabase.rpc("correct_duplicate_advance_atomic", {
+  const { rpcSupabase } = await requireAdminRpcSession();
+  const { error } = await rpcSupabase.rpc("correct_duplicate_advance_atomic", {
     p_advance_id: input.advanceId,
     p_payment_id: input.paymentId,
     p_reason: input.reason.trim(),
@@ -376,8 +376,8 @@ async function settleAdvanceInstalment(
   paymentMode: "CASH" | "BANK_TRANSFER",
   paymentDate?: string
 ): Promise<string> {
-  const { supabase } = await requireAdminSession();
-  const { data, error } = await supabase.rpc("settle_advance_instalment_atomic", {
+  const { rpcSupabase } = await requireAdminRpcSession();
+  const { data, error } = await rpcSupabase.rpc("settle_advance_instalment_atomic", {
     p_advance_id: advanceId,
     p_instalment_id: instalmentId,
     p_payment_mode: paymentMode,
@@ -394,8 +394,8 @@ export async function allocateAdvanceToInvoice(
   amountPaise: number,
   idempotencyKey?: string
 ): Promise<{ success: boolean; allocationId?: string; error?: string }> {
-  const { session, supabase } = await requireAdminSession();
-  const { data, error } = await supabase.rpc("allocate_advance_to_invoice_atomic", {
+  const { session, rpcSupabase } = await requireAdminRpcSession();
+  const { data, error } = await rpcSupabase.rpc("allocate_advance_to_invoice_atomic", {
     p_advance_id: advanceId,
     p_invoice_id: invoiceId,
     p_amount_paise: amountPaise,
