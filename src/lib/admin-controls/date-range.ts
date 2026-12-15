@@ -28,6 +28,14 @@ function shiftCalendarDays(key: string, amount: number): string {
   return dateKey({ year: shifted.getUTCFullYear(), month: shifted.getUTCMonth() + 1, day: shifted.getUTCDate() });
 }
 
+export function getBusinessDateString(now = new Date()): string {
+  return dateKey(datePartsInBusinessZone(now));
+}
+
+export function addBusinessCalendarDays(key: string, amount: number): string {
+  return shiftCalendarDays(key, amount);
+}
+
 export function normalizeAdminDateRange(
   preset: AdminDatePreset,
   now = new Date(),

@@ -3,9 +3,9 @@
 import { z } from "zod";
 import type { InvoiceEntity, InvoiceItemEntity, SplitPaymentDetail } from "@/types/admin";
 import { requireAdminSession } from "@/lib/auth/require-admin";
-import { COMPANY_PUBLIC_EMAIL } from "@/lib/company-contact";
 import { recordAudit } from "./audit";
-import { toBusinessTimestampBounds } from "@/lib/admin-controls/date-range";
+import { addBusinessCalendarDays, getBusinessDateString, toBusinessTimestampBounds } from "@/lib/admin-controls/date-range";
+import { getInvoiceRpcUnavailableMessage } from "@/lib/admin-controls/invoice-rpc-errors";
 
 const invoiceItemSchema = z
   .object({
@@ -56,6 +56,19 @@ const createInvoiceSchema = z.object({
   confirmSplitPayments: z.boolean().optional().default(false),
   advanceAppliedPaise: z.number().int().nonnegative().optional(),
   advanceId: z.string().uuid().optional(),
+  paymentSchedule: z.object({
+    arrangement: z.enum(["FULL", "PARTIAL", "INSTALMENTS"]),
+    advanceAmountPaise: z.number().int().nonnegative().default(0),
+    advanceDueDate: z.string().optional(),
+    advanceReceived: z.boolean().default(false),
+    advancePaymentMode: z.enum(["BANK_TRANSFER", "CASH"]).optional(),
+    advancePaymentDate: z.string().optional(),
+    advancePaymentReference: z.string().max(200).optional(),
+    instalments: z.array(z.object({
+      amountPaise: z.number().int().positive(),
+      dueDate: z.string().min(1),
+    })).max(36).default([]),
+  }).optional(),
   isDraft: z.boolean().optional(),
   notes: z.string().optional(),
 });
@@ -442,7 +455,7 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceE
           .join(", ") ||
         ""
     ),
-    email: COMPANY_PUBLIC_EMAIL,
+    email: String(agRow.email || agRow.billing_email || agRow.support_email || ""),
     phone: String(agRow.phone || ""),
     gstin: String(agRow.gstin || ""),
     bankAccountHolder: String(agRow.bank_account_holder || ""),
@@ -512,6 +525,31 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceE
 
   const totalPaise = taxablePaise + totalTaxPaise;
 
+  const paymentSchedule = parsed.paymentSchedule;
+  if (paymentSchedule) {
+    if (parsed.isDraft) throw new Error("Payment schedules are created only when the invoice is issued.");
+    const expectedAdvance = paymentSchedule.advanceAmountPaise;
+    if (paymentSchedule.arrangement === "PARTIAL" && (expectedAdvance <= 0 || expectedAdvance >= totalPaise)) {
+      throw new Error("Partial payment requires an expected advance below the invoice total.");
+    }
+    if (paymentSchedule.arrangement === "FULL" && (expectedAdvance !== 0 || paymentSchedule.instalments.length > 0)) {
+      throw new Error("Full payment does not accept an advance or instalment schedule.");
+    }
+    if (paymentSchedule.arrangement === "PARTIAL" && paymentSchedule.instalments.length > 0) {
+      throw new Error("Partial payment does not accept an EMI schedule.");
+    }
+    if (paymentSchedule.arrangement === "INSTALMENTS") {
+      if (expectedAdvance < 0 || expectedAdvance >= totalPaise) throw new Error("Expected advance must be less than the invoice total.");
+      if (paymentSchedule.instalments.length < 2) throw new Error("Choose at least two remaining instalments.");
+      if (paymentSchedule.instalments.reduce((sum, row) => sum + row.amountPaise, 0) !== totalPaise - expectedAdvance) {
+        throw new Error("Instalment amounts must add up exactly to the remaining invoice balance.");
+      }
+    }
+    if (paymentSchedule.advanceReceived && (!expectedAdvance || !paymentSchedule.advancePaymentMode || !paymentSchedule.advancePaymentDate)) {
+      throw new Error("Choose the payment method and date for the advance received.");
+    }
+  }
+
   // R7 Financial Integrity:
   // Selecting a payment mode or applying an advance NEVER creates a fake cash payment row.
   // Cash collections are recorded strictly via recordPayment().
@@ -519,8 +557,8 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceE
   if (advanceApplied > totalPaise) throw new Error("Advance allocation cannot exceed the invoice total.");
   if (advanceApplied > 0 && !parsed.advanceId) throw new Error("Select the actual advance order used for this invoice allocation.");
 
-  const { data: resultData, error } = await supabase.rpc("create_invoice_with_issued_number_atomic", {
-    p_invoice: {
+  const idempotencyKey = parsed.idempotencyKey || crypto.randomUUID();
+  const invoicePayload = {
       invoice_number: "assigned atomically by the database",
       customer_id: parsed.customerId,
       project_id: parsed.projectId || null,
@@ -551,8 +589,8 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceE
       advance_applied_paise: advanceApplied,
       is_draft: Boolean(parsed.isDraft),
       confirm_split_payments: Boolean(parsed.confirmSplitPayments),
-    },
-    p_items: computedItems.map((i) => ({
+  };
+  const invoiceItems = computedItems.map((i) => ({
       service_id: i.serviceId || null,
       occurrence_id: i.occurrenceId || null,
       description: i.description,
@@ -565,17 +603,45 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceE
       discount_value: i.discountValue ?? 0,
       discount_paise: i.discountPaise || 0,
       amount_paise: i.amountPaise,
-    })),
-    p_splits: parsed.splitDetails?.map((split) => ({
+  }));
+  const paymentSplits = parsed.splitDetails?.map((split) => ({
       amount_paise: split.amountPaise,
       mode: split.mode,
       payment_date: split.paymentDate || parsed.issueDate,
       reference: split.reference || null,
-    })) || [],
+  })) || [];
+
+  const { data: resultData, error } = paymentSchedule && !parsed.isDraft
+    ? await supabase.rpc("create_invoice_with_payment_schedule_atomic", {
+      p_invoice: invoicePayload,
+      p_items: invoiceItems,
+      p_schedule: {
+        arrangement: paymentSchedule.arrangement,
+        advance_amount_paise: paymentSchedule.advanceAmountPaise,
+        advance_due_date: paymentSchedule.advanceDueDate || parsed.issueDate,
+        advance_received: paymentSchedule.advanceReceived,
+        advance_payment_mode: paymentSchedule.advancePaymentMode || null,
+        advance_payment_date: paymentSchedule.advancePaymentDate || null,
+        advance_payment_reference: paymentSchedule.advancePaymentReference || null,
+        instalments: paymentSchedule.instalments.map((row) => ({ amount_paise: row.amountPaise, due_date: row.dueDate })),
+      },
+      p_actor_id: session.profile.id,
+      p_idempotency_key: idempotencyKey,
+    } as never)
+    : await supabase.rpc("create_invoice_with_issued_number_atomic", {
+    p_invoice: invoicePayload,
+    p_items: invoiceItems,
+    p_splits: paymentSplits,
     p_advance_id: parsed.advanceId || null,
     p_actor_id: session.profile.id,
-    p_idempotency_key: parsed.idempotencyKey || crypto.randomUUID(),
+    p_idempotency_key: idempotencyKey,
   } as never);
+  const unavailableMessage = getInvoiceRpcUnavailableMessage(
+    error?.code,
+    error?.message,
+    Boolean(paymentSchedule && !parsed.isDraft),
+  );
+  if (unavailableMessage) throw new Error(unavailableMessage);
   if (error || !resultData) throw new Error(`Failed to create invoice atomically: ${error?.message || "Unknown error"}`);
   const result = resultData as { invoice_id?: string; replayed?: boolean };
   const invoiceId = result.invoice_id;
@@ -740,7 +806,7 @@ export async function recordInvoicePartPayment(
     throw new Error("Invalid payment amount: must be positive and not exceed invoice balance.");
   }
 
-  const paymentDate = options?.paymentDate || new Date().toISOString().slice(0, 10);
+  const paymentDate = options?.paymentDate || getBusinessDateString();
   const { data: paymentId, error } = await supabase.rpc("record_payment_atomic", {
     p_invoice_id: invoiceId,
     p_customer_id: inv.customerId,
@@ -784,7 +850,7 @@ export async function updateInvoiceDueDate(input: {
     throw new Error(`Cannot edit due date for a ${inv.status} invoice.`);
   }
 
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = getBusinessDateString();
   let nextStatus = inv.status;
   if (inv.status !== "DRAFT") {
     if (input.newDueDate < todayStr && inv.balancePaise > 0) {
@@ -858,8 +924,8 @@ export async function duplicateInvoiceToDraft(id: string): Promise<InvoiceEntity
     gstEnabled: inv.gstEnabled,
     gstType: inv.gstType,
     gstRatePercent: inv.gstRatePercent ?? 18,
-    issueDate: new Date().toISOString().split("T")[0],
-    dueDate: new Date(Date.now() + 15 * 86400000).toISOString().split("T")[0],
+    issueDate: getBusinessDateString(),
+    dueDate: addBusinessCalendarDays(getBusinessDateString(), 15),
     isDraft: true,
     notes: inv.notes,
   });
