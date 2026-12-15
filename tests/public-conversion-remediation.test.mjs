@@ -8,7 +8,7 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
 
-  await page.goto(`${base}/careers`, { waitUntil: 'networkidle', timeout: 45000 });
+  await page.goto(`${base}/careers`, { waitUntil: 'domcontentloaded', timeout: 45000 });
   assert.equal(await page.getByRole('heading', { name: 'Build real projects. Grow your career.' }).count(), 1);
   assert.equal(await page.getByRole('heading', { name: 'Find your internship track' }).count(), 1);
   assert.equal(await page.getByRole('heading', { name: 'Application details' }).count(), 1);
@@ -44,7 +44,7 @@ try {
   assert.ok(decodeURIComponent(internshipWa).includes('APP-2026-SYNTHETIC-001'));
   await page.unroute('**/api/public/internships');
 
-  await page.goto(`${base}/contact`, { waitUntil: 'networkidle', timeout: 45000 });
+  await page.goto(`${base}/contact`, { waitUntil: 'domcontentloaded', timeout: 45000 });
   assert.equal(await page.getByText('cenexasystems@gmail.com').count() > 0, true);
   const generalWa = await page.locator('a[aria-label="Chat with Cenexa Systems on WhatsApp"]').first().getAttribute('href');
   assert.ok(decodeURIComponent(generalWa).includes("I'm interested in exploring your technology and digital solutions"));
@@ -57,12 +57,12 @@ try {
     ['digital-marketing', 'Facebook and Instagram advertising'],
   ];
   for (const [slug, expectedText] of serviceSamples) {
-    await page.goto(`${base}/services/${slug}`, { waitUntil: 'networkidle', timeout: 45000 });
+    await page.goto(`${base}/services/${slug}`, { waitUntil: 'domcontentloaded', timeout: 45000 });
     const serviceWa = await page.getByRole('link', { name: 'Ask on WhatsApp' }).getAttribute('href');
     assert.ok(serviceWa.includes('wa.me/919994981576'));
     assert.ok(decodeURIComponent(serviceWa).includes(expectedText), `${slug} message must describe the selected service`);
   }
-  await page.goto(`${base}/contact`, { waitUntil: 'networkidle', timeout: 45000 });
+  await page.goto(`${base}/contact`, { waitUntil: 'domcontentloaded', timeout: 45000 });
   await page.getByPlaceholder('Your name').fill('UI Synthetic Enquiry');
   await page.getByPlaceholder('name@company.com').fill('enquiry@example.com');
   await page.getByPlaceholder('Phone number').fill('9999999999');
