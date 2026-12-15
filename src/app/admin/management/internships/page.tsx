@@ -8,7 +8,6 @@ import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
 import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
 import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
 import { downloadReport, type ReportFormat } from "@/lib/admin-controls/report-export";
-import { displayLabel } from "@/lib/admin-controls/display-labels";
 import {
   getInternshipPage,
   getInternshipsForExport,
@@ -18,7 +17,7 @@ import {
   type InternshipApplicationEntity,
   type InternshipStatus,
 } from "@/lib/data/internships";
-import { CheckCircle2, UserCheck, X, FileText, Star, Loader2, AlertCircle, Upload, Download } from "lucide-react";
+import { CheckCircle2, X, FileText, Star, Loader2, AlertCircle, Upload, Download } from "lucide-react";
 
 export default function InternshipsPage() {
   const [applicants, setApplicants] = useState<InternshipApplicationEntity[]>([]);
@@ -26,6 +25,7 @@ export default function InternshipsPage() {
   const [error, setError] = useState<string | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [stageFilter, setStageFilter] = useState<"ALL" | InternshipStatus>("ALL");
+  const [trackFilter, setTrackFilter] = useState("ALL");
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [datePreset, setDatePreset] = useState<AdminDatePreset>("ALL");
@@ -109,7 +109,7 @@ export default function InternshipsPage() {
     setLoading(true);
     setListError(null);
     try {
-      const result = await getInternshipPage({ query: debouncedQuery, status: stageFilter, dateFrom: dateRange.range.from, dateTo: dateRange.range.to, page, limit: 20 });
+      const result = await getInternshipPage({ query: debouncedQuery, status: stageFilter, track: trackFilter === "ALL" ? undefined : trackFilter, dateFrom: dateRange.range.from, dateTo: dateRange.range.to, page, limit: 20 });
       if (request !== listRequest.current) return;
       if (page > result.totalPages) { setPage(result.totalPages); return; }
       setApplicants(result.applicants); setTotal(result.total); setTotalPages(result.totalPages);
@@ -122,9 +122,10 @@ export default function InternshipsPage() {
 
   useAdminRefresh(loadData);
   useEffect(() => { const timer = window.setTimeout(() => setDebouncedQuery(query), 300); return () => window.clearTimeout(timer); }, [query]);
-  useEffect(() => { void loadData(); return () => { listRequest.current += 1; }; }, [query, debouncedQuery, stageFilter, dateRange, page]);
+  useEffect(() => { void loadData(); return () => { listRequest.current += 1; }; }, [query, debouncedQuery, stageFilter, trackFilter, dateRange, page]);
 
   const handleStatusChange = async (id: string, newStatus: InternshipStatus) => {
+    if ((newStatus === "SELECTED" || newStatus === "REJECTED") && !window.confirm(`Confirm marking this application ${newStatus.toLowerCase()}?`)) return;
     setSavingId(id);
     setError(null);
     try {
@@ -194,13 +195,14 @@ export default function InternshipsPage() {
   const filteredApplicants = loading || searchPending || listError ? [] : applicants;
 
   const selectedCount = filteredApplicants.filter((a) => a.status === "SELECTED").length;
-  const interviewCount = filteredApplicants.filter((a) => a.status === "INTERVIEW").length;
-  const shortlistedCount = filteredApplicants.filter((a) => a.status === "SHORTLISTED").length;
+  const rejectedCount = filteredApplicants.filter((a) => a.status === "REJECTED").length;
+  const pendingCount = filteredApplicants.filter((a) => a.status !== "SELECTED" && a.status !== "REJECTED").length;
+  const applicationStatusLabel = (status: InternshipStatus) => status === "SELECTED" ? "Selected" : status === "REJECTED" ? "Rejected" : "Pending";
   const exportApplications = (format: ReportFormat) => { void (async () => {
     if (dateRange.error) { setListError(dateRange.error); return; }
     try {
-      const rows = await getInternshipsForExport({ query, status: stageFilter, dateFrom: dateRange.range.from, dateTo: dateRange.range.to });
-      await downloadReport("cenexa-internship-applications.csv", [["Application", "Applicant", "Role", "College", "Phone", "Email", "Applied", "Status"], ...rows.map((item) => [item.applicationCode, item.fullName, item.roleApplied, item.college, item.phone, item.email, item.appliedDate, displayLabel(item.status)])], format);
+      const rows = await getInternshipsForExport({ query, status: stageFilter, track: trackFilter === "ALL" ? undefined : trackFilter, dateFrom: dateRange.range.from, dateTo: dateRange.range.to });
+      await downloadReport("cenexa-internship-applications.csv", [["Application", "Applicant", "Role", "College", "Phone", "Email", "Applied", "Status"], ...rows.map((item) => [item.applicationCode, item.fullName, item.roleApplied, item.college, item.phone, item.email, item.appliedDate, applicationStatusLabel(item.status)])], format);
     } catch (err) { setListError(err instanceof Error ? err.message : "Unable to export applications."); }
   })(); };
 
@@ -213,8 +215,8 @@ export default function InternshipsPage() {
       onPrimaryAction={() => setIsAddOpen(true)}
       stats={[
         { label: "Matching Applicants", value: loading || listError || searchPending ? "—" : String(total), change: "Across all pages" },
-        { label: "Shortlisted", value: loading || listError || searchPending ? "—" : String(shortlistedCount), change: "On this page" },
-        { label: "In Interview", value: loading || listError || searchPending ? "—" : String(interviewCount), change: "On this page" },
+        { label: "Pending", value: loading || listError || searchPending ? "—" : String(pendingCount), change: "On this page" },
+        { label: "Rejected", value: loading || listError || searchPending ? "—" : String(rejectedCount), change: "On this page" },
         { label: "Selected", value: loading || listError || searchPending ? "—" : String(selectedCount), change: "On this page" },
       ]}
     >
@@ -231,10 +233,11 @@ export default function InternshipsPage() {
           search={query} onSearchChange={(value) => { if (value !== query) { listRequest.current += 1; setLoading(true); } setQuery(value); setPage(1); }} searchPlaceholder="Search applicant, application, role, college or contact…"
           datePreset={datePreset} onDatePresetChange={(value) => { setDatePreset(value); setPage(1); }} dateFrom={dateFrom} dateTo={dateTo}
           onDateFromChange={(value) => { setDateFrom(value); setPage(1); }} onDateToChange={(value) => { setDateTo(value); setPage(1); }}
-          status={stageFilter} statuses={(["NEW", "SHORTLISTED", "INTERVIEW", "SELECTED", "REJECTED"] as const).map((value) => ({ value, label: displayLabel(value) }))}
+          status={stageFilter} statuses={[{ value: "NEW", label: "Pending" }, { value: "SELECTED", label: "Selected" }, { value: "REJECTED", label: "Rejected" }]}
           onStatusChange={(value) => { setStageFilter(value as typeof stageFilter); setPage(1); }}
-          onClear={() => { setQuery(""); setStageFilter("ALL"); setDatePreset("ALL"); setDateFrom(""); setDateTo(""); setPage(1); }} onExport={exportApplications}
+          onClear={() => { setQuery(""); setStageFilter("ALL"); setTrackFilter("ALL"); setDatePreset("ALL"); setDateFrom(""); setDateTo(""); setPage(1); }} onExport={exportApplications}
         />
+        <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600">Track<select aria-label="Filter applications by internship track" value={trackFilter} onChange={(event) => { setTrackFilter(event.target.value); setPage(1); }} className="min-h-8 bg-transparent font-semibold text-slate-800 outline-none"><option value="ALL">All tracks</option><option value="Full Stack Web Development">Full Stack Web Development</option><option value="Meta Ads Management">Meta Ads Management</option><option value="AI Automation">AI Automation</option></select></label>
         <p className="text-xs text-slate-500">Dates refer to the application date.</p>
 
         {/* Applicants Table */}
@@ -269,6 +272,7 @@ export default function InternshipsPage() {
                       <td className="py-3.5 px-4">
                         <p className="font-bold text-[#0B1F40]">{a.fullName}</p>
                         <p className="text-[11px] text-slate-400">{a.email}</p>
+                        <p className="text-[10px] text-slate-500">{a.applicationCode}</p>
                       </td>
                       <td className="py-3.5 px-4">
                         <p className="font-semibold text-slate-800">{a.roleApplied}</p>
@@ -281,16 +285,12 @@ export default function InternshipsPage() {
                           className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
                             a.status === "SELECTED"
                               ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                              : a.status === "INTERVIEW"
-                              ? "bg-blue-50 text-[#124BFF] border border-blue-200"
-                              : a.status === "SHORTLISTED"
-                              ? "bg-amber-50 text-amber-700 border border-amber-200"
                               : a.status === "REJECTED"
                               ? "bg-rose-50 text-rose-700 border border-rose-200"
                               : "bg-slate-100 text-slate-600"
                           }`}
                         >
-                          {a.status}
+                          {applicationStatusLabel(a.status)}
                         </span>
                       </td>
                       <td className="py-3.5 px-4 text-right space-x-2">
@@ -512,8 +512,8 @@ export default function InternshipsPage() {
 
               <div className="space-y-2 pt-3 border-t border-slate-100">
                 <h4 className="font-bold text-slate-700">Pipeline Stage Actions</h4>
-                <div className="grid grid-cols-2 gap-2">
-                  {(["SHORTLISTED", "INTERVIEW", "SELECTED", "REJECTED"] as InternshipStatus[]).map((st) => (
+                <div className="grid grid-cols-3 gap-2">
+                  {(["NEW", "SELECTED", "REJECTED"] as InternshipStatus[]).map((st) => (
                     <button
                       key={st}
                       type="button"
@@ -526,8 +526,7 @@ export default function InternshipsPage() {
                       }`}
                     >
                       {st === "SELECTED" && <CheckCircle2 size={13} />}
-                      {st === "INTERVIEW" && <UserCheck size={13} />}
-                      {st}
+                        {applicationStatusLabel(st)}
                     </button>
                   ))}
                 </div>

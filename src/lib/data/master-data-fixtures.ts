@@ -1239,7 +1239,7 @@ export const INITIAL_WEBSITE_SETTINGS = {
   id: "00000000-0000-0000-0000-000000000001",
   whatsappNumber: "9994981576",
   whatsappCountryCode: "+91",
-  officialContactEmail: "contact@cenexasystems.com",
+  officialContactEmail: "cenexasystems@gmail.com",
   officialPhone: "+91 9994981576",
   socialLinks: {
     linkedin: "https://linkedin.com/company/cenexasystems",

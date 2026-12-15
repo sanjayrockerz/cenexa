@@ -8,7 +8,7 @@ import { services } from "@/data/site";
 import { Logo } from "./ui";
 import { WhatsAppIcon } from "./landing/shared";
 import { useWhatsAppNumber } from "./use-whatsapp-number";
-import { buildWhatsAppUrl } from "@/lib/whatsapp";
+import { buildWhatsAppUrl, GENERAL_PUBLIC_WHATSAPP_MESSAGE } from "@/lib/whatsapp";
 
 const mainLinks = [["Home", "/"], ["Industries", "/industries"], ["About", "/about"], ["Internships", "/careers"]] as const;
 const expandedLinks = [
@@ -56,7 +56,7 @@ export function CenexaHeader() {
       </div>
       <div className="corporate-header__actions">
         <Link className="cx-button cx-button--primary header-consultation" href="/contact">Get a Free Consultation</Link>
-        <a className="corporate-whatsapp" href={buildWhatsAppUrl("Hello Cenexa Systems, I would like to discuss your services and request a consultation.", whatsappNumber)} target="_blank" rel="noopener noreferrer" aria-label="Chat on WhatsApp with Cenexa Systems"><WhatsAppIcon /></a>
+        <a className="corporate-whatsapp" href={buildWhatsAppUrl(GENERAL_PUBLIC_WHATSAPP_MESSAGE, whatsappNumber)} target="_blank" rel="noopener noreferrer" aria-label="Chat on WhatsApp with Cenexa Systems"><WhatsAppIcon /></a>
       </div>
     </nav>
     {open === "navigation" && <nav id="expanded-navigation" className="corporate-expanded-menu" aria-label="Expanded navigation">

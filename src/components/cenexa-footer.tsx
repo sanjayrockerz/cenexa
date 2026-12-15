@@ -5,7 +5,8 @@ import Link from "next/link";
 import { MessageCircle } from "lucide-react";
 import { Logo } from "./ui";
 import { useWhatsAppNumber } from "./use-whatsapp-number";
-import { buildWhatsAppUrl } from "@/lib/whatsapp";
+import { buildWhatsAppUrl, GENERAL_PUBLIC_WHATSAPP_MESSAGE } from "@/lib/whatsapp";
+import { COMPANY_PUBLIC_EMAIL } from "@/lib/company-contact";
 import { getPublicSettings } from "@/lib/public-settings-client";
 
 const footerServices = [
@@ -81,7 +82,7 @@ export function CenexaFooter() {
     (item) => item.name !== "Instagram" || instagramVisible
   );
 
-  const whatsappUrl = buildWhatsAppUrl("Hello Cenexa Systems, I would like to discuss a project with your team.", whatsappNumber);
+  const whatsappUrl = buildWhatsAppUrl(GENERAL_PUBLIC_WHATSAPP_MESSAGE, whatsappNumber);
 
   return (
     <footer className="corporate-footer bg-[#071529] text-slate-300 border-t border-slate-800/80" data-reference-section="09">
@@ -95,6 +96,7 @@ export function CenexaFooter() {
             <p className="text-sm text-slate-300 leading-relaxed max-w-xs">
               Cenexa Systems. Websites, software, AI and digital marketing for growing businesses worldwide.
             </p>
+            <a href={`mailto:${COMPANY_PUBLIC_EMAIL}`} className="text-sm text-slate-300 transition-colors hover:text-white">{COMPANY_PUBLIC_EMAIL}</a>
             <div className="pt-1">
               <a
                 href={whatsappUrl}

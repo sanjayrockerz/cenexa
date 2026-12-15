@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAdminApiRequest } from "@/lib/auth/verify-admin-api";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { COMPANY_PUBLIC_EMAIL } from "@/lib/company-contact";
 import { generateAgreementPdf } from "@/lib/pdf/agreement-pdf";
 import { fetchCompanyLogoBytes } from "@/lib/pdf/logo-helper";
 
@@ -96,7 +97,7 @@ export async function GET(
       companyName: String(s.company_name || s.agency_name || "Cenexa Systems"),
       legalName: s.legal_name ? String(s.legal_name) : undefined,
       companyAddress: compAddress || undefined,
-      companyEmail: s.billing_email ? String(s.billing_email) : s.support_email ? String(s.support_email) : undefined,
+      companyEmail: COMPANY_PUBLIC_EMAIL,
       companyPhone: s.phone ? String(s.phone) : undefined,
       companyGstin: s.gstin ? String(s.gstin) : undefined,
       customerName: String(c.company_name || "Customer"),

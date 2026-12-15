@@ -84,10 +84,14 @@ export async function getInquiries(): Promise<InquiryEntity[]> {
 }
 
 export async function createInquiry(input: {
+  submissionId: string;
   fullName: string;
   companyName?: string;
   phone: string;
-  email?: string;
+  email: string;
+  country: string;
+  budgetRange?: string;
+  services: string[];
   serviceInterest: string;
   message?: string;
 }): Promise<InquiryEntity> {
@@ -96,14 +100,24 @@ export async function createInquiry(input: {
     throw new Error("Database unavailable: cannot store inquiry.");
   }
 
+  const { data: existing } = await supabase
+    .from("customer_inquiries")
+    .select("*")
+    .eq("id", input.submissionId)
+    .maybeSingle();
+  if (existing) return mapInquiry(existing as Record<string, unknown>);
+
   const { data, error } = await supabase
     .from("customer_inquiries")
     .insert({
+      id: input.submissionId,
       name: input.fullName,
       business_name: input.companyName || null,
       phone: input.phone,
-      email: input.email || "",
-      services: [input.serviceInterest],
+      email: input.email,
+      country: input.country,
+      budget_range: input.budgetRange || null,
+      services: input.services,
       message: input.message || null,
       status: "NEW",
     } as never)
@@ -111,21 +125,14 @@ export async function createInquiry(input: {
     .single();
 
   if (error || !data) {
+    if (error?.code === "23505") {
+      const { data: duplicate } = await supabase.from("customer_inquiries").select("*").eq("id", input.submissionId).maybeSingle();
+      if (duplicate) return mapInquiry(duplicate as Record<string, unknown>);
+    }
     throw new Error(error?.message || "Failed to save inquiry.");
   }
 
-  const r = data as Record<string, unknown>;
-  return {
-    id: String(r.id),
-    name: String(r.name || input.fullName),
-    businessName: r.business_name ? String(r.business_name) : undefined,
-    phone: String(r.phone),
-    email: String(r.email || ""),
-    services: Array.isArray(r.services) ? r.services.map(String) : [input.serviceInterest],
-    message: r.message ? String(r.message) : undefined,
-    status: String(r.status || "NEW") as InquiryEntity["status"],
-    createdAt: String(r.created_at),
-  };
+  return mapInquiry(data as Record<string, unknown>);
 }
 
 export async function convertInquiryToLead(inquiryId: string): Promise<LeadEntity | null> {

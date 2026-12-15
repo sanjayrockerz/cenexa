@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { CorporatePage } from "@/components/corporate-page";
 import { PageHero } from "@/components/site-primitives";
+import { COMPANY_PUBLIC_EMAIL } from "@/lib/company-contact";
 
 export const metadata: Metadata = {
   title: "Privacy Policy | Cenexa Systems",
@@ -58,7 +59,7 @@ export default function PrivacyPage() {
             <div className="mt-2 p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
               <strong className="block text-slate-900">Cenexa Systems</strong>
               <p>Main Office: No. 24/25, Anna Street, Madhavaram, Chennai - 600060, Tamil Nadu, India</p>
-              <p>Email: <a href="mailto:contact@cenexasystems.com" className="text-[#175cff] font-semibold">contact@cenexasystems.com</a></p>
+              <p>Email: <a href={`mailto:${COMPANY_PUBLIC_EMAIL}`} className="text-[#175cff] font-semibold">{COMPANY_PUBLIC_EMAIL}</a></p>
               <p>WhatsApp: +91 99949 81576</p>
             </div>
           </div>

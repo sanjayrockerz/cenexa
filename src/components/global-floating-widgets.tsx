@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowUp, Check, Settings2, Shield, X } from "lucide-react";
 import { useWhatsAppNumber } from "./use-whatsapp-number";
-import { buildWhatsAppUrl } from "@/lib/whatsapp";
+import { buildWhatsAppUrl, GENERAL_PUBLIC_WHATSAPP_MESSAGE } from "@/lib/whatsapp";
 
 interface CookiePreferences {
   essential: boolean;
@@ -28,7 +28,7 @@ export function GlobalFloatingWidgets() {
   const [preferences, setPreferences] = useState<CookiePreferences>(DEFAULT_PREFERENCES);
 
   // WhatsApp redirection link with client's exact prefilled message
-  const whatsappUrl = buildWhatsAppUrl("Hello Cenexa Systems, I would like to ask about your services.", whatsappNumber);
+  const whatsappUrl = buildWhatsAppUrl(GENERAL_PUBLIC_WHATSAPP_MESSAGE, whatsappNumber);
 
   // 1. Scroll listener for Back to Top (appear only after scrolling > 300px)
   useEffect(() => {

@@ -803,7 +803,7 @@ export interface WebsitePublicSettingsEntity {
   id: string;
   whatsappNumber: string; // e.g. "9994981576"
   whatsappCountryCode: string; // e.g. "+91"
-  officialContactEmail: string; // e.g. "contact@cenexasystems.com"
+  officialContactEmail: string; // Public contact email for Cenexa Systems
   officialPhone: string; // e.g. "+91 9994981576"
   socialLinks: {
     linkedin?: string;

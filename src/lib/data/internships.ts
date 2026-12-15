@@ -42,6 +42,7 @@ export type CreateInternshipApplicationInput = z.infer<typeof createApplicantSch
 
 const internshipListSchema = z.object({
   query: z.string().max(200).optional(), status: z.enum(["ALL", "NEW", "SHORTLISTED", "INTERVIEW", "SELECTED", "REJECTED"]).optional(),
+  track: z.string().max(100).optional(),
   dateFrom: z.string().optional(), dateTo: z.string().optional(),
   page: z.number().int().min(1).max(100000).optional(), limit: z.number().int().min(1).max(200).optional(),
 });
@@ -61,6 +62,7 @@ export async function getInternshipPage(input: InternshipListOptions = {}): Prom
   if (raw && !search) return { applicants: [], total: 0, totalPages: 1 };
   let query = supabase.from("internship_applications").select("*", { count: "exact" }).order("applied_date", { ascending: false }).order("created_at", { ascending: false }).order("id", { ascending: false });
   if (options.status && options.status !== "ALL") query = query.eq("status", options.status);
+  if (options.track) query = query.eq("role_applied", options.track);
   if (options.dateFrom) query = query.gte("applied_date", options.dateFrom);
   if (options.dateTo) query = query.lte("applied_date", options.dateTo);
   if (search) {

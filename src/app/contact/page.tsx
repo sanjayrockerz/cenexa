@@ -3,7 +3,8 @@ import { Mail, Phone, MessageSquare, MapPin, Building2 } from "lucide-react";
 import { CorporatePage } from "@/components/corporate-page";
 import { ConsultationForm } from "@/components/consultation-form";
 import { getWebsitePublicSettings } from "@/lib/data/website-content";
-import { buildWhatsAppUrl, configuredWhatsAppNumber } from "@/lib/whatsapp";
+import { buildWhatsAppUrl, configuredWhatsAppNumber, GENERAL_PUBLIC_WHATSAPP_MESSAGE } from "@/lib/whatsapp";
+import { COMPANY_PUBLIC_EMAIL } from "@/lib/company-contact";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +16,8 @@ export const metadata: Metadata = {
 
 export default async function ContactPage() {
   const settings = await getWebsitePublicSettings();
-  const whatsappUrl = buildWhatsAppUrl("Hello Cenexa Systems, I would like to discuss my project requirements and arrange a consultation.", configuredWhatsAppNumber(settings.whatsappCountryCode, settings.whatsappNumber));
+  const companyEmail = settings.officialContactEmail || COMPANY_PUBLIC_EMAIL;
+  const whatsappUrl = buildWhatsAppUrl(GENERAL_PUBLIC_WHATSAPP_MESSAGE, configuredWhatsAppNumber(settings.whatsappCountryCode, settings.whatsappNumber));
 
   return (
     <CorporatePage>
@@ -44,7 +46,7 @@ export default async function ContactPage() {
                 <div className="space-y-3">
                   {/* Email Card */}
                   <a
-                    href="mailto:contact@cenexasystems.com"
+                    href={`mailto:${companyEmail}`}
                     className="contact-card-box group"
                     aria-label="Send email to Cenexa Systems"
                   >
@@ -56,7 +58,7 @@ export default async function ContactPage() {
                         Email us
                       </strong>
                       <span className="text-xs text-slate-500">
-                        contact@cenexasystems.com
+                        {companyEmail}
                       </span>
                     </div>
                   </a>

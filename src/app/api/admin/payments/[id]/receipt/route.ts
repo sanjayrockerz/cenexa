@@ -4,6 +4,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { verifyAdminApiRequest } from "@/lib/auth/verify-admin-api";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { COMPANY_PUBLIC_EMAIL } from "@/lib/company-contact";
 import { fetchCompanyLogoBytes } from "@/lib/pdf/logo-helper";
 import { generatePaymentReceiptPdf } from "@/lib/pdf/payment-receipt-pdf";
 
@@ -47,7 +48,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
       companyName: String(cfg.company_name || cfg.agency_name || "Cenexa Systems"),
       legalName: cfg.legal_name ? String(cfg.legal_name) : undefined,
       companyAddress: companyAddress || undefined,
-      companyEmail: cfg.billing_email ? String(cfg.billing_email) : cfg.support_email ? String(cfg.support_email) : undefined,
+      companyEmail: COMPANY_PUBLIC_EMAIL,
       companyPhone: cfg.phone ? String(cfg.phone) : undefined,
       companyGstin: cfg.gstin ? String(cfg.gstin) : undefined,
       bankName: cfg.bank_name ? String(cfg.bank_name) : undefined,

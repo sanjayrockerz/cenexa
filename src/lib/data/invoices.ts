@@ -3,6 +3,7 @@
 import { z } from "zod";
 import type { InvoiceEntity, InvoiceItemEntity, SplitPaymentDetail } from "@/types/admin";
 import { requireAdminSession } from "@/lib/auth/require-admin";
+import { COMPANY_PUBLIC_EMAIL } from "@/lib/company-contact";
 import { recordAudit } from "./audit";
 import { toBusinessTimestampBounds } from "@/lib/admin-controls/date-range";
 
@@ -441,7 +442,7 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceE
           .join(", ") ||
         ""
     ),
-    email: String(agRow.email || agRow.billing_email || agRow.support_email || ""),
+    email: COMPANY_PUBLIC_EMAIL,
     phone: String(agRow.phone || ""),
     gstin: String(agRow.gstin || ""),
     bankAccountHolder: String(agRow.bank_account_holder || ""),

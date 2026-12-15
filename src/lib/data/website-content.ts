@@ -9,6 +9,7 @@ import type {
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
+import { COMPANY_PUBLIC_EMAIL } from "@/lib/company-contact";
 
 export interface ReviewFilters {
   status?: WebsiteContentStatus | "ALL";
@@ -68,11 +69,12 @@ function mapVideoRow(r: Record<string, unknown>): VideoTestimonialEntity {
 }
 
 function mapSettingsRow(r: Record<string, unknown>): WebsitePublicSettingsEntity {
+  const configuredEmail = String(r.official_contact_email || "").trim();
   return {
     id: String(r.id),
     whatsappNumber: String(r.whatsapp_number || "9994981576"),
     whatsappCountryCode: String(r.whatsapp_country_code || "+91"),
-    officialContactEmail: String(r.official_contact_email || "contact@cenexasystems.com"),
+    officialContactEmail: !configuredEmail || configuredEmail === "contact@cenexasystems.com" ? COMPANY_PUBLIC_EMAIL : configuredEmail,
     officialPhone: String(r.official_phone || "+91 99949 81576"),
     socialLinks: (r.social_links as WebsitePublicSettingsEntity["socialLinks"]) || {},
     careersJobFormUrl: String(r.careers_job_form_url || ""),

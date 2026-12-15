@@ -1,14 +1,18 @@
 import Link from "next/link";
-import { ArrowRight, CheckCircle2 } from "lucide-react";
+import { ArrowRight, CheckCircle2, MessageCircle } from "lucide-react";
 import { serviceDetails, type ServiceSlug } from "@/data/website-content";
 import { serviceHeroVisuals } from "@/data/visual-assets";
 import { WEBSITE_PORTFOLIO_PROJECTS } from "@/data/portfolio-projects";
 import { WebsiteProjectCard } from "./portfolio/website-project-card";
 import { ConsultationCta, PageHero, SectionHeading, ServiceFeatureGrid, TrustNote } from "./site-primitives";
 import { CorporatePage } from "./corporate-page";
+import { getWebsitePublicSettings } from "@/lib/data/website-content";
+import { buildWhatsAppUrl, configuredWhatsAppNumber, SERVICE_WHATSAPP_MESSAGES } from "@/lib/whatsapp";
 
-export function ServicePage({ slug }: { slug: ServiceSlug }) {
+export async function ServicePage({ slug }: { slug: ServiceSlug }) {
   const service = serviceDetails[slug];
+  const settings = await getWebsitePublicSettings();
+  const whatsappUrl = buildWhatsAppUrl(SERVICE_WHATSAPP_MESSAGES[slug], configuredWhatsAppNumber(settings.whatsappCountryCode, settings.whatsappNumber));
   return (
     <CorporatePage>
       <PageHero
@@ -20,6 +24,7 @@ export function ServicePage({ slug }: { slug: ServiceSlug }) {
         <Link href="/contact" className="cx-button cx-button--light">
           Talk about your project <ArrowRight size={15} />
         </Link>
+        <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="cx-button cx-button--outline"><MessageCircle size={15} />Ask on WhatsApp</a>
       </PageHero>
 
       {slug === "website-development" && (
