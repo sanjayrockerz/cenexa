@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import type { PaymentEntity } from "@/types/admin";
-import { requireAdminSession } from "@/lib/auth/require-admin";
+import { requireAdminSession, requireAdminRpcSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
 import { toBusinessTimestampBounds } from "@/lib/admin-controls/date-range";
 
@@ -33,8 +33,8 @@ const invoiceSchedulePaymentSchema = z.object({
 
 export async function recordInvoiceSchedulePayment(input: z.input<typeof invoiceSchedulePaymentSchema>): Promise<string> {
   const parsed = invoiceSchedulePaymentSchema.parse(input);
-  const { session, supabase } = await requireAdminSession();
-  const { data, error } = await supabase.rpc("record_invoice_schedule_payment_atomic", {
+  const { session, rpcSupabase } = await requireAdminRpcSession();
+  const { data, error } = await rpcSupabase.rpc("record_invoice_schedule_payment_atomic", {
     p_schedule_type: parsed.scheduleType,
     p_parent_id: parsed.parentId,
     p_instalment_id: parsed.instalmentId,
@@ -196,9 +196,9 @@ async function mapPaymentRows(supabase: Awaited<ReturnType<typeof requireAdminSe
 
 export async function recordPayment(input: RecordPaymentInput): Promise<PaymentEntity> {
   const parsed = recordPaymentSchema.parse(input);
-  const { supabase } = await requireAdminSession();
+  const { rpcSupabase } = await requireAdminRpcSession();
 
-  const { data: paymentId, error } = await supabase.rpc("record_payment_atomic", {
+  const { data: paymentId, error } = await rpcSupabase.rpc("record_payment_atomic", {
     p_invoice_id: parsed.invoiceId || null,
     p_customer_id: parsed.customerId || null,
     p_business_division: parsed.businessDivision || null,
