@@ -215,9 +215,15 @@ export default function NewInvoiceWorkspacePage() {
   });
   const selectedCustomer = customers.find((c) => c.id === selectedCustomerId) || customers[0];
   const hasConfiguredBankDetails = Boolean(companySettings?.bankName || companySettings?.accountNumber || companySettings?.ifscCode || companySettings?.upiId);
-  // Customer-facing documents must only display payment details saved in the
-  // company profile. Omit the block until genuine details are configured.
-  const previewBankDetails = hasConfiguredBankDetails ? companySettings : null;
+  // Clearly fictional values exist only in this unissued in-page preview. The
+  // issuance action and PDF snapshot continue to use saved company settings.
+  const previewBankDetails = hasConfiguredBankDetails ? companySettings : {
+    bankAccountHolder: "SAMPLE ACCOUNT HOLDER",
+    bankName: "SAMPLE BANK · NOT FOR PAYMENT",
+    accountNumber: "000000000000",
+    ifscCode: "SAMP0000000",
+    upiId: "sample@invalid",
+  };
   const customerProjects = projects.filter((p) => p.customerId === selectedCustomer?.id);
 
   // Services
