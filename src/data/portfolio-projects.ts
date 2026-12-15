@@ -35,7 +35,7 @@ export const WEBSITE_PORTFOLIO_PROJECTS: ShowcaseProject[] = [
   },
   {
     id: "palani-bed",
-    businessName: "Palani Bed",
+    businessName: "Palani Bed House",
     industry: "Home Furnishings",
     serviceCategory: "Website Development",
     description: "A product-led storefront for beds, mattresses and bedroom furnishings.",
