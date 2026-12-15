@@ -20,6 +20,35 @@ const recordPaymentSchema = z.object({
 
 export type RecordPaymentInput = z.infer<typeof recordPaymentSchema>;
 
+const invoiceSchedulePaymentSchema = z.object({
+  scheduleType: z.enum(["ADVANCE", "EMI"]),
+  parentId: z.string().uuid(),
+  instalmentId: z.string().uuid(),
+  amountPaise: z.number().int().positive(),
+  paymentMode: z.enum(["BANK_TRANSFER", "CASH"]),
+  paymentDate: z.string().min(1),
+  referenceNote: z.string().max(200).optional(),
+  idempotencyKey: z.string().uuid(),
+});
+
+export async function recordInvoiceSchedulePayment(input: z.input<typeof invoiceSchedulePaymentSchema>): Promise<string> {
+  const parsed = invoiceSchedulePaymentSchema.parse(input);
+  const { session, supabase } = await requireAdminSession();
+  const { data, error } = await supabase.rpc("record_invoice_schedule_payment_atomic", {
+    p_schedule_type: parsed.scheduleType,
+    p_parent_id: parsed.parentId,
+    p_instalment_id: parsed.instalmentId,
+    p_amount_paise: parsed.amountPaise,
+    p_payment_mode: parsed.paymentMode,
+    p_payment_date: parsed.paymentDate,
+    p_reference_note: parsed.referenceNote || null,
+    p_actor_id: session.profile.id,
+    p_idempotency_key: parsed.idempotencyKey,
+  } as never);
+  if (error || !data) throw new Error(error?.message || "Failed to record the scheduled payment.");
+  return String(data);
+}
+
 const paymentListSchema = z.object({
   division: z.enum(["COMBINED", "WEB_DEV", "DIGITAL_MKT"]).optional(),
   customerId: z.string().uuid().optional(),

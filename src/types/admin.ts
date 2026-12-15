@@ -544,6 +544,7 @@ export interface AdvanceOrderEntity {
   projectId?: string;
   agreementId?: string;
   invoiceNumber?: string;
+  scheduleSource?: "STANDALONE" | "INVOICE_PAYMENT_PLAN";
   businessDivision: "WEB_DEV" | "DIGITAL_MKT";
   totalOrderValuePaise: number;
   receivedPaise: number;
@@ -565,6 +566,7 @@ export interface EmiInstalmentEntity {
   amountPaise: number;
   status: "PENDING" | "PAID" | "OVERDUE";
   paidDate?: string;
+  paymentId?: string;
 }
 
 export interface EmiPlanEntity {
@@ -574,6 +576,7 @@ export interface EmiPlanEntity {
   customerName?: string;
   invoiceId?: string;
   invoiceNumber?: string;
+  scheduleSource?: "STANDALONE" | "INVOICE_PAYMENT_PLAN";
   businessDivision: "WEB_DEV" | "DIGITAL_MKT";
   totalPrincipalPaise: number;
   downPaymentPaise: number;
@@ -803,7 +806,7 @@ export interface WebsitePublicSettingsEntity {
   id: string;
   whatsappNumber: string; // e.g. "9994981576"
   whatsappCountryCode: string; // e.g. "+91"
-  officialContactEmail: string; // Public contact email for Cenexa Systems
+  officialContactEmail: string; // e.g. "contact@cenexasystems.com"
   officialPhone: string; // e.g. "+91 9994981576"
   socialLinks: {
     linkedin?: string;

@@ -73,14 +73,14 @@ isOneToOne: false
                   ]
                 },"advance_orders": {
                   Row: {
-                    "advance_number": string,"agreement_id": string | null,"balance_paise": number,"business_division": string,"created_at": string,"customer_id": string,"id": string,"invoice_id": string | null,"next_due_date": string | null,"notes": string | null,"project_id": string | null,"received_paise": number,"status": string,"total_order_value_paise": number,"updated_at": string
+                    "advance_number": string,"agreement_id": string | null,"balance_paise": number,"business_division": string,"created_at": string,"customer_id": string,"id": string,"invoice_id": string | null,"next_due_date": string | null,"notes": string | null,"project_id": string | null,"received_paise": number,"schedule_source": string,"status": string,"total_order_value_paise": number,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "advance_number": string,"agreement_id"?: string | null,"balance_paise": number,"business_division": string,"created_at"?: string,"customer_id": string,"id"?: string,"invoice_id"?: string | null,"next_due_date"?: string | null,"notes"?: string | null,"project_id"?: string | null,"received_paise"?: number,"status"?: string,"total_order_value_paise": number,"updated_at"?: string
+                    "advance_number": string,"agreement_id"?: string | null,"balance_paise": number,"business_division": string,"created_at"?: string,"customer_id": string,"id"?: string,"invoice_id"?: string | null,"next_due_date"?: string | null,"notes"?: string | null,"project_id"?: string | null,"received_paise"?: number,"schedule_source"?: string,"status"?: string,"total_order_value_paise": number,"updated_at"?: string
                   }
                   Update: {
-                    "advance_number"?: string,"agreement_id"?: string | null,"balance_paise"?: number,"business_division"?: string,"created_at"?: string,"customer_id"?: string,"id"?: string,"invoice_id"?: string | null,"next_due_date"?: string | null,"notes"?: string | null,"project_id"?: string | null,"received_paise"?: number,"status"?: string,"total_order_value_paise"?: number,"updated_at"?: string
+                    "advance_number"?: string,"agreement_id"?: string | null,"balance_paise"?: number,"business_division"?: string,"created_at"?: string,"customer_id"?: string,"id"?: string,"invoice_id"?: string | null,"next_due_date"?: string | null,"notes"?: string | null,"project_id"?: string | null,"received_paise"?: number,"schedule_source"?: string,"status"?: string,"total_order_value_paise"?: number,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -661,14 +661,14 @@ isOneToOne: false
                   ]
                 },"emi_instalments": {
                   Row: {
-                    "amount_paise": number,"created_at": string,"due_date": string,"emi_id": string,"id": string,"instalment_number": number,"paid_date": string | null,"status": string
+                    "amount_paise": number,"created_at": string,"due_date": string,"emi_id": string,"id": string,"instalment_number": number,"paid_date": string | null,"payment_id": string | null,"status": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "amount_paise": number,"created_at"?: string,"due_date": string,"emi_id": string,"id"?: string,"instalment_number": number,"paid_date"?: string | null,"status"?: string
+                    "amount_paise": number,"created_at"?: string,"due_date": string,"emi_id": string,"id"?: string,"instalment_number": number,"paid_date"?: string | null,"payment_id"?: string | null,"status"?: string
                   }
                   Update: {
-                    "amount_paise"?: number,"created_at"?: string,"due_date"?: string,"emi_id"?: string,"id"?: string,"instalment_number"?: number,"paid_date"?: string | null,"status"?: string
+                    "amount_paise"?: number,"created_at"?: string,"due_date"?: string,"emi_id"?: string,"id"?: string,"instalment_number"?: number,"paid_date"?: string | null,"payment_id"?: string | null,"status"?: string
                   }
                   Relationships: [
                     {
@@ -681,14 +681,14 @@ isOneToOne: false
                   ]
                 },"emi_plans": {
                   Row: {
-                    "business_division": string,"charge_paise": number,"charge_type": string | null,"charge_value": number | null,"created_at": string,"customer_id": string,"down_payment_paise": number,"duration_months": number,"emi_number": string,"id": string,"invoice_id": string | null,"monthly_instalment_paise": number,"start_date": string,"status": string,"total_payable_paise": number,"total_principal_paise": number
+                    "business_division": string,"charge_paise": number,"charge_type": string | null,"charge_value": number | null,"created_at": string,"customer_id": string,"down_payment_paise": number,"duration_months": number,"emi_number": string,"id": string,"invoice_id": string | null,"monthly_instalment_paise": number,"schedule_source": string,"start_date": string,"status": string,"total_payable_paise": number,"total_principal_paise": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "business_division": string,"charge_paise"?: number,"charge_type"?: string | null,"charge_value"?: number | null,"created_at"?: string,"customer_id": string,"down_payment_paise"?: number,"duration_months": number,"emi_number": string,"id"?: string,"invoice_id"?: string | null,"monthly_instalment_paise": number,"start_date"?: string,"status"?: string,"total_payable_paise": number,"total_principal_paise": number
+                    "business_division": string,"charge_paise"?: number,"charge_type"?: string | null,"charge_value"?: number | null,"created_at"?: string,"customer_id": string,"down_payment_paise"?: number,"duration_months": number,"emi_number": string,"id"?: string,"invoice_id"?: string | null,"monthly_instalment_paise": number,"schedule_source"?: string,"start_date"?: string,"status"?: string,"total_payable_paise": number,"total_principal_paise": number
                   }
                   Update: {
-                    "business_division"?: string,"charge_paise"?: number,"charge_type"?: string | null,"charge_value"?: number | null,"created_at"?: string,"customer_id"?: string,"down_payment_paise"?: number,"duration_months"?: number,"emi_number"?: string,"id"?: string,"invoice_id"?: string | null,"monthly_instalment_paise"?: number,"start_date"?: string,"status"?: string,"total_payable_paise"?: number,"total_principal_paise"?: number
+                    "business_division"?: string,"charge_paise"?: number,"charge_type"?: string | null,"charge_value"?: number | null,"created_at"?: string,"customer_id"?: string,"down_payment_paise"?: number,"duration_months"?: number,"emi_number"?: string,"id"?: string,"invoice_id"?: string | null,"monthly_instalment_paise"?: number,"schedule_source"?: string,"start_date"?: string,"status"?: string,"total_payable_paise"?: number,"total_principal_paise"?: number
                   }
                   Relationships: [
                     {
@@ -1466,6 +1466,9 @@ isOneToOne: false
 "create_invoice_with_issued_number_atomic":
 { Args: { "p_actor_id": string,"p_advance_id": string | null,"p_idempotency_key": string,"p_invoice": Json,"p_items": Json,"p_splits": Json }; Returns: Json
                            },
+"create_invoice_with_payment_schedule_atomic":
+{ Args: { "p_actor_id": string,"p_idempotency_key": string,"p_invoice": Json,"p_items": Json,"p_schedule": Json }; Returns: Json
+                           },
 "issue_draft_invoice_atomic":
 { Args: { "p_actor_id": string,"p_invoice_id": string }; Returns: Json
                            },
@@ -1566,6 +1569,9 @@ isOneToOne: false
                            },
 "record_payment_atomic":
 { Args: { "p_allocation_type"?: string,"p_amount_paise": number,"p_business_division": string,"p_customer_id": string,"p_idempotency_key"?: string,"p_invoice_id": string,"p_payment_date"?: string,"p_payment_mode": string,"p_reference_note"?: string }; Returns: string
+                           },
+"record_invoice_schedule_payment_atomic":
+{ Args: { "p_actor_id": string,"p_amount_paise": number,"p_idempotency_key": string,"p_instalment_id": string,"p_parent_id": string,"p_payment_date": string,"p_payment_mode": string,"p_reference_note": string | null,"p_schedule_type": string }; Returns: string
                            },
 "record_payroll_entry_atomic":
 { Args: { "p_actor_email": string,"p_amount_paise": number,"p_business_division": string,"p_entry_date": string,"p_entry_type": string,"p_idempotency_key": string,"p_notes": string,"p_payment_method": string,"p_period_month": string,"p_project_id": string,"p_reference_note": string,"p_worker_id": string }; Returns: string

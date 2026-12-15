@@ -3,9 +3,10 @@
 import { AdminDialog } from "@/components/admin/admin-dialog";
 import { ReportExportControls } from "@/components/admin/report-export-controls";
 import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
-import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
+import { getBusinessDateString, normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
 import { downloadReport, type ReportFormat } from "@/lib/admin-controls/report-export";
 import { clearPersistentRequestKey, getPersistentRequestKey } from "@/lib/admin-controls/request-key";
+import { summarizeEmiSettlement } from "@/lib/admin-controls/emi-settlement-summary";
 
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { NumericInput } from "@/components/ui/numeric-input";
@@ -82,7 +83,7 @@ function getAlertKeyForInvoice(inv: InvoiceEntity, todayStr: string): string {
 }
 
 export default function CreditEmiPage() {
-  const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const todayStr = useMemo(() => getBusinessDateString(), []);
 
   const [activeTab, setActiveTab] = useState<"CREDIT" | "EMI">("EMI");
   const [division, setDivision] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
@@ -997,9 +998,13 @@ export default function CreditEmiPage() {
                       </span>
                     </div>
                     <div className="text-right">
-                      <div className="text-xs text-slate-400">Monthly Instalment</div>
+                      <div className="text-xs text-slate-400">
+                        {emi.scheduleSource === "INVOICE_PAYMENT_PLAN" ? "Next Instalment" : "Monthly Instalment"}
+                      </div>
                       <div className="text-base font-bold font-mono text-emerald-600">
-                        {formatPaise(emi.monthlyInstalmentPaise)} / mo
+                        {emi.scheduleSource === "INVOICE_PAYMENT_PLAN"
+                          ? formatPaise(emi.instalments.find((inst) => inst.status !== "PAID")?.amountPaise ?? 0)
+                          : `${formatPaise(emi.monthlyInstalmentPaise)} / mo`}
                       </div>
                     </div>
                   </div>
@@ -1010,7 +1015,7 @@ export default function CreditEmiPage() {
                       <div className="font-bold font-mono text-slate-800">{formatPaise(emi.totalPrincipalPaise)}</div>
                     </div>
                     <div>
-                      <div className="text-[10px] text-slate-400 font-semibold">Down Payment</div>
+                      <div className="text-[10px] text-slate-500 font-semibold">Initial Amount · Receipt Not Linked</div>
                       <div className="font-bold font-mono text-slate-800">{formatPaise(emi.downPaymentPaise)}</div>
                     </div>
                     <div>
@@ -1020,7 +1025,9 @@ export default function CreditEmiPage() {
                   </div>
 
                   <div className="space-y-2">
-                    <div className="text-[11px] font-bold text-slate-700">Monthly Schedule</div>
+                    <div className="text-[11px] font-bold text-slate-700">
+                      {emi.scheduleSource === "INVOICE_PAYMENT_PLAN" ? "Payment Schedule" : "Monthly Schedule"}
+                    </div>
                     <div className="space-y-1">
                       {emi.instalments.map((inst) => (
                         <div
@@ -1089,14 +1096,9 @@ export default function CreditEmiPage() {
                   </div>
 
                   <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] text-slate-500">
-                      Actual Received:{" "}
-                      <strong>
-                        {formatPaise(
-                          emi.downPaymentPaise +
-                            emi.instalments.filter((i) => i.status === "PAID").reduce((s, i) => s + i.amountPaise, 0)
-                        )}
-                      </strong>
+                    <span className="text-[11px] text-slate-600">
+                      Instalment receipts recorded: <strong>{formatPaise(summarizeEmiSettlement(emi).recordedInstalmentsPaise)}</strong>
+                      {emi.downPaymentPaise > 0 && <span className="ml-2 text-amber-700">Verify the initial amount against the payment ledger.</span>}
                     </span>
                     <div className="flex flex-wrap items-center gap-2">
                       {emi.status !== "COMPLETED" && !emi.instalments.every((i) => i.status === "PAID") && (

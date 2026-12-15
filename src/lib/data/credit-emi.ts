@@ -5,6 +5,8 @@ import type { EmiPlanEntity, EmiInstalmentEntity, InvoiceEntity } from "@/types/
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
 import { getInvoices } from "./invoices";
+import { recordInvoiceSchedulePayment } from "./payments";
+import { getBusinessDateString } from "@/lib/admin-controls/date-range";
 
 const createEmiPlanSchema = z.object({
   customerId: z.string().min(1),
@@ -144,6 +146,7 @@ async function queryEmiPlans(
       dueDate: String(r.due_date),
       status: String(r.status) as EmiInstalmentEntity["status"],
       paidDate: r.paid_date ? String(r.paid_date) : undefined,
+      paymentId: r.payment_id ? String(r.payment_id) : undefined,
     });
     instMap.set(planId, arr);
   }
@@ -156,6 +159,7 @@ async function queryEmiPlans(
       customerId: String(r.customer_id),
       customerName: cusMap.get(String(r.customer_id)) || "Unknown Customer",
       invoiceId: r.invoice_id ? String(r.invoice_id) : undefined,
+      scheduleSource: (r.schedule_source === "INVOICE_PAYMENT_PLAN" || Boolean(r.invoice_id) ? "INVOICE_PAYMENT_PLAN" : "STANDALONE") as EmiPlanEntity["scheduleSource"],
       businessDivision: String(r.business_division) as EmiPlanEntity["businessDivision"],
       totalPrincipalPaise: Number(r.total_principal_paise || 0),
       downPaymentPaise: Number(r.down_payment_paise || 0),
@@ -288,13 +292,27 @@ export async function recordEmiInstalmentCollection(input: {
   const { data: plan } = await supabase.from("emi_plans").select("*").eq("id", input.emiId).single();
   const { data: inst } = await supabase.from("emi_instalments").select("*").eq("id", input.instalmentId).single();
   if (!plan || !inst) throw new Error("EMI plan or instalment not found.");
-  const p = plan as { id: string; customer_id: string; business_division: string };
+  const p = plan as { id: string; customer_id: string; business_division: string; invoice_id?: string | null; schedule_source?: string };
   const i = inst as { id: string; amount_paise: number; status: string };
   if (i.status === "PAID") throw new Error("Instalment is already marked PAID.");
 
+  if (p.invoice_id) {
+    await recordInvoiceSchedulePayment({
+      scheduleType: "EMI",
+      parentId: p.id,
+      instalmentId: i.id,
+      amountPaise: i.amount_paise,
+      paymentMode: input.paymentMode,
+      paymentDate: input.paymentDate || getBusinessDateString(),
+      referenceNote: input.referenceNote,
+      idempotencyKey: i.id,
+    });
+    return;
+  }
+
   // Ensure an eligible non-draft invoice exists for this instalment
   const { invoiceId } = await generateEmiInstalmentInvoice(p.id, i.id, false);
-  const payDate = input.paymentDate || new Date().toISOString().slice(0, 10);
+  const payDate = input.paymentDate || getBusinessDateString();
 
   const { error: payErr } = await (supabase as unknown as {
     rpc: (n: string, a: Record<string, unknown>) => Promise<{ error: { message: string } | null }>;

@@ -5,8 +5,9 @@ import type { AdvanceOrderEntity, AdvanceInstalmentEntity } from "@/types/admin"
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
 import { selectNextUnpaidAdvanceInstalment } from "@/lib/utils/advance-schedule";
-import { toBusinessTimestampBounds } from "@/lib/admin-controls/date-range";
+import { getBusinessDateString, toBusinessTimestampBounds } from "@/lib/admin-controls/date-range";
 import { summarizeAdvanceRows } from "@/lib/admin-controls/advance-summary";
+import { recordInvoiceSchedulePayment } from "./payments";
 
 const advanceInstalmentInputSchema = z.object({
   instalmentNumber: z.number().int().positive().optional(),
@@ -110,7 +111,7 @@ export async function getAdvancePage(input: AdvanceListOptions = {}): Promise<{ 
     const id = String(row.id), instalments = instalmentMap.get(id) || [];
     const next = selectNextUnpaidAdvanceInstalment(instalments);
     const status = String(row.status || "OPEN");
-    return { id, advanceNumber: String(row.advance_number), customerId: String(row.customer_id), customerName: customerMap.get(String(row.customer_id)) || "Unknown Customer", invoiceId: row.invoice_id ? String(row.invoice_id) : undefined, invoiceNumber: row.invoice_id ? invoiceMap.get(String(row.invoice_id)) : undefined, projectId: row.project_id ? String(row.project_id) : undefined, agreementId: row.agreement_id ? String(row.agreement_id) : undefined, businessDivision: String(row.business_division) as AdvanceOrderEntity["businessDivision"], totalOrderValuePaise: Number(row.total_order_value_paise || 0), receivedPaise: Number(row.received_paise || 0), balancePaise: Number(row.balance_paise || 0), status: status === "CANCELLED" ? "CANCELLED" : status === "SETTLED" ? "SETTLED" : status === "PARTIALLY_PAID" || status === "PARTLY_PAID" ? "PARTLY_PAID" : "OPEN", nextDueDate: next?.dueDate, nextDueAmountPaise: next?.amountPaise, instalments, notes: row.notes ? String(row.notes) : undefined, createdAt: String(row.created_at), updatedAt: String(row.updated_at) };
+    return { id, advanceNumber: String(row.advance_number), customerId: String(row.customer_id), customerName: customerMap.get(String(row.customer_id)) || "Unknown Customer", invoiceId: row.invoice_id ? String(row.invoice_id) : undefined, invoiceNumber: row.invoice_id ? invoiceMap.get(String(row.invoice_id)) : undefined, scheduleSource: row.schedule_source === "INVOICE_PAYMENT_PLAN" || Boolean(row.invoice_id) ? "INVOICE_PAYMENT_PLAN" : "STANDALONE", projectId: row.project_id ? String(row.project_id) : undefined, agreementId: row.agreement_id ? String(row.agreement_id) : undefined, businessDivision: String(row.business_division) as AdvanceOrderEntity["businessDivision"], totalOrderValuePaise: Number(row.total_order_value_paise || 0), receivedPaise: Number(row.received_paise || 0), balancePaise: Number(row.balance_paise || 0), status: status === "CANCELLED" ? "CANCELLED" : status === "SETTLED" ? "SETTLED" : status === "PARTIALLY_PAID" || status === "PARTLY_PAID" ? "PARTLY_PAID" : "OPEN", nextDueDate: next?.dueDate, nextDueAmountPaise: next?.amountPaise, instalments, notes: row.notes ? String(row.notes) : undefined, createdAt: String(row.created_at), updatedAt: String(row.updated_at) };
   });
   const total = count ?? 0;
   return { advances, total, totalPages: Math.max(1, Math.ceil(total / limit)) };
@@ -262,6 +263,7 @@ export async function getAdvanceOrders(
       customerId: String(r.customer_id),
       customerName: cusMap.get(String(r.customer_id)) || "Unknown Customer",
       invoiceId: r.invoice_id ? String(r.invoice_id) : undefined,
+      scheduleSource: r.schedule_source === "INVOICE_PAYMENT_PLAN" || Boolean(r.invoice_id) ? "INVOICE_PAYMENT_PLAN" : "STANDALONE",
       projectId: r.project_id ? String(r.project_id) : undefined,
       agreementId: r.agreement_id ? String(r.agreement_id) : undefined,
       businessDivision: String(r.business_division) as AdvanceOrderEntity["businessDivision"],
@@ -322,15 +324,33 @@ export async function markAdvanceInstalmentPaid(
   paymentMode: "CASH" | "BANK_TRANSFER",
   paymentDate?: string
 ): Promise<AdvanceOrderEntity> {
-  const effectiveDate = paymentDate || new Date().toISOString().split("T")[0];
-  const paymentId = await settleAdvanceInstalment(advanceId, instalmentId, paymentMode, effectiveDate);
+  const effectiveDate = paymentDate || getBusinessDateString();
+  const advance = await getAdvanceOrderById(advanceId);
+  if (!advance) throw new Error("Advance order not found.");
+  const instalment = advance.instalments.find((item) => item.id === instalmentId);
+  if (!instalment) throw new Error("Advance instalment not found.");
+  const paymentId = advance.scheduleSource === "INVOICE_PAYMENT_PLAN"
+    ? await recordInvoiceSchedulePayment({
+      scheduleType: "ADVANCE",
+      parentId: advanceId,
+      instalmentId,
+      amountPaise: instalment.amountPaise,
+      paymentMode,
+      paymentDate: effectiveDate,
+      idempotencyKey: instalmentId,
+    })
+    : await settleAdvanceInstalment(advanceId, instalmentId, paymentMode, effectiveDate);
 
-  await recordAudit({
-    action: "SETTLE_ADVANCE_INSTALMENT",
-    entityType: "ADVANCE_ORDER",
-    entityId: advanceId,
-    metadata: { instalmentId, paymentId, paymentMode },
-  });
+  // The invoice-linked RPC writes the settlement and its audit row atomically.
+  // Keep the legacy client audit only for standalone advance settlements.
+  if (advance.scheduleSource !== "INVOICE_PAYMENT_PLAN") {
+    await recordAudit({
+      action: "SETTLE_ADVANCE_INSTALMENT",
+      entityType: "ADVANCE_ORDER",
+      entityId: advanceId,
+      metadata: { instalmentId, paymentId, paymentMode },
+    });
+  }
 
   return (await getAdvanceOrderById(advanceId))!;
 }
@@ -361,7 +381,7 @@ async function settleAdvanceInstalment(
     p_advance_id: advanceId,
     p_instalment_id: instalmentId,
     p_payment_mode: paymentMode,
-    p_payment_date: paymentDate || new Date().toISOString().split("T")[0],
+    p_payment_date: paymentDate || getBusinessDateString(),
     p_idempotency_key: `advance:${advanceId}:instalment:${instalmentId}`,
   } as never);
   if (error || !data) throw new Error(error?.message || "Failed to settle advance instalment.");
