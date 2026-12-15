@@ -25,7 +25,7 @@ import { saveCustomFieldValues } from "@/lib/data/custom-fields";
 import { DynamicCustomFields } from "@/components/admin/custom-fields/dynamic-custom-fields";
 import { NumericInput } from "@/components/ui/numeric-input";
 import { numberToIndianRupeesWords, formatIndianRupees } from "@/lib/utils/currency";
-import { buildWhatsAppUrl, invoiceWhatsAppMessage } from "@/lib/admin-controls/whatsapp";
+import { InvoiceShareButton } from "@/components/admin/billing/invoice-share-button";
 import { addCalendarMonths, buildInvoiceInstalmentSchedule, validateInvoiceInstalmentSchedule, type InvoiceInstalmentDraft } from "@/lib/admin-controls/invoice-payment-schedule";
 import { addBusinessCalendarDays, getBusinessDateString } from "@/lib/admin-controls/date-range";
 
@@ -1061,15 +1061,6 @@ export default function NewInvoiceWorkspacePage() {
       </div>
       {createdInvoice && (() => {
         const customer = customers.find((entry) => entry.id === createdInvoice.customerId);
-        const whatsapp = buildWhatsAppUrl(customer?.phone, invoiceWhatsAppMessage({
-          customerName: customer?.companyName || createdInvoice.customerName || "Customer",
-          invoiceNumber: createdInvoice.invoiceNumber,
-          amountPaise: createdInvoice.totalPaise,
-          balancePaise: createdInvoice.balancePaise,
-          status: createdInvoice.status,
-          description: createdInvoice.items.map((item) => item.description).filter(Boolean).slice(0, 2).join(", "),
-          issueDate: createdInvoice.issueDate,
-        }));
         return <div className="fixed inset-0 z-[100] grid place-items-center bg-slate-950/45 p-4" role="presentation">
           <section role="dialog" aria-modal="true" aria-labelledby="invoice-created-title" className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl sm:p-7">
             <div className="mb-4 text-center">
@@ -1087,9 +1078,9 @@ export default function NewInvoiceWorkspacePage() {
             <div className="mt-4 grid gap-2 sm:grid-cols-2">
               <a href={`/api/admin/invoices/${encodeURIComponent(createdInvoice.id)}/pdf`} download={`Invoice-${createdInvoice.invoiceNumber}.pdf`} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50"><Download size={16} /> Download PDF</a>
               <a href={`/api/admin/invoices/${encodeURIComponent(createdInvoice.id)}/pdf`} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50"><Receipt size={16} /> View Invoice</a>
-              {whatsapp ? <a href={whatsapp} target="_blank" rel="noreferrer" className="sm:col-span-2 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white hover:bg-emerald-700">Send via WhatsApp</a> : <p role="status" className="sm:col-span-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">A valid customer WhatsApp number is not available. Update the customer contact to share the invoice.</p>}
+              <div className="sm:col-span-2"><InvoiceShareButton invoiceId={createdInvoice.id} customerName={customer?.companyName || createdInvoice.customerName || "Customer"} customerPhone={customer?.phone} invoiceNumber={createdInvoice.invoiceNumber} amountPaise={createdInvoice.totalPaise} balancePaise={createdInvoice.balancePaise} status={createdInvoice.status} description={createdInvoice.items.map((item) => item.description).filter(Boolean).slice(0, 2).join(", ")} issueDate={createdInvoice.issueDate} /></div>
             </div>
-            {whatsapp && <p className="mt-3 text-center text-xs leading-5 text-slate-600">WhatsApp click-to-chat cannot attach a PDF. Download the invoice above, then attach it in WhatsApp before sending.</p>}
+            <p className="mt-3 text-center text-xs leading-5 text-slate-600">WhatsApp opens with a secure invoice viewing and download link. Review the message and send it when ready.</p>
             <button type="button" onClick={() => router.push("/admin/finance/invoices")} className="mt-4 w-full text-sm font-semibold text-slate-500 hover:text-slate-900">Return to Billing &amp; Invoices</button>
           </section>
         </div>;

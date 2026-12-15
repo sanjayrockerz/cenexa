@@ -39,7 +39,7 @@ import { displayLabel } from "@/lib/admin-controls/display-labels";
 import { downloadReport, type ReportFormat } from "@/lib/admin-controls/report-export";
 import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
 import { ConfirmActionDialog } from "@/components/admin/confirm-action-dialog";
-import { buildWhatsAppUrl, invoiceWhatsAppMessage } from "@/lib/admin-controls/whatsapp";
+import { InvoiceShareButton } from "@/components/admin/billing/invoice-share-button";
 
 export default function InvoicesPage() {
   const [invoices, setInvoices] = useState<InvoiceEntity[]>([]);
@@ -402,7 +402,7 @@ export default function InvoicesPage() {
                             >
                               <Copy size={14} />
                             </button>
-                            {(() => { const customer = customerById.get(inv.customerId); const href = buildWhatsAppUrl(customer?.phone, invoiceWhatsAppMessage({ customerName: inv.customerName || customer?.companyName || "Customer", invoiceNumber: inv.invoiceNumber, amountPaise: inv.totalPaise, balancePaise: inv.balancePaise, status: displayLabel(inv.status), description: inv.items[0]?.description })); return href ? <a href={href} target="_blank" rel="noreferrer" className="rounded-lg px-1.5 py-1 text-[10px] font-bold text-emerald-700 hover:bg-emerald-50" title="Share invoice via WhatsApp">WhatsApp</a> : null; })()}
+                            {(() => { const customer = customerById.get(inv.customerId); return <InvoiceShareButton compact invoiceId={inv.id} customerName={inv.customerName || customer?.companyName || "Customer"} customerPhone={customer?.phone} invoiceNumber={inv.invoiceNumber} amountPaise={inv.totalPaise} balancePaise={inv.balancePaise} status={inv.status} description={inv.items[0]?.description} issueDate={inv.issueDate} />; })()}
                             <Link href={`/admin/finance/payments?invoiceId=${encodeURIComponent(inv.id)}`} className="rounded-lg px-1.5 py-1 text-[10px] font-bold text-[#155dfc] hover:bg-blue-50">Payments</Link>
                             {inv.paidPaise === 0 && inv.status !== "CANCELLED" && (
                               <button

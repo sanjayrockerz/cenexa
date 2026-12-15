@@ -6,6 +6,7 @@ import { requireAdminSession, requireAdminRpcSession } from "@/lib/auth/require-
 import { recordAudit } from "./audit";
 import { addBusinessCalendarDays, getBusinessDateString, toBusinessTimestampBounds } from "@/lib/admin-controls/date-range";
 import { getInvoiceRpcUnavailableMessage } from "@/lib/admin-controls/invoice-rpc-errors";
+import { createInvoiceShareUrl } from "@/lib/security/invoice-share";
 
 const invoiceItemSchema = z
   .object({
@@ -422,6 +423,20 @@ export async function getInvoiceById(id: string): Promise<InvoiceEntity | null> 
     discountPaise: Number(it.discount_paise || 0), amountPaise: Number(it.amount_paise || 0),
   })));
   return mapInvoiceRow(invoice, customerMap, itemsMap);
+}
+
+export async function getInvoiceShareUrl(invoiceId: string): Promise<string> {
+  const { supabase } = await requireAdminSession();
+  const { data, error } = await supabase
+    .from("invoices")
+    .select("invoice_number, status")
+    .eq("id", invoiceId)
+    .maybeSingle();
+  if (error || !data) throw new Error("Invoice could not be found. Refresh the invoice list and try again.");
+  if (["DRAFT", "CANCELLED"].includes(String(data.status))) {
+    throw new Error("Only issued invoices can be shared with a customer.");
+  }
+  return createInvoiceShareUrl(String(data.invoice_number));
 }
 
 export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceEntity> {

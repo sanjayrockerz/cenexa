@@ -23,19 +23,29 @@ assert.equal(buildWhatsAppUrl('+91 98765 43210', 'hello'), 'https://wa.me/919876
 assert.equal(buildWhatsAppUrl('09876543210', 'hello'), 'https://wa.me/919876543210?text=hello');
 assert.equal(buildWhatsAppUrl(undefined, 'hello'), null);
 
-const newInvoice = invoiceWhatsAppMessage({ customerName: 'Urban', invoiceNumber: 'INV-2026-000001', amountPaise: 5000000, balancePaise: 5000000, status: 'PENDING', issueDate: '14 Dec 2026' });
-assert.match(newInvoice, /Invoice No: INV-2026-000001/);
-assert.match(newInvoice, /Total Amount: ₹50,000\.00/);
-assert.match(newInvoice, /Invoice Date: 14 Dec 2026/);
+const shareUrl = 'https://cenexa-digital-studio.vercel.app/invoice/INV-2026-000001?token=opaque';
+const newInvoice = invoiceWhatsAppMessage({ customerName: 'Urban', invoiceNumber: 'INV-2026-000001', amountPaise: 5000000, balancePaise: 5000000, status: 'PENDING', issueDate: '14 Dec 2026', shareUrl });
+assert.match(newInvoice, /Dear Urban/);
+assert.match(newInvoice, /Invoice: INV-2026-000001/);
+assert.match(newInvoice, /Total amount: ₹50,000\.00/);
+assert.match(newInvoice, /Invoice date: 14 Dec 2026/);
+assert.ok(newInvoice.includes(shareUrl));
+assert.match(newInvoice, /Kindly review it at your convenience/);
+assert.doesNotMatch(newInvoice, /excited|hey|bye/i);
+const invoiceWhatsAppUrl = buildWhatsAppUrl('+91 98765 43210', newInvoice);
+assert.ok(invoiceWhatsAppUrl);
+assert.equal(new URL(invoiceWhatsAppUrl).searchParams.get('text'), newInvoice);
 
-const fullyPaid = invoiceWhatsAppMessage({ customerName: 'Urban', invoiceNumber: 'INV-2026-000001', amountPaise: 5000000, balancePaise: 0, status: 'PAID' });
-assert.match(fullyPaid, /Payment Status: Fully Paid/);
-assert.doesNotMatch(fullyPaid, /Amount Received:/);
+const fullyPaid = invoiceWhatsAppMessage({ customerName: 'Urban', invoiceNumber: 'INV-2026-000001', amountPaise: 5000000, balancePaise: 0, status: 'PAID', shareUrl });
+assert.match(fullyPaid, /Payment status: Paid/);
+assert.ok(fullyPaid.includes(shareUrl));
+assert.doesNotMatch(fullyPaid, /Payment received: /);
 
-const partiallyPaid = invoiceWhatsAppMessage({ customerName: 'Urban', invoiceNumber: 'INV-2026-000001', amountPaise: 5000000, balancePaise: 3000000, status: 'PARTIALLY PAID' });
-assert.match(partiallyPaid, /Payment Update/);
-assert.match(partiallyPaid, /Amount Received: ₹20,000\.00/);
-assert.match(partiallyPaid, /Remaining Balance: ₹30,000\.00/);
+const partiallyPaid = invoiceWhatsAppMessage({ customerName: 'Urban', invoiceNumber: 'INV-2026-000001', amountPaise: 5000000, balancePaise: 3000000, status: 'PARTIALLY PAID', shareUrl });
+assert.match(partiallyPaid, /Payment update/);
+assert.match(partiallyPaid, /Payment received: ₹20,000\.00/);
+assert.match(partiallyPaid, /Balance remaining: ₹30,000\.00/);
+assert.ok(partiallyPaid.includes(shareUrl));
 
 const receipt = paymentWhatsAppMessage({ customerName: 'Urban', receiptNumber: 'PAY-000001', amountPaise: 123456, paymentMethod: 'Bank Transfer / UPI', paymentDate: '14 Dec 2026', linkedRecord: 'INV-2026-000001', balancePaise: 376544 });
 assert.match(receipt, /Amount Received: ₹1,234\.56/);
