@@ -26,6 +26,7 @@ import { DynamicCustomFields } from "@/components/admin/custom-fields/dynamic-cu
 import { NumericInput } from "@/components/ui/numeric-input";
 import { numberToIndianRupeesWords, formatIndianRupees } from "@/lib/utils/currency";
 import { InvoiceShareButton } from "@/components/admin/billing/invoice-share-button";
+import { buildWhatsAppUrl, invoiceWhatsAppMessage } from "@/lib/admin-controls/whatsapp";
 import { addCalendarMonths, buildInvoiceInstalmentSchedule, validateInvoiceInstalmentSchedule, type InvoiceInstalmentDraft } from "@/lib/admin-controls/invoice-payment-schedule";
 import { addBusinessCalendarDays, getBusinessDateString } from "@/lib/admin-controls/date-range";
 
@@ -214,15 +215,9 @@ export default function NewInvoiceWorkspacePage() {
   });
   const selectedCustomer = customers.find((c) => c.id === selectedCustomerId) || customers[0];
   const hasConfiguredBankDetails = Boolean(companySettings?.bankName || companySettings?.accountNumber || companySettings?.ifscCode || companySettings?.upiId);
-  // Clearly fictional values exist only in this unissued in-page preview. The
-  // issuance action and PDF snapshot continue to use saved company settings.
-  const previewBankDetails = hasConfiguredBankDetails ? companySettings : {
-    bankAccountHolder: "SAMPLE ACCOUNT HOLDER",
-    bankName: "SAMPLE BANK · NOT FOR PAYMENT",
-    accountNumber: "000000000000",
-    ifscCode: "SAMP0000000",
-    upiId: "sample@invalid",
-  };
+  // Customer-facing documents must only display payment details saved in the
+  // company profile. Omit the block until genuine details are configured.
+  const previewBankDetails = hasConfiguredBankDetails ? companySettings : null;
   const customerProjects = projects.filter((p) => p.customerId === selectedCustomer?.id);
 
   // Services
@@ -940,7 +935,7 @@ export default function NewInvoiceWorkspacePage() {
             </button>
           </div>
           {!hasConfiguredBankDetails && (
-            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-4 text-amber-900">Sample bank values are shown in this unissued preview only. Invoice issuance remains available. Customer documents use saved company details and omit bank details until the owner configures them.</p>
+            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-4 text-amber-900">Payment details are omitted from this preview until configured in Company Profile.</p>
           )}
 
           {/* High-Fidelity A4 Document Card */}
