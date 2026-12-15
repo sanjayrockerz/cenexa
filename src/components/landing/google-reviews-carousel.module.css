@@ -1,0 +1,136 @@
+.section {
+  overflow: hidden;
+  padding: 44px 0 48px;
+  background: linear-gradient(180deg, #f4f8ff 0%, #edf4ff 100%);
+}
+
+.heading {
+  margin: 0 0 24px;
+  color: #102342;
+  text-align: center;
+  font-size: clamp(1.7rem, 3vw, 2.2rem);
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+}
+
+.carouselFrame {
+  position: relative;
+  margin: 0 -1px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 3%, #000 97%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 3%, #000 97%, transparent 100%);
+}
+
+.viewport { overflow: hidden; }
+
+.track {
+  display: flex;
+  width: max-content;
+  gap: 22px;
+  will-change: transform;
+}
+
+.sequence { display: flex; flex: 0 0 auto; gap: 22px; padding: 4px 0 12px; }
+
+.card {
+  display: flex;
+  flex: 0 0 clamp(300px, 29vw, 380px);
+  height: 310px;
+  overflow: hidden;
+  border: 1px solid #d9e3f3;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 3px 12px rgb(23 55 103 / 5%);
+}
+
+.artwork { display: block; width: 100%; height: 100%; object-fit: cover; }
+
+.cardCopy {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  padding: 24px 26px 20px;
+}
+
+.quote { color: #6e9af1; font-family: Georgia, serif; font-size: 46px; line-height: .8; }
+
+.reviewText {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  margin: 10px 0 14px;
+  color: #334761;
+  font-size: 16px;
+  line-height: 1.55;
+  scrollbar-width: thin;
+}
+
+.reviewFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: auto;
+  border-top: 1px solid #e1e8f2;
+  padding-top: 13px;
+}
+
+.customerName { margin: 0; color: #162d50; font-size: 15px; font-weight: 650; }
+.stars { flex: 0 0 auto; color: #d99a17; font-size: 17px; letter-spacing: 1px; }
+
+.controls { display: flex; justify-content: center; gap: 8px; margin: 4px auto 0; }
+
+.controlButton {
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #d5e0f0;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 78%);
+  color: #244676;
+  transition: background .18s ease, border-color .18s ease;
+}
+
+.controlButton:hover { border-color: #9db9ef; background: #fff; }
+.controlButton:focus-visible,.cta:focus-visible { outline: 3px solid #7da6ff; outline-offset: 3px; }
+.ctaWrap { display: flex; justify-content: center; margin-top: 16px; }
+
+.cta {
+  display: inline-flex;
+  min-height: 46px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid #b8cbed;
+  border-radius: 999px;
+  background: #fff;
+  padding: 0 22px;
+  color: #175cff;
+  font-size: 15px;
+  font-weight: 650;
+  text-decoration: none;
+  transition: background .18s ease, border-color .18s ease;
+}
+
+.cta:hover { border-color: #8caef1; background: #f8fbff; }
+
+@media (max-width: 760px) {
+  .section { padding: 36px 0 40px; }
+  .heading { margin-bottom: 18px; }
+  .track { gap: 14px; }
+  .sequence { gap: 14px; }
+  .card { flex-basis: min(82vw, 360px); height: 300px; border-radius: 16px; }
+  .cardCopy { padding: 22px 21px 18px; }
+  .reviewText { font-size: 15px; }
+  .carouselFrame { -webkit-mask-image: linear-gradient(to right, transparent, #000 3%, #000 94%, transparent); mask-image: linear-gradient(to right, transparent, #000 3%, #000 94%, transparent); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .viewport { overflow-x: auto; overscroll-behavior-inline: contain; scroll-snap-type: x proximity; }
+  .track { transform: none !important; }
+  .sequence[aria-hidden="true"] { display: none; }
+  .card { scroll-snap-align: start; }
+}

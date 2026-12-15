@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="660" viewBox="0 0 840 660" role="img" aria-label="Google review from Thenn Nadu">
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#f7faff"/></linearGradient></defs>
+  <rect x="2" y="2" width="836" height="656" rx="28" fill="url(#bg)" stroke="#d9e3f3" stroke-width="2"/>
+  <text x="72" y="92" fill="#6f99e8" font-family="Georgia,serif" font-size="78" font-weight="700">“</text>
+  <text x="72" y="153" fill="#334761" font-family="Arial,Helvetica,sans-serif" font-size="32" font-weight="400" letter-spacing=".1"><tspan x="72" dy="0">Cenexa system has custom made as per our</tspan><tspan x="72" dy="45">requirements in Malaysia. Easy access</tspan><tspan x="72" dy="45">and made our work easy. Good job.</tspan></text>
+  <path d="M72 546H768" stroke="#dce5f1" stroke-width="2"/>
+  <text x="72" y="598" fill="#162d50" font-family="Arial,Helvetica,sans-serif" font-size="27" font-weight="700">Thenn Nadu</text>
+  <text x="72" y="638" fill="#d99a17" font-family="Arial,Helvetica,sans-serif" font-size="28" letter-spacing="4">★★★★★</text>
+</svg>

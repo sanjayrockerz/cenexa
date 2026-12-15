@@ -1,46 +1,122 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
-import { ArrowRight, Play, Video, X } from "lucide-react";
+import Image from "next/image";
+import { ArrowLeft, ArrowRight, Pause, Play, Play as PlayIcon, Video, X } from "lucide-react";
 import { VideoTestimonialEntity } from "@/types/admin";
 import { getPublicSettings } from "@/lib/public-settings-client";
 import { VideoTestimonialPlayer } from "@/components/video-testimonial-player";
+import styles from "./google-reviews-carousel.module.css";
 
-type ReviewContent = { reviewsSectionVisible?: boolean; reviewImageUrl?: string; reviewImageAlt?: string; reviewImageWidth?: number; reviewImageHeight?: number; googleReviewWriteUrl?: string; googleReviewsViewUrl?: string };
+type ReviewContent = { reviewsSectionVisible?: boolean; googleReviewWriteUrl?: string; googleReviewsViewUrl?: string };
+type PublicReview = { id: string; customerName: string; reviewText: string; rating: number; avatarUrl?: string; displayOrder: number };
+
+const staticReviewArtwork: Record<string, { src: string; text: string }> = {
+  "pooja shankar": { src: "/reviews/cards/pooja-shankar.svg", text: "Thank you soo much for your support and services, we are happy with software it's a very easy and understandable the process for work." },
+  "thenn nadu": { src: "/reviews/cards/thenn-nadu.svg", text: "Cenexa system has custom made as per our requirements in Malaysia. Easy access and made our work easy. Good job." },
+  fiyaza: { src: "/reviews/cards/fiyaza.svg", text: "Very friendly and easy-to-use billing app. The team provided excellent service and set up the invoice system perfectly on my phone. They were very friendly, helpful, and explained everything clearly. Really happy with their service. Highly recommended! 👍" },
+  "bose venkadesan": { src: "/reviews/cards/bose-venkadesan.svg", text: "Cenexa system very professional work and more passionate, i found them on Instagram i had explained about my needs accordingly he suggested advanced many futures in the software for my cake shop eventually completed by them, all the work ..." },
+  "gokul m": { src: "/reviews/cards/gokul-m.svg", text: 'I highly recommend Cenexa system as a software creator. And their communication was excellent. They kept us updated at every stage of the development process and quickly addressed any bugs or revisions. A truly seamless experience."' },
+  "nanthini ramesh": { src: "/reviews/cards/nanthini-ramesh.svg", text: "We are very happy with the service provided by the Cenexa team. They explained everything clearly and patiently, making it easy for us to understand and use the textile shop billing software. They prepared the software according to our requirements. Thank you for your excellent support and service" },
+};
 
 export function GoogleReviewsSection() {
-  const [content, setContent] = useState<ReviewContent>({ reviewImageUrl: "/images/google-reviews.webp", googleReviewsViewUrl: "https://share.google/afPmW5Ljmsc8yZzxy" });
-  const [expanded, setExpanded] = useState(false);
+  const [content, setContent] = useState<ReviewContent>({});
+  const [reviews, setReviews] = useState<PublicReview[]>([]);
+  const [paused, setPaused] = useState(false);
+  const [interactionPaused, setInteractionPaused] = useState(false);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const trackRef = useRef<HTMLDivElement>(null);
+  const offsetRef = useRef(0);
+  const touchStartX = useRef<number | null>(null);
   useEffect(() => {
-    getPublicSettings().then(setContent).catch(() => {});
+    let active = true;
+    Promise.all([
+      getPublicSettings(),
+      fetch("/api/public-reviews", { cache: "no-store" }).then((response) => {
+        if (!response.ok) throw new Error("Could not load reviews");
+        return response.json() as Promise<{ reviews: PublicReview[] }>;
+      }),
+    ]).then(([settings, result]) => {
+      if (!active) return;
+      setContent(settings);
+      setReviews(result.reviews || []);
+    }).catch(() => { if (active) setReviews([]); });
+    return () => { active = false; };
   }, []);
   useEffect(() => {
-    if (!expanded) return;
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setExpanded(false); };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [expanded]);
-  if (content.reviewsSectionVisible === false || !content.reviewImageUrl) return null;
-  const alt = content.reviewImageAlt || "Customer reviews shared on the Cenexa Systems Google Business Profile.";
-  return <section id="reviews" className="cx-reviews-section py-12 md:py-16 bg-white" aria-labelledby="reviews-heading">
-    <div className="cx-container">
-      <h2 id="reviews-heading" className="sr-only">Google Reviews</h2>
-      <p className="sr-only">Read what our customers have shared about their experience with Cenexa Systems.</p>
-      <button type="button" className="block w-full rounded-2xl overflow-hidden border border-blue-100 shadow-sm cursor-zoom-in" onClick={() => setExpanded(true)} aria-label="Enlarge Google Reviews image">
-        {/* The supplied image includes its own heading and captured review count. */}
-        <img src={content.reviewImageUrl} alt={alt} width={content.reviewImageWidth || 1672} height={content.reviewImageHeight || 941} className="block w-full h-auto" loading="lazy" decoding="async" />
-      </button>
-      <div className="flex flex-wrap items-center justify-center gap-3 mt-5">
-        {content.googleReviewWriteUrl && <a href={content.googleReviewWriteUrl} target="_blank" rel="noopener noreferrer" className="cx-button cx-button--primary">Write a Google Review</a>}
-        {content.googleReviewsViewUrl && <a href={content.googleReviewsViewUrl} target="_blank" rel="noopener noreferrer" className="cx-button cx-button--outline">View Google Reviews</a>}
+    const track = trackRef.current;
+    const sequence = track?.firstElementChild as HTMLElement | null;
+    if (!track || !sequence || reviews.length < 2 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let frame = 0;
+    let previousTime = 0;
+    const startsAt = performance.now() + 1200;
+    const step = (now: number) => {
+      const cycleWidth = sequence.offsetWidth + Number.parseFloat(getComputedStyle(sequence).columnGap || "0");
+      if (previousTime && now >= startsAt && !paused && !interactionPaused && cycleWidth > 0) {
+        offsetRef.current = (offsetRef.current + (now - previousTime) * 0.026) % cycleWidth;
+      }
+      track.style.transform = `translate3d(${-offsetRef.current}px, 0, 0)`;
+      previousTime = now;
+      frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [reviews.length, paused, interactionPaused]);
+  if (content.reviewsSectionVisible === false || reviews.length === 0) return null;
+  const reviewLink = content.googleReviewWriteUrl || content.googleReviewsViewUrl;
+  const orderedReviews = [...reviews].sort((a, b) => a.displayOrder - b.displayOrder);
+  const move = (direction: "previous" | "next") => {
+    const track = trackRef.current;
+    const sequence = track?.firstElementChild as HTMLElement | null;
+    const firstCard = sequence?.firstElementChild as HTMLElement | null;
+    if (!track || !sequence || !firstCard) return;
+    const gap = Number.parseFloat(getComputedStyle(sequence).columnGap || "0");
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      viewportRef.current?.scrollBy({ left: (direction === "next" ? 1 : -1) * (firstCard.offsetWidth + gap), behavior: "smooth" });
+      return;
+    }
+    const cycleWidth = sequence.offsetWidth + gap;
+    if (!cycleWidth) return;
+    offsetRef.current = (offsetRef.current + (direction === "next" ? 1 : -1) * (firstCard.offsetWidth + gap) + cycleWidth) % cycleWidth;
+    track.style.transform = `translate3d(${-offsetRef.current}px, 0, 0)`;
+  };
+  return <section id="reviews" className={`cx-reviews-section ${styles.section}`} aria-labelledby="reviews-heading">
+    <div className="cx-container" onFocusCapture={() => setInteractionPaused(true)} onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setInteractionPaused(false); }}>
+      <h2 id="reviews-heading" className={styles.heading}>Google Reviews</h2>
+      <div className={styles.carouselFrame}>
+        <div ref={viewportRef} tabIndex={0} aria-label="Customer Google reviews carousel" className={styles.viewport} onMouseEnter={() => setInteractionPaused(true)} onMouseLeave={() => setInteractionPaused(false)} onTouchStart={(event) => { touchStartX.current = event.touches[0]?.clientX ?? null; setInteractionPaused(true); }} onTouchEnd={(event) => { const endX = event.changedTouches[0]?.clientX; const startX = touchStartX.current; if (typeof endX === "number" && typeof startX === "number" && Math.abs(endX - startX) > 36) move(endX > startX ? "previous" : "next"); touchStartX.current = null; setInteractionPaused(false); }} onKeyDown={(event) => { if (event.key === "ArrowLeft") move("previous"); if (event.key === "ArrowRight") move("next"); }}>
+          <div ref={trackRef} className={styles.track} aria-live="off">
+            {[orderedReviews, orderedReviews].map((sequenceReviews, groupIndex) => <div key={groupIndex} className={styles.sequence} aria-hidden={groupIndex === 1 ? true : undefined}>
+            {sequenceReviews.map((review) => {
+              const fallbackArtwork = staticReviewArtwork[review.customerName.trim().toLowerCase()];
+              const isStarterArtwork = fallbackArtwork?.text === review.reviewText;
+              const image = isReviewArtwork(review.avatarUrl) ? review.avatarUrl : (isStarterArtwork ? fallbackArtwork.src : undefined);
+              return <article key={`${review.id}-${groupIndex}`} className={styles.card}>
+                {image ? <Image src={image} alt={`${review.customerName}. ${review.rating} out of 5 stars. ${review.reviewText}`} width={840} height={660} unoptimized loading={isStarterArtwork || review.displayOrder < 4 ? "eager" : "lazy"} draggable={false} className={styles.artwork} /> : <div className={styles.cardCopy}>
+                  <span className={styles.quote} aria-hidden="true">“</span>
+                  <p className={styles.reviewText}>{review.reviewText}</p>
+                  <div className={styles.reviewFooter}><p className={styles.customerName}>{review.customerName}</p><span className={styles.stars} aria-label={`${review.rating} out of 5 stars`}>{"★".repeat(review.rating)}</span></div>
+                </div>}
+              </article>;
+            })}
+            </div>)}
+          </div>
+        </div>
       </div>
+      <div className={styles.controls}>
+        <button type="button" className={styles.controlButton} onClick={() => move("previous")} aria-label="Move reviews to previous cards"><ArrowLeft size={17} /></button>
+        <button type="button" className={styles.controlButton} onClick={() => setPaused((value) => !value)} aria-label={paused ? "Resume review carousel" : "Pause review carousel"}>{paused ? <PlayIcon size={16} /> : <Pause size={16} />}</button>
+        <button type="button" className={styles.controlButton} onClick={() => move("next")} aria-label="Move reviews to next cards"><ArrowRight size={17} /></button>
+      </div>
+      {reviewLink && <div className={styles.ctaWrap}><a href={reviewLink} target="_blank" rel="noopener noreferrer" className={styles.cta}><span aria-hidden="true">＋</span> Add Google Review</a></div>}
     </div>
-    {expanded && <div role="dialog" aria-modal="true" aria-label="Google Reviews image" className="fixed inset-0 z-[100] bg-slate-950/90 overflow-auto p-3 md:p-8" onClick={() => setExpanded(false)}>
-      <button type="button" className="sticky top-2 ml-auto mb-3 flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-slate-900" onClick={() => setExpanded(false)}><X size={18} /> Close</button>
-      <img src={content.reviewImageUrl} alt={alt} width={content.reviewImageWidth || 1672} height={content.reviewImageHeight || 941} className="mx-auto block w-[min(1600px,180vw)] max-w-none h-auto rounded-xl" onClick={(event) => event.stopPropagation()} />
-    </div>}
   </section>;
+}
+
+function isReviewArtwork(url?: string) {
+  return !!url && (url.startsWith("/reviews/cards/") || url.includes("/storage/v1/object/public/website-review-images/reviews/cards/"));
 }
 
 export function VideoTestimonialsSection() {

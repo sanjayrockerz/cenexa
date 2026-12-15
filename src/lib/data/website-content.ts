@@ -10,6 +10,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
 import { COMPANY_PUBLIC_EMAIL } from "@/lib/company-contact";
+import { starterGoogleReviews } from "@/lib/data/starter-google-reviews";
 
 export interface ReviewFilters {
   status?: WebsiteContentStatus | "ALL";
@@ -225,10 +226,15 @@ export async function updateWebsiteReview(
 
 export async function deleteWebsiteReview(id: string): Promise<boolean> {
   const { supabase } = await requireAdminSession();
-  const { error } = await supabase.from("website_reviews").delete().eq("id", id);
+  const { data: current, error: readError } = await supabase.from("website_reviews").select("customer_name").eq("id", id).maybeSingle();
+  if (readError) throw new Error(readError.message);
+  const isSuppliedReview = starterGoogleReviews.some((review) => review.customer_name.trim().toLowerCase() === current?.customer_name.trim().toLowerCase());
+  const { error } = isSuppliedReview
+    ? await supabase.from("website_reviews").update({ status: "ARCHIVED", updated_at: new Date().toISOString() } as never).eq("id", id)
+    : await supabase.from("website_reviews").delete().eq("id", id);
   if (error) throw new Error(error.message);
 
-  await recordAudit({ action: "DELETE_WEBSITE_REVIEW", entityType: "WEBSITE", entityId: id });
+  await recordAudit({ action: isSuppliedReview ? "ARCHIVE_WEBSITE_REVIEW" : "DELETE_WEBSITE_REVIEW", entityType: "WEBSITE", entityId: id });
   return true;
 }
 

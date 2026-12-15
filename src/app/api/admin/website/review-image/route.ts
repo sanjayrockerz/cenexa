@@ -16,7 +16,7 @@ function cleanGoogleUrl(value: FormDataEntryValue | null, direct: boolean) {
   if (url.protocol !== "https:") throw new Error("Google review links must use HTTPS.");
   const host = url.hostname.toLowerCase();
   if (!["google.com", "www.google.com", "maps.google.com", "search.google.com", "g.page", "share.google"].includes(host)) throw new Error("Enter an official Google review link.");
-  if (direct && !((host === "g.page" && url.pathname.endsWith("/review")) || (host === "search.google.com" && url.pathname === "/local/writereview" && url.searchParams.has("placeid")) || (host.endsWith("google.com") && url.pathname.startsWith("/maps/place/") && url.searchParams.has("review")) || (host.endsWith("google.com") && url.pathname.startsWith("/maps/reviews")))) throw new Error("The write-review link must open the direct Google review flow.");
+  if (direct && host !== "share.google" && !((host === "g.page" && url.pathname.endsWith("/review")) || (host === "search.google.com" && url.pathname === "/local/writereview" && url.searchParams.has("placeid")) || (host.endsWith("google.com") && url.pathname.startsWith("/maps/place/") && url.searchParams.has("review")) || (host.endsWith("google.com") && url.pathname.startsWith("/maps/reviews")))) throw new Error("Enter the supplied Google review link or an official direct review URL.");
   return url.toString();
 }
 

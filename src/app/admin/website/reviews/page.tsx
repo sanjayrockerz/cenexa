@@ -2,11 +2,14 @@
 
 import { AdminDialog } from "@/components/admin/admin-dialog";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
+import Image from "next/image";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
 import { ReviewImageManager } from "@/components/admin/review-image-manager";
+import { ReviewArtworkUpload } from "@/components/admin/review-artwork-upload";
 import { NumericInput } from "@/components/ui/numeric-input";
 import { WebsiteReviewEntity, WebsiteContentStatus } from "@/types/admin";
+import { starterGoogleReviews } from "@/lib/data/starter-google-reviews";
 import {
   getWebsiteReviews,
   createWebsiteReview,
@@ -31,6 +34,9 @@ export default function WebsiteReviewsPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<WebsiteContentStatus | "ALL">("ALL");
   const [notice, setNotice] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -48,17 +54,35 @@ export default function WebsiteReviewsPage() {
     status: "PUBLISHED" as WebsiteContentStatus,
   });
 
-  const loadData = async () => {
-    const list = await getWebsiteReviews({
-      status: statusFilter,
-      search: search.trim() || undefined,
-    });
-    setReviews(list);
-  };
+  const loadData = useCallback(async () => {
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const list = await getWebsiteReviews({ status: statusFilter, search: search.trim() || undefined });
+      setReviews(list);
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : "Could not load Google review records.");
+    } finally { setIsLoading(false); }
+  }, [search, statusFilter]);
 
   useEffect(() => {
-    loadData();
-  }, [search, statusFilter]);
+    void loadData();
+  }, [loadData]);
+
+  const handleImportSuppliedReviews = async () => {
+    if (isImporting || !confirm("Add the six supplied Google reviews as published records so they can be managed individually?")) return;
+    setIsImporting(true);
+    setLoadError(null);
+    try {
+      const response = await fetch("/api/admin/website/reviews/import-starter", { method: "POST" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Could not import the supplied review cards.");
+      setNotice(result.imported ? `Imported ${result.imported} supplied review${result.imported === 1 ? "" : "s"}. They are published and editable.` : "All supplied reviews already have managed records.");
+      await loadData();
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : "Could not import the supplied review cards.");
+    } finally { setIsImporting(false); }
+  };
 
   const handleOpenAdd = () => {
     setSaveError(null);
@@ -144,18 +168,23 @@ export default function WebsiteReviewsPage() {
   const handleDelete = async (rev: WebsiteReviewEntity) => {
     if (confirm(`Are you sure you want to delete the review by "${rev.customerName}"?`)) {
       await deleteWebsiteReview(rev.id);
-      setNotice(`Deleted review by "${rev.customerName}".`);
+      setNotice(`Removed review by "${rev.customerName}" from the public carousel.`);
       loadData();
     }
   };
 
   const publishedCount = reviews.filter((r) => r.status === "PUBLISHED").length;
   const draftCount = reviews.filter((r) => r.status === "DRAFT").length;
+  const missingStarterReviews = starterGoogleReviews.filter((starter) => !reviews.some((review) => review.customerName.trim().toLowerCase() === starter.customer_name.trim().toLowerCase()));
+  const publishedPreview = [
+    ...reviews.filter((review) => review.status === "PUBLISHED"),
+    ...missingStarterReviews.map((review) => ({ id: review.id, customerName: review.customer_name, reviewText: review.review_text, rating: review.rating, avatarUrl: review.avatar_url, displayOrder: review.display_order, companyName: undefined, status: "PUBLISHED" as WebsiteContentStatus })),
+  ].sort((a, b) => a.displayOrder - b.displayOrder);
 
   return (
     <AdminModulePage
       title="Google Reviews management"
-      description="Manage the single public review image and retain historical review records."
+      description="Publish, order and maintain individual Google review cards."
       badge="WEBSITE / REVIEWS"
       stats={[
         { label: "Published records", value: String(publishedCount) },
@@ -165,13 +194,19 @@ export default function WebsiteReviewsPage() {
     >
       <div className="space-y-6">
         <ReviewImageManager />
+        {!isLoading && !loadError && missingStarterReviews.length > 0 && statusFilter === "ALL" && !search.trim() && (
+          <div className="flex flex-col items-start justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 p-5 text-blue-950 sm:flex-row sm:items-center">
+            <div><h2 className="font-semibold">{missingStarterReviews.length} supplied review{missingStarterReviews.length === 1 ? " is" : "s are"} ready to manage</h2><p className="mt-1 text-sm text-blue-900">They appear on the homepage as starter content. Import them into this manager to publish, reorder, replace and hide each card individually.</p></div>
+            <button type="button" onClick={handleImportSuppliedReviews} disabled={isImporting} className="shrink-0 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">{isImporting ? "Importing…" : `Import ${missingStarterReviews.length} supplied reviews`}</button>
+          </div>
+        )}
         {/* Editorial Notice */}
         <div className="p-4 bg-sky-50 border border-sky-200 rounded-xl flex items-start gap-3 text-sky-900 text-xs">
           <Info size={18} className="text-sky-600 shrink-0 mt-0.5" />
           <div className="space-y-1">
             <p className="font-semibold text-sky-950">Genuine Client Reviews Curation</p>
             <p className="text-sky-800 leading-relaxed">
-              Historical review records remain available here. The public website displays only the single image and links configured above.
+              Only published reviews appear in the homepage carousel. Upload compact card artwork on each review when needed. Text, rating, visibility and display order remain editable here.
             </p>
           </div>
         </div>
@@ -234,7 +269,7 @@ export default function WebsiteReviewsPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {reviews.length === 0 ? (
             <div className="col-span-full p-8 text-center bg-white rounded-xl border border-slate-200 text-slate-500 text-xs">
-              No reviews found matching the current filters.
+              {loadError || (isLoading ? "Loading reviews…" : "No reviews found matching the current filters.")}
             </div>
           ) : (
             reviews.map((rev) => (
@@ -283,6 +318,8 @@ export default function WebsiteReviewsPage() {
                   )}
                 </div>
 
+                <ReviewArtworkUpload reviewId={rev.id} imageUrl={rev.avatarUrl?.includes("/reviews/cards/") ? rev.avatarUrl : undefined} onUploaded={() => { void loadData(); }} />
+
                 <div className="flex items-center justify-between pt-3 border-t border-slate-100 text-xs">
                   <div className="flex items-center gap-2">
                     <span className="text-[11px] text-slate-400">Order #{rev.displayOrder}</span>
@@ -329,42 +366,39 @@ export default function WebsiteReviewsPage() {
         </div>
 
         {/* Live Public Preview Card */}
-        <div className="p-6 bg-slate-900 text-white rounded-2xl shadow-lg border border-slate-800">
+        <div className="rounded-2xl border border-slate-200 bg-blue-50/70 p-5 md:p-6">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <p className="text-[10px] font-bold text-blue-400 uppercase tracking-widest">
+              <p className="text-[10px] font-bold text-blue-700 uppercase tracking-widest">
                 HOMEPAGE LIVE CAROUSEL PREVIEW
               </p>
-              <h3 className="text-base font-bold text-white">What our clients say</h3>
+              <h3 className="text-base font-bold text-slate-900">Google Reviews</h3>
             </div>
-            <span className="text-xs text-slate-400">
+            <span className="text-xs text-slate-600">
               Only status: &quot;PUBLISHED&quot; reviews appear here
             </span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {reviews
-              .filter((r) => r.status === "PUBLISHED")
-              .slice(0, 3)
-              .map((r) => (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {publishedPreview.map((r) => {
+              const suppliedArtwork = starterGoogleReviews.find((item) => item.customer_name.trim().toLowerCase() === r.customerName.trim().toLowerCase() && item.review_text === r.reviewText)?.avatar_url;
+              const artwork = r.avatarUrl?.includes("/reviews/cards/") ? r.avatarUrl : suppliedArtwork;
+              return (
                 <div
                   key={r.id}
-                  className="bg-slate-800/80 p-4 rounded-xl border border-slate-700/60 flex flex-col justify-between"
+                  className="overflow-hidden rounded-xl border border-slate-200 bg-white"
                 >
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-1">
-                      {Array.from({ length: r.rating }).map((_, i) => (
-                        <Star key={i} size={12} className="text-amber-400 fill-amber-400" />
-                      ))}
+                  {artwork ? <Image src={artwork} alt={`${r.customerName}. ${r.rating} out of 5 stars. ${r.reviewText}`} width={840} height={660} unoptimized className="block h-auto w-full" loading="lazy" /> : <div className="flex min-h-56 flex-col p-5">
+                    <span className="text-4xl leading-none text-blue-400" aria-hidden="true">“</span>
+                    <p className="mt-3 flex-1 text-sm leading-relaxed text-slate-700">{r.reviewText}</p>
+                    <div className="mt-4 flex items-center justify-between gap-3 border-t border-slate-200 pt-3">
+                      <p className="text-sm font-semibold text-slate-900">{r.customerName}</p>
+                      <span className="text-amber-500" aria-label={`${r.rating} out of 5 stars`}>{"★".repeat(r.rating)}</span>
                     </div>
-                    <p className="text-xs text-slate-200 leading-relaxed">&ldquo;{r.reviewText}&rdquo;</p>
-                  </div>
-                  <div className="mt-4 pt-3 border-t border-slate-700">
-                    <p className="text-xs font-semibold text-white">{r.customerName}</p>
-                    {r.companyName && <p className="text-[11px] text-slate-400">{r.companyName}</p>}
-                  </div>
+                  </div>}
                 </div>
-              ))}
+              );
+            })}
           </div>
         </div>
 
