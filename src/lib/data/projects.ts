@@ -157,11 +157,13 @@ export async function getProjects(options?: {
   customerId?: string;
   dateFrom?: string;
   dateTo?: string;
+  includeDetails?: boolean;
 }): Promise<ProjectEntity[]> {
+  const startedAt = performance.now();
   const { supabase } = await requireAdminSession();
+  const includeDetails = options?.includeDetails !== false;
 
-  let query = supabase
-    .from("projects")
+  let query = supabase.from("projects")
     .select("id, code, name, customer_id, business_division, description, start_date, expected_completion_date, actual_completion_date, status, agreed_value_paise, notes, created_at, updated_at")
     .order("created_at", { ascending: false });
 
@@ -217,9 +219,9 @@ export async function getProjects(options?: {
   const customerIds = [...new Set(projectRows.map((row) => String(row.customer_id)))];
   const [{ data: cusRows }, { data: psRows }, { data: paRows }, { data: pmRows }] = await Promise.all([
     customerIds.length ? supabase.from("customers").select("id, company_name").in("id", customerIds) : Promise.resolve({ data: [] }),
-    projectIds.length ? supabase.from("project_services").select("*").in("project_id", projectIds) : Promise.resolve({ data: [] }),
-    projectIds.length ? supabase.from("project_assignments").select("*").in("project_id", projectIds) : Promise.resolve({ data: [] }),
-    projectIds.length ? supabase.from("project_milestones").select("*").in("project_id", projectIds) : Promise.resolve({ data: [] }),
+    includeDetails && projectIds.length ? supabase.from("project_services").select("id, project_id, service_id, agreed_rate_paise, quantity, billing_timeline, subtotal_paise").in("project_id", projectIds) : Promise.resolve({ data: [] }),
+    projectIds.length ? supabase.from("project_assignments").select("project_id, worker_id, role, assigned_at").in("project_id", projectIds) : Promise.resolve({ data: [] }),
+    includeDetails && projectIds.length ? supabase.from("project_milestones").select("id, project_id, title, target_date, status").in("project_id", projectIds) : Promise.resolve({ data: [] }),
   ]);
   const serviceIds = [...new Set(((psRows || []) as Record<string, unknown>[]).map((row) => String(row.service_id)))];
   const workerIds = [...new Set(((paRows || []) as Record<string, unknown>[]).map((row) => String(row.worker_id)))];
@@ -304,6 +306,7 @@ export async function getProjects(options?: {
     };
   });
 
+  if (process.env.PERF_DIAGNOSTICS === "1") console.info("[perf:projects]", JSON.stringify({ stage: "list", durationMs: Math.round(performance.now() - startedAt), projectCount: list.length, includeDetails, hasSearch: Boolean(searchTerm), customerLookupCount: customerIds.length, assignmentCount: ((paRows || []) as unknown[]).length }));
   return list;
 }
 

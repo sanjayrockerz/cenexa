@@ -11,21 +11,19 @@ import {
   InvoiceEntity,
   PaymentEntity,
   AdvanceOrderEntity,
+  RefundEntity,
   CommercialAgreementEntity,
   CalendarEventEntity,
   formatPaise,
 } from "@/types/admin";
-import { archiveCustomer, getCustomerById, updateCustomer } from "@/lib/data/customers";
-import { getProjects } from "@/lib/data/projects";
-import { getInvoicesForExport } from "@/lib/data/invoices";
-import { getPaymentsForExport } from "@/lib/data/payments";
+import { archiveCustomer, updateCustomer } from "@/lib/data/customers";
+import { getCustomerOwnershipBundle } from "@/lib/data/customer-ownership";
 import { getAdvanceOrders } from "@/lib/data/advances";
 import { getAgreements, getCustomerResponsibilityHistory } from "@/lib/data/agreements";
 import { getEmiPlans } from "@/lib/data/credit-emi";
-import { getRefundsForExport } from "@/lib/data/refunds";
-import { getExpensesForExport, type ExtendedExpenseEntity } from "@/lib/data/expenses";
+import type { ExtendedExpenseEntity } from "@/lib/data/expenses";
 import { getCalendarEvents } from "@/lib/data/calendar";
-import { getReferralPartners, type ExtendedReferralPartnerEntity } from "@/lib/data/referrals";
+import type { ExtendedReferralPartnerEntity } from "@/lib/data/referrals";
 import { getWorkerPayrollLedger } from "@/lib/data/payroll";
 import { getAuditLogs } from "@/lib/data/audit";
 import { customerCodeLabel, displayLabel, divisionLabel, paymentMethodLabel } from "@/lib/admin-controls/display-labels";
@@ -62,7 +60,7 @@ export default function CustomerDetailPage() {
   const [advances, setAdvances] = useState<AdvanceOrderEntity[]>([]);
   const [agreements, setAgreements] = useState<CommercialAgreementEntity[]>([]);
   const [emiPlans, setEmiPlans] = useState<Awaited<ReturnType<typeof getEmiPlans>>>([]);
-  const [refunds, setRefunds] = useState<Awaited<ReturnType<typeof getRefundsForExport>>>([]);
+  const [refunds, setRefunds] = useState<RefundEntity[]>([]);
   const [expenses, setExpenses] = useState<ExtendedExpenseEntity[]>([]);
   const [meetings, setMeetings] = useState<CalendarEventEntity[]>([]);
   const [referrals, setReferrals] = useState<ExtendedReferralPartnerEntity[]>([]);
@@ -101,31 +99,22 @@ export default function CustomerDetailPage() {
       setLoadError(null);
       setUnavailable([]);
       try {
-        const c = await getCustomerById(customerId);
+        const bundle = await getCustomerOwnershipBundle(customerId);
         if (!active) return;
+        if (!bundle) {
+          setLoading(false);
+          return;
+        }
+        const { customer: c, projects: prjs, invoices: invs, payments: pays, refunds: refs, expenses: exps, referrals: refPartners, projectPayroll: payrollRows } = bundle;
         setCustomer(c);
         setLoading(false);
-        if (!c) return;
-
-        // The profile is the first useful view; fetch histories after it is visible.
-        const projectsPromise = getProjects({ customerId: c.id });
-        const [prjs, invs, pays, refs, exps, refPartners] = await Promise.all([
-          projectsPromise,
-          getInvoicesForExport({ customerId: c.id }),
-          getPaymentsForExport({ customerId: c.id }),
-          getRefundsForExport({ customerId: c.id }),
-          getExpensesForExport({ customerId: c.id }),
-          getReferralPartners(c.id),
-        ]);
-        const payrollRows = await getWorkerPayrollLedger({ projectIds: prjs.map((project) => project.id) });
         if (!active) return;
-        const projectIds = new Set(prjs.map((p) => p.id));
         setProjects(prjs);
         setInvoices(invs);
-        setPayments(pays.filter((p) => p.customerId === c.id));
-        setRefunds(refs.filter((r) => r.customerId === c.id));
-        setExpenses(exps.filter((e) => e.customerId === c.id || (e.projectId && projectIds.has(e.projectId))));
-        setReferrals(refPartners.filter((rp) => rp.referredCustomerId === c.id));
+        setPayments(pays);
+        setRefunds(refs);
+        setExpenses(exps);
+        setReferrals(refPartners);
         setProjectPayroll(payrollRows);
         setLoadedTabs({ OVERVIEW: true, PROJECTS: true, INVOICES: true, PAYMENTS: true, EXPENSES: true, REFUNDS: true });
       } catch (error) {

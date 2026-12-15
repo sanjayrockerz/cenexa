@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo, useTransition, useRef } from "react";
+import { useState, useEffect, useMemo, useTransition, useRef, useCallback } from "react";
 import Link from "next/link";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
 import { AdminDialog } from "@/components/admin/admin-dialog";
@@ -42,6 +42,7 @@ import {
 
 export default function ProjectsPage() {
   const [projects, setProjects] = useState<ProjectEntity[]>([]);
+  const [projectsLoading, setProjectsLoading] = useState(true);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"TABLE" | "KANBAN">("TABLE");
   const [query, setQuery] = useState("");
@@ -58,6 +59,7 @@ export default function ProjectsPage() {
 
   // Modal State
   const [modalOpen, setModalOpen] = useState(false);
+  const [lookupsLoaded, setLookupsLoaded] = useState(false);
   const [isPending, startTransition] = useTransition();
   const creationKey = useRef<string | null>(null);
   const creationInFlight = useRef(false);
@@ -105,55 +107,70 @@ export default function ProjectsPage() {
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
 
   const dateRange = useMemo(() => { try { return normalizeAdminDateRange(datePreset, new Date(), { from: dateFrom, to: dateTo }); } catch { return {}; } }, [datePreset, dateFrom, dateTo]);
-  const fetchProjects = async () => {
-    const list = await getProjects({
-      query,
-      division: divisionFilter,
-      status: statusFilter,
-      dateFrom: dateRange.from,
-      dateTo: dateRange.to,
-    });
-    setProjects(list);
-  };
+  const fetchProjects = useCallback(async () => {
+    setProjectsLoading(true);
+    setStatusError(null);
+    try {
+      const list = await getProjects({
+        query,
+        division: divisionFilter,
+        status: statusFilter,
+        dateFrom: dateRange.from,
+        dateTo: dateRange.to,
+        includeDetails: false,
+      });
+      setProjects(list);
+    } catch (error) {
+      setProjects([]);
+      setStatusError(error instanceof Error ? error.message : "Unable to load projects. Retry to fetch the latest records.");
+    } finally {
+      setProjectsLoading(false);
+    }
+  }, [dateRange, divisionFilter, query, statusFilter]);
 
   useAdminRefresh(fetchProjects);
 
   useEffect(() => {
-    fetchProjects();
-  }, [query, divisionFilter, statusFilter, dateRange]);
+    void fetchProjects();
+  }, [fetchProjects]);
 
   useEffect(() => {
-    async function loadLookups() {
-      const [cRes, sList, wList] = await Promise.all([
-        getCustomers({ status: "ACTIVE", limit: 50 }),
-        getServices({ status: "ACTIVE" }),
-        getWorkers({ status: "ACTIVE" }),
-      ]);
-      setCustomers(cRes.customers);
-      setAvailableServices(sList);
-      setAvailableWorkers(wList);
+    const customerId = new URLSearchParams(window.location.search).get("customerId");
+    if (customerId) {
+      setSelectedCustomerId(customerId);
+      setModalOpen(true);
+    }
+  }, []);
 
-      const qCus =
-        typeof window !== "undefined"
-          ? new URLSearchParams(window.location.search).get("customerId")
-          : null;
-      if (qCus) {
-        setSelectedCustomerId(qCus);
-        setModalOpen(true);
-      } else if (cRes.customers.length > 0) {
-        setSelectedCustomerId(cRes.customers[0].id);
-      }
-      if (sList.length > 0) {
-        setSelectedServiceId(sList[0].id);
-        setServiceRateRupees(sList[0].defaultPricePaise / 100);
-        setServiceTimeline(sList[0].defaultTimeline);
-      }
-      if (wList.length > 0) {
-        setSelectedWorkerId(wList[0].id);
+  useEffect(() => {
+    if (!modalOpen || lookupsLoaded) return;
+    let active = true;
+    async function loadLookups() {
+      try {
+        const [cRes, sList, wList] = await Promise.all([
+          getCustomers({ status: "ACTIVE", limit: 50 }),
+          getServices({ status: "ACTIVE" }),
+          getWorkers({ status: "ACTIVE" }),
+        ]);
+        if (!active) return;
+        setCustomers(cRes.customers);
+        setAvailableServices(sList);
+        setAvailableWorkers(wList);
+        if (!selectedCustomerId && cRes.customers.length > 0) setSelectedCustomerId(cRes.customers[0].id);
+        if (sList.length > 0 && !selectedServiceId) {
+          setSelectedServiceId(sList[0].id);
+          setServiceRateRupees(sList[0].defaultPricePaise / 100);
+          setServiceTimeline(sList[0].defaultTimeline);
+        }
+        if (wList.length > 0 && !selectedWorkerId) setSelectedWorkerId(wList[0].id);
+        setLookupsLoaded(true);
+      } catch (error) {
+        if (active) setStatusError(error instanceof Error ? `Project form data unavailable: ${error.message}` : "Project form data could not be loaded.");
       }
     }
-    loadLookups();
-  }, []);
+    void loadLookups();
+    return () => { active = false; };
+  }, [modalOpen, lookupsLoaded, selectedCustomerId, selectedServiceId, selectedWorkerId]);
 
   const handleServiceSelectChange = (srvId: string) => {
     setSelectedServiceId(srvId);
@@ -252,12 +269,12 @@ export default function ProjectsPage() {
     const today = new Date().toISOString().slice(0, 10);
     const overdue = projects.filter((p) => p.status !== "COMPLETED" && p.status !== "CANCELLED" && p.expectedCompletionDate < today).length;
     return [
-      { label: "Total Projects", value: String(total), description: "All registered projects", tone: "blue" as const, icon: <FolderGit2 size={22} /> },
-      { label: "In Progress", value: String(active), description: "Currently being worked on", tone: "purple" as const, icon: <LoaderCircle size={22} /> },
-      { label: "Completed", value: String(completed), description: "Successfully delivered", tone: "green" as const, icon: <CheckCircle2 size={22} /> },
-      { label: "Overdue", value: String(overdue), description: "Past the delivery deadline", tone: "orange" as const, icon: <Clock size={22} /> },
+      { label: "Total Projects", value: projectsLoading || statusError ? "—" : String(total), description: "All registered projects", tone: "blue" as const, icon: <FolderGit2 size={22} /> },
+      { label: "In Progress", value: projectsLoading || statusError ? "—" : String(active), description: "Currently being worked on", tone: "purple" as const, icon: <LoaderCircle size={22} /> },
+      { label: "Completed", value: projectsLoading || statusError ? "—" : String(completed), description: "Successfully delivered", tone: "green" as const, icon: <CheckCircle2 size={22} /> },
+      { label: "Overdue", value: projectsLoading || statusError ? "—" : String(overdue), description: "Past the delivery deadline", tone: "orange" as const, icon: <Clock size={22} /> },
     ];
-  }, [projects]);
+  }, [projects, projectsLoading, statusError]);
 
   const kanbanColumns: Array<{ status: ProjectEntity["status"]; label: string; color: string }> = [
     { status: "PLANNED", label: "Planned", color: "bg-slate-100 text-slate-700" },
@@ -332,15 +349,15 @@ export default function ProjectsPage() {
                 {projects.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="space-y-3 py-12 text-center">
-                      <p className="text-[#526182]">{query || divisionFilter !== "COMBINED" || statusFilter !== "ALL" ? "No projects match your filters." : "No projects yet."}</p>
+                      <p role={statusError ? "alert" : projectsLoading ? "status" : undefined} className="text-[#526182]">{projectsLoading ? "Loading projects…" : statusError ? "Projects could not be loaded." : query || divisionFilter !== "COMBINED" || statusFilter !== "ALL" ? "No projects match your filters." : "No projects yet."}</p>
                       <div>
-                        <button
+                        {!projectsLoading && <button
                           type="button"
-                          onClick={() => (query || divisionFilter !== "COMBINED" || statusFilter !== "ALL") ? (setQuery(""), setDivisionFilter("COMBINED"), setStatusFilter("ALL")) : setModalOpen(true)}
+                          onClick={() => statusError ? void fetchProjects() : (query || divisionFilter !== "COMBINED" || statusFilter !== "ALL") ? (setQuery(""), setDivisionFilter("COMBINED"), setStatusFilter("ALL")) : setModalOpen(true)}
                           className="rounded-[10px] bg-[#155dfc] px-4 py-2 text-xs font-bold text-white shadow-sm"
                         >
-                          {query || divisionFilter !== "COMBINED" || statusFilter !== "ALL" ? "Clear filters" : "+ New Project"}
-                        </button>
+                          {statusError ? "Retry" : query || divisionFilter !== "COMBINED" || statusFilter !== "ALL" ? "Clear filters" : "+ New Project"}
+                        </button>}
                       </div>
                     </td>
                   </tr>

@@ -90,6 +90,7 @@ export async function getCustomers(options?: {
   dateFrom?: string;
   dateTo?: string;
 }): Promise<{ customers: CustomerEntity[]; total: number; totalPages: number }> {
+  const startedAt = performance.now();
   const { supabase } = await requireAdminSession();
 
   const page = Math.max(1, Math.floor(options?.page || 1));
@@ -111,7 +112,7 @@ export async function getCustomers(options?: {
 
   let query = supabase
     .from("customers")
-    .select("*", { count: "exact" })
+    .select("id, code, company_name, contact_person, phone, email, billing_address, gstin, business_division, status, notes, whatsapp, country, state_region, postal_code, acquisition_source, original_acquisition_owner_id, account_manager_id, sales_representative_id, custom_fields, created_at, updated_at", { count: "exact" })
     .order(sortColumns[options?.sortField || ""] || "created_at", { ascending: options?.sortOrder === "asc" })
     .order("id", { ascending: true });
 
@@ -153,6 +154,7 @@ export async function getCustomers(options?: {
     mapCustomerRow(r, divMap.get(String(r.id)) || [])
   );
   const total = count ?? list.length;
+  if (process.env.PERF_DIAGNOSTICS === "1") console.info("[perf:customers]", JSON.stringify({ stage: "list", durationMs: Math.round(performance.now() - startedAt), rowCount: list.length, total, hasSearch: Boolean(options?.search || options?.query), hasDivisionFilter: Boolean(divisionCustomerIds) }));
   return { customers: list, total, totalPages: Math.max(1, Math.ceil(total / limit)) };
 }
 
@@ -195,32 +197,35 @@ export async function getCustomersForExport(options: {
 }
 
 export async function getCustomerDirectoryMetrics(division: "WEB_DEV" | "DIGITAL_MKT" | "COMBINED" = "COMBINED") {
+  const startedAt = performance.now();
   const { supabase } = await requireAdminSession();
-  const [{ data: customers, error: customerError }, { data: invoices, error: invoiceError }] = await Promise.all([
-    supabase.from("customers").select("id, status, created_at"),
-    supabase.from("invoices").select("customer_id, balance_paise, status").not("status", "in", '("DRAFT","CANCELLED")'),
-  ]);
-  if (customerError) throw new Error(`Failed to load customer metrics: ${customerError.message}`);
-  if (invoiceError) throw new Error(`Failed to load receivable metrics: ${invoiceError.message}`);
   let allowedIds: Set<string> | undefined;
   if (division !== "COMBINED") {
     const { data: rows, error } = await supabase.from("customer_business_divisions").select("customer_id").eq("division_code", division);
     if (error) throw new Error(`Failed to load customer divisions: ${error.message}`);
     allowedIds = new Set((rows || []).map((row) => String(row.customer_id)));
   }
-  const rows = ((customers || []) as { id: string; status: string; created_at: string }[]).filter((row) => !allowedIds || allowedIds.has(String(row.id)));
   const monthStart = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()).slice(0, 7) + "-01";
-  const pendingIds = new Set(
-    ((invoices || []) as { customer_id: string; balance_paise: number; status: string }[])
-      .filter((invoice) => Number(invoice.balance_paise || 0) > 0 && (!allowedIds || allowedIds.has(String(invoice.customer_id))))
-      .map((invoice) => String(invoice.customer_id))
-  );
-  return {
-    total: rows.length,
-    active: rows.filter((row) => row.status === "ACTIVE").length,
-    newThisMonth: rows.filter((row) => String(row.created_at).slice(0, 10) >= monthStart).length,
+  const applyScope = <T extends { in(column: "id", values: string[]): T }>(query: T) => allowedIds ? query.in("id", [...allowedIds]) : query;
+  const applyDivisionToInvoices = <T extends { in(column: "customer_id", values: string[]): T }>(query: T) => allowedIds ? query.in("customer_id", [...allowedIds]) : query;
+  const [totalResult, activeResult, newResult, pendingResult] = await Promise.all([
+    applyScope(supabase.from("customers").select("id", { count: "exact", head: true })),
+    applyScope(supabase.from("customers").select("id", { count: "exact", head: true }).eq("status", "ACTIVE")),
+    applyScope(supabase.from("customers").select("id", { count: "exact", head: true }).gte("created_at", `${monthStart}T00:00:00+05:30`)),
+    applyDivisionToInvoices(supabase.from("invoices").select("customer_id").gt("balance_paise", 0).not("status", "in", '("DRAFT","CANCELLED")')),
+  ]);
+  for (const result of [totalResult, activeResult, newResult, pendingResult]) {
+    if (result.error) throw new Error(`Failed to load customer metrics: ${result.error.message}`);
+  }
+  const pendingIds = new Set((pendingResult.data || []).map((row) => String(row.customer_id)));
+  const metrics = {
+    total: totalResult.count || 0,
+    active: activeResult.count || 0,
+    newThisMonth: newResult.count || 0,
     paymentPending: pendingIds.size,
   };
+  if (process.env.PERF_DIAGNOSTICS === "1") console.info("[perf:customers]", JSON.stringify({ stage: "metrics", durationMs: Math.round(performance.now() - startedAt), division, ...metrics }));
+  return metrics;
 }
 
 export async function checkCustomerDuplicate(
