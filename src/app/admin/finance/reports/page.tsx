@@ -11,6 +11,9 @@ import { ReportExportControls } from "@/components/admin/report-export-controls"
 import { downloadReport, type ReportFormat } from "@/lib/admin-controls/report-export";
 import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
 import { displayLabel } from "@/lib/admin-controls/display-labels";
+import { AnalyticsDepthPanels } from "@/components/admin/reports/analytics-depth-panels";
+import { CashBankWorkspace } from "@/components/admin/reports/cash-bank-workspace";
+import { ReceivablesWorkspace } from "@/components/admin/reports/receivables-workspace";
 
 export default function ReportsPage() {
   const [division, setDivision] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
@@ -22,8 +25,12 @@ export default function ReportsPage() {
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [loading, setLoading] = useState(false);
-  const [activeView, setActiveView] = useState<"overview" | "cash" | "ageing" | "reports">("overview");
+  const [activeView, setActiveView] = useState<"overview" | "cash" | "ageing" | "profitability" | "customers" | "reports">("overview");
   const [chartGrouping, setChartGrouping] = useState<"daily" | "weekly" | "monthly">("monthly");
+  const handleMfaRequired = useCallback(() => {
+    setMfaRequired(true);
+    setShowMfaDialog(true);
+  }, []);
 
   const dateRange = useMemo(() => {
     try {
@@ -190,7 +197,7 @@ export default function ReportsPage() {
       {loading && <div className="mb-4 rounded-xl border border-[#dce8ff] bg-[#f4f8ff] p-4 text-xs font-medium text-[#526182]">Loading authorized financial data…</div>}
 
       <div className="mb-4 flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1">
-        {[['overview','Overview'],['cash','Cash & Bank'],['ageing','Receivables'],['reports','Detailed Reports']].map(([key,label]) => <button key={key} type="button" onClick={() => setActiveView(key as typeof activeView)} className={`rounded-lg px-3 py-2 text-xs font-semibold ${activeView === key ? 'bg-[#155dfc] text-white' : 'text-slate-600 hover:bg-slate-50'}`}>{label}</button>)}
+        {[['overview','Overview'],['cash','Cash & Bank'],['ageing','Receivables'],['profitability','Expenses & Profitability'],['customers','Customers & Divisions'],['reports','Detailed Reports']].map(([key,label]) => <button key={key} type="button" onClick={() => setActiveView(key as typeof activeView)} className={`rounded-lg px-3 py-2 text-xs font-semibold ${activeView === key ? 'bg-[#155dfc] text-white' : 'text-slate-600 hover:bg-slate-50'}`}>{label}</button>)}
       </div>
 
       {activeView === "overview" && fin && <>
@@ -274,8 +281,8 @@ export default function ReportsPage() {
 
         <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
           <h3 className="text-sm font-bold text-[#0B1F40]">Receivable Aging</h3>
-          <p className="mb-3 text-[11px] text-slate-500">Outstanding receivables by age of open invoice, as of today.</p>
-          <div className="mb-3 grid grid-cols-2 gap-3 text-xs"><div><span className="text-slate-500">Total open</span><strong className="mt-0.5 block text-base tabular-nums">{aging ? formatPaise(aging.totalOutstandingPaise) : "—"}</strong></div><div><span className="text-slate-500">Overdue</span><strong className="mt-0.5 block text-base tabular-nums text-orange-700">{aging ? formatPaise(aging.bucket31to60Paise + aging.bucket61to90Paise + aging.bucket90PlusPaise) : "—"}</strong></div></div>
+          <p className="mb-3 text-[11px] text-slate-500">Outstanding receivables grouped by days past due from the invoice due date, as of today.</p>
+          <div className="mb-3 grid grid-cols-2 gap-3 text-xs"><div><span className="text-slate-500">Total open</span><strong className="mt-0.5 block text-base tabular-nums">{data?.receivables ? formatPaise(data.receivables.outstandingPaise) : aging ? formatPaise(aging.totalOutstandingPaise) : "—"}</strong></div><div><span className="text-slate-500">Overdue</span><strong className="mt-0.5 block text-base tabular-nums text-orange-700">{data?.receivables ? formatPaise(data.receivables.overduePaise) : aging ? formatPaise(aging.bucket31to60Paise + aging.bucket61to90Paise + aging.bucket90PlusPaise) : "—"}</strong></div></div>
           <div className="space-y-2 text-xs">{[["0–30 days", aging?.bucket0to30Paise || 0, "bg-blue-500"], ["31–60 days", aging?.bucket31to60Paise || 0, "bg-amber-500"], ["61–90 days", aging?.bucket61to90Paise || 0, "bg-orange-500"], ["90+ days", aging?.bucket90PlusPaise || 0, "bg-rose-600"]].map(([label, amount, color]) => { const value = Number(amount); const maximum = Math.max(1, aging?.totalOutstandingPaise || 0); return <div key={String(label)}><div className="mb-1 flex justify-between gap-2"><span className="text-slate-600">{label}</span><strong className="tabular-nums">{aging ? formatPaise(value) : "—"}</strong></div><div className="h-1.5 rounded-full bg-slate-100"><div className={`h-full rounded-full ${color}`} style={{ width: `${value / maximum * 100}%` }} /></div></div>; })}</div>
         </div>
 
@@ -306,38 +313,13 @@ export default function ReportsPage() {
         </div>
       </div>}
 
-      {activeView === "cash" && fin && (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          {[
-            ["Bank Transfer / UPI", fin.bankInflowPaise, fin.bankOutflowPaise, fin.bankNetMovementPaise, "bg-[#eef4ff]", "text-[#155dfc]"],
-            ["Cash", fin.cashInflowPaise, fin.cashOutflowPaise, fin.cashNetMovementPaise, "bg-[#effaf4]", "text-[#0e9f55]"],
-            ["Combined Net Movement", fin.bankInflowPaise + fin.cashInflowPaise, fin.bankOutflowPaise + fin.cashOutflowPaise, fin.combinedNetMovementPaise, "bg-[#f1f5ff]", "text-[#155dfc]"],
-          ].map(([label, received, paid, net, surface, accent]) => (
-            <div key={String(label)} className={"rounded-xl border border-slate-200 p-4 " + surface}>
-              <p className={"text-xs font-semibold " + accent}>{label}</p>
-              <p className="mt-3 text-2xl font-extrabold tabular-nums text-[#101b3d]">{formatPaise(Number(net))}</p>
-              <div className="mt-3 space-y-1 text-xs text-slate-600">
-                <div className="flex justify-between"><span>Received</span><strong className="text-emerald-700">{formatPaise(Number(received))}</strong></div>
-                <div className="flex justify-between"><span>Paid out</span><strong className="text-rose-700">{formatPaise(Number(paid))}</strong></div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+      {activeView === "cash" && <CashBankWorkspace division={division} dateRange={dateRange} onMfaRequired={handleMfaRequired} />}
 
-      {activeView === "ageing" && aging && (
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="mb-3 flex items-center justify-between"><h3 className="text-sm font-bold text-[#0B1F40]">Outstanding receivables</h3><strong className="text-lg tabular-nums">{formatPaise(aging.totalOutstandingPaise)}</strong></div>
-          <div className="space-y-3 text-xs">
-            {[["0–30 days", aging.bucket0to30Paise, "bg-blue-500"], ["31–60 days", aging.bucket31to60Paise, "bg-amber-400"], ["61–90 days", aging.bucket61to90Paise, "bg-orange-500"], ["Over 90 days", aging.bucket90PlusPaise, "bg-rose-600"]].map(([label, value, color]) => {
-              const pct = aging.totalOutstandingPaise ? Math.round(Number(value) / aging.totalOutstandingPaise * 100) : 0;
-              return <div key={String(label)}><div className="mb-1 flex justify-between"><span className="text-slate-600">{label}</span><strong>{formatPaise(Number(value))}</strong></div><div className="h-1.5 rounded-full bg-slate-100"><div className={"h-full rounded-full " + color} style={{ width: String(pct) + "%" }} /></div></div>;
-            })}
-          </div>
-        </div>
-      )}
+      {activeView === "ageing" && <ReceivablesWorkspace division={division} onMfaRequired={handleMfaRequired} />}
 
-      {activeView === "reports" && <Section83ReportExplorer division={division} />}
+      {(activeView === "profitability" || activeView === "customers") && data && <AnalyticsDepthPanels view={activeView} data={data} />}
+
+      {activeView === "reports" && <Section83ReportExplorer division={division} onMfaRequired={handleMfaRequired} />}
 
       <MfaStepUpDialog
         isOpen={showMfaDialog}

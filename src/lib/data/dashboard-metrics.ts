@@ -463,5 +463,61 @@ export async function getFinancialReportsData(
       financial.totalPayrollAccruedPaise,
       financial.totalReferralAccruedPaise,
     ),
+    receivables: (() => {
+      const invoices = financial.sourceData.outstandingInvoices.filter((invoice) => !["DRAFT", "CANCELLED", "PAID", "REFUNDED"].includes(invoice.status) && invoice.balancePaise > 0);
+      const now = new Date();
+      const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now);
+      const part = (type: string) => parts.find((entry) => entry.type === type)?.value || "00";
+      const today = `${part("year")}-${part("month")}-${part("day")}`;
+      const todayDate = new Date(`${today}T00:00:00Z`);
+      const dayOfWeek = (todayDate.getUTCDay() + 6) % 7;
+      const weekEnd = new Date(todayDate.getTime() + (6 - dayOfWeek) * 86400000).toISOString().slice(0, 10);
+      const customerMap = new Map<string, { name: string; invoicedPaise: number; collectedPaise: number; outstandingPaise: number; overduePaise: number; invoiceCount: number; nextDueDate: string }>();
+      let overduePaise = 0, dueThisWeekPaise = 0, dueLaterPaise = 0, notDuePaise = 0, missingDuePaise = 0;
+      const dueBuckets = new Map<string, number>();
+      for (const invoice of financial.sourceData.invoices.filter((item) => !["DRAFT", "CANCELLED", "REFUNDED"].includes(item.status))) {
+        const row = customerMap.get(invoice.customerId) || { name: invoice.customerName || "Customer", invoicedPaise: 0, collectedPaise: 0, outstandingPaise: 0, overduePaise: 0, invoiceCount: 0, nextDueDate: "" };
+        row.invoicedPaise += invoice.totalPaise;
+        row.invoiceCount += 1;
+        customerMap.set(invoice.customerId, row);
+      }
+      for (const invoice of invoices) {
+        const dueDate = invoice.dueDate ? invoice.dueDate.slice(0, 10) : "";
+        const validDue = /^\d{4}-\d{2}-\d{2}$/.test(dueDate);
+        if (!validDue) {
+          missingDuePaise += invoice.balancePaise;
+        } else if (dueDate < today) {
+          overduePaise += invoice.balancePaise;
+        } else {
+          notDuePaise += invoice.balancePaise;
+          if (dueDate <= weekEnd) dueThisWeekPaise += invoice.balancePaise;
+          else dueLaterPaise += invoice.balancePaise;
+        }
+        const ageDays = validDue ? Math.max(0, Math.floor((todayDate.getTime() - new Date(`${dueDate}T00:00:00Z`).getTime()) / 86400000)) : 0;
+        const bucket = !validDue ? "Missing due date" : dueDate >= today ? "Not yet due" : ageDays <= 30 ? "1–30 days past due" : ageDays <= 60 ? "31–60 days past due" : ageDays <= 90 ? "61–90 days past due" : "90+ days past due";
+        dueBuckets.set(bucket, (dueBuckets.get(bucket) || 0) + invoice.balancePaise);
+        const id = invoice.customerId;
+        const row = customerMap.get(id) || { name: invoice.customerName || "Customer", invoicedPaise: 0, collectedPaise: 0, outstandingPaise: 0, overduePaise: 0, invoiceCount: 0, nextDueDate: dueDate };
+        row.outstandingPaise += invoice.balancePaise;
+        if (validDue && dueDate < today) row.overduePaise += invoice.balancePaise;
+        if (validDue && dueDate >= today && (!row.nextDueDate || dueDate < row.nextDueDate)) row.nextDueDate = dueDate;
+        customerMap.set(id, row);
+      }
+      for (const payment of financial.sourceData.payments) {
+        const row = customerMap.get(payment.customerId) || { name: payment.customerName || "Customer", invoicedPaise: 0, collectedPaise: 0, outstandingPaise: 0, overduePaise: 0, invoiceCount: 0, nextDueDate: "" };
+        row.collectedPaise += payment.amountPaise;
+        customerMap.set(payment.customerId, row);
+      }
+      return {
+        asOfDate: today,
+        outstandingPaise: overduePaise + notDuePaise + missingDuePaise,
+        overduePaise,
+        dueThisWeekPaise,
+        dueLaterPaise,
+        notDuePaise,
+        dueBuckets: [...dueBuckets.entries()].map(([label, amountPaise]) => ({ label, amountPaise })),
+        customers: [...customerMap.values()].sort((a, b) => b.outstandingPaise - a.outstandingPaise),
+      };
+    })(),
   };
 }
