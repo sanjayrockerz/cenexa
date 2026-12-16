@@ -50,9 +50,9 @@
 .cx-page-hero h1 { max-width:760px; margin:16px 0 18px; font-family:var(--cx-heading); font-size:clamp(42px,6.4vw,82px); line-height:.95; letter-spacing:-.07em; }
 .cx-page-hero__description { max-width:620px; color:#49658b; font-size:18px; line-height:1.65; }.cx-page-hero--dark .cx-page-hero__description { color:#d8e6ff; }
 .cx-page-hero__actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:26px; }.cx-page-hero__art { position:relative; min-height:310px; }.cx-page-hero__orb { position:absolute; inset:8% 12%; border-radius:50%; background:radial-gradient(circle at 35% 25%,#fff 0 5%,#b7d4ff 27%,#508cff 65%,#1b48bd); box-shadow:inset -25px -25px 45px #102a4366,0 24px 60px #246bfe3d; }.cx-page-hero__line { position:absolute; inset:14% 4%; border:1px solid #79a8ff99; border-radius:50%; transform:rotate(-20deg); }.cx-page-hero__line--two { inset:25% -3%; transform:rotate(38deg); border-style:dashed; }.cx-page-hero__badge { position:absolute; right:0; bottom:9%; display:flex; align-items:center; gap:8px; padding:11px 14px; border:1px solid #dbe7f3; border-radius:999px; background:#fffffff2; color:var(--cx-navy); font-size:11px; font-weight:700; box-shadow:0 14px 28px #16396816; }
-.cx-page-hero__art--illustrated { min-height: 370px; isolation: isolate; }
-.cx-page-hero__halo { position: absolute; inset: 9% 5%; border-radius: 38% 62% 54% 46% / 44% 40% 60% 56%; background: radial-gradient(circle at 50% 42%, rgba(92, 154, 255, .24), rgba(230, 242, 255, .08) 58%, transparent 72%); filter: blur(1px); }
-.cx-page-hero__illustration { z-index: 1; object-fit: contain; padding: 0 1%; filter: drop-shadow(0 26px 30px rgba(23, 92, 255, .18)); }
+.cx-page-hero__art--illustrated { min-height: 0; display: flex; align-items: center; justify-content: center; }
+.cx-page-hero__halo { display: none; }
+.cx-page-hero__illustration { width: 100%; height: auto; max-width: 560px; object-fit: contain; border-radius: 18px; }
 .cx-page-hero__art--illustrated .cx-page-hero__badge { z-index: 2; }
 .cx-page-hero__art--native { min-height:410px; isolation:isolate; overflow:visible; }
 .industry-hero-visual { position:absolute; inset:0; overflow:hidden; isolation:isolate; }

@@ -56,17 +56,15 @@ export function PageHero({
             {visualMode === "industries" ? (
               <IndustriesHeroVisual />
             ) : visual ? (
-              <>
-                <span className="cx-page-hero__halo" aria-hidden="true" />
-                <Image
-                  src={visual.src}
-                  alt={visual.alt}
-                  fill
-                  priority
-                  sizes="(max-width: 767px) 92vw, (max-width: 1199px) 44vw, 520px"
-                  className="cx-page-hero__illustration"
-                />
-              </>
+              <Image
+                src={visual.src}
+                alt={visual.alt}
+                width={1024}
+                height={768}
+                priority
+                sizes="(max-width: 767px) 92vw, (max-width: 1199px) 46vw, 560px"
+                className="cx-page-hero__illustration"
+              />
             ) : (
               <>
                 <span className="cx-page-hero__orb" aria-hidden="true" />
@@ -85,7 +83,7 @@ export function PageHero({
                 ))}
               </nav>
             )}
-            {!visualMode && <span className="cx-page-hero__badge">
+            {!visualMode && !visual && <span className="cx-page-hero__badge">
               <Globe2 size={18} /> {serviceLinks ? "Six connected services" : "Built for connected growth"}
             </span>}
           </div>

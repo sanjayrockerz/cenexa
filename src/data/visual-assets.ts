@@ -7,28 +7,28 @@ export type ServiceHeroVisual = {
 
 export const serviceHeroVisuals: Record<ServiceSlug, ServiceHeroVisual> = {
   "website-development": {
-    src: "/images/illustrations/services/website-development.webp",
-    alt: "Glossy 3D desktop and mobile devices showing a responsive website interface with floating UI cards",
+    src: "/images/hero/website-development.webp",
+    alt: "Responsive ecommerce website showcase across desktop and mobile screens",
   },
   "billing-software": {
-    src: "/images/illustrations/services/billing-software.webp",
-    alt: "Glossy 3D billing workspace with invoice cards, totals, charts and a point-of-sale screen",
+    src: "/images/hero/billing-software.webp",
+    alt: "Invoice, inventory, and payment status cards interface",
   },
   "ai-automation": {
     src: "/images/illustrations/services/ai-automation.webp",
     alt: "Glossy 3D AI automation workflow with connected nodes, process cards and a circuit-inspired core",
   },
   "whatsapp-chatbot": {
-    src: "/images/illustrations/services/whatsapp-chatbot.webp",
-    alt: "Glossy 3D smartphone with message cards and an automated business conversation flow",
+    src: "/images/hero/whatsapp-chatbot.webp",
+    alt: "WhatsApp chatbot conversation with enquiry confirmation and quick replies",
   },
   "digital-marketing": {
-    src: "/images/illustrations/services/digital-marketing.webp",
-    alt: "Glossy 3D campaign dashboard with analytics charts, creative cards and growth arrows",
+    src: "/images/hero/digital-marketing.webp",
+    alt: "Digital marketing campaign dashboard with analytics, creatives, and channel progress",
   },
   "custom-software": {
-    src: "/images/illustrations/services/custom-software.webp",
-    alt: "Glossy 3D custom business platform made from connected application screens on desktop, tablet and phone",
+    src: "/images/hero/custom-software.webp",
+    alt: "Custom software workflow interface with operations table, customers, and launch pipeline",
   },
 };
 
@@ -42,7 +42,29 @@ export const pageHeroVisuals = {
     alt: "Glossy 3D e-commerce storefront with product cards, shopping bag and checkout interface",
   },
   about: {
-    src: "/images/illustrations/services/custom-software.webp",
-    alt: "Glossy 3D custom software platform shown across connected desktop, tablet and mobile screens",
+    src: "/images/hero/about-ecosystem.webp",
+    alt: "Cenexa Systems connected agency ecosystem linking collaboration, delivery, software, automation, and marketing",
   },
-} satisfies Record<"industries" | "portfolio" | "about", ServiceHeroVisual>;
+  careers: {
+    src: "/images/hero/careers-workspace.webp",
+    alt: "Career learning workspace dashboard with project board, code preview, and learning tracks",
+  },
+} satisfies Record<"industries" | "portfolio" | "about" | "careers", ServiceHeroVisual>;
+
+export type SelectedWorkProject = {
+  id: string;
+  number: string;
+  category: string;
+  title: string;
+  copy: string;
+  imageSrc: string;
+  imageAlt: string;
+  href: string;
+};
+
+export const selectedWorkProjects: SelectedWorkProject[] = [
+  { id: "red-rose-sweets", number: "01", category: "SWEETS & BAKERY", title: "Red Rose Sweets", copy: "Online ordering · bakery · catering", imageSrc: "/images/portfolio/websites/red-rose-sweets.png", imageAlt: "Red Rose Sweets approved website screenshot", href: "https://redrosesweets.com" },
+  { id: "shawarma-inn", number: "02", category: "RESTAURANT", title: "Shawarma Inn", copy: "Restaurant menus · ordering · branches", imageSrc: "/images/portfolio/websites/shawarma-inn.png", imageAlt: "Shawarma Inn approved restaurant website screenshot", href: "https://www.shawarmainn.in/" },
+  { id: "shalistone", number: "03", category: "E-COMMERCE", title: "Shalistone", copy: "Kids apparel · storefront · product collections", imageSrc: "/images/portfolio/websites/shali-stone.png", imageAlt: "Shalistone approved e-commerce website screenshot", href: "https://shalistone.com" },
+  { id: "palani-bed-house", number: "04", category: "HOME FURNISHINGS", title: "Palani Bed House", copy: "Mattresses · bedroom furniture · online store", imageSrc: "/images/portfolio/websites/palani-bed.webp", imageAlt: "Palani Bed House approved website screenshot", href: "https://www.palanibedhouse.in/" },
+];
