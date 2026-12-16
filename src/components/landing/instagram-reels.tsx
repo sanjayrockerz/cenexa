@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ExternalLink, Film, Play, ShieldCheck } from "lucide-react";
-import type { InstagramReelEntity } from "@/types/admin";
+import type { InstagramReelEntity, ReelPlacement } from "@/types/admin";
 
 function hasThirdPartyMediaConsent(): boolean {
   if (typeof window === "undefined") return false;
@@ -16,7 +16,7 @@ function hasThirdPartyMediaConsent(): boolean {
   }
 }
 
-export function InstagramReelsSection() {
+export function InstagramReelsSection({ placement = "HOMEPAGE" }: { placement?: ReelPlacement }) {
   const [sectionVisible, setSectionVisible] = useState<boolean>(true);
   const [reels, setReels] = useState<InstagramReelEntity[]>([]);
   const [loaded, setLoaded] = useState<boolean>(false);
@@ -33,8 +33,8 @@ export function InstagramReelsSection() {
     };
     window.addEventListener("cenexa-cookie-consent-updated", onConsentUpdate);
 
-    // 2. Fetch live saved reels & section visibility from server
-    fetch("/api/public-reels", { cache: "no-store" })
+    // 2. Fetch live saved reels & section visibility from server for this placement
+    fetch(`/api/public-reels?placement=${placement}`, { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { sectionVisible?: boolean; reels?: InstagramReelEntity[] } | null) => {
         if (!active || !data) return;
@@ -52,7 +52,7 @@ export function InstagramReelsSection() {
       active = false;
       window.removeEventListener("cenexa-cookie-consent-updated", onConsentUpdate);
     };
-  }, []);
+  }, [placement]);
 
   if (loaded && (!sectionVisible || reels.length === 0)) {
     return null;

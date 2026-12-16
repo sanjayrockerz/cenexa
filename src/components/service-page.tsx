@@ -9,6 +9,7 @@ import {
   type ShowcaseProject,
 } from "@/data/portfolio-projects";
 import { ProjectShowcaseCard } from "@/components/portfolio/project-showcase-card";
+import { InstagramReelsSection } from "./landing/instagram-reels";
 import { ConsultationCta, PageHero, SectionHeading, ServiceFeatureGrid, TrustNote } from "./site-primitives";
 import { CorporatePage } from "./corporate-page";
 import { getWebsitePublicSettings } from "@/lib/data/website-content";
@@ -122,6 +123,8 @@ export async function ServicePage({ slug }: { slug: ServiceSlug }) {
           </div>
         </div>
       </section>
+
+      {slug === "digital-marketing" && <InstagramReelsSection placement="DIGITAL_MARKETING" />}
 
       <div className="cx-container">
         <ConsultationCta title={`Let’s shape your ${service.title.toLowerCase()} project.`} />

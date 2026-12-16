@@ -1,5 +1,10 @@
 import "server-only";
-import type { InstagramReelEntity, WebsiteContentStatus } from "@/types/admin";
+import type {
+  InstagramReelEntity,
+  InstagramReelPlacementEntity,
+  ReelPlacement,
+  WebsiteContentStatus,
+} from "@/types/admin";
 import { parseInstagramReelUrl } from "@/lib/utils/instagram";
 import { recordAudit } from "./audit";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -18,13 +23,22 @@ function getSupabaseOrThrow() {
   return supabase;
 }
 
+function placementsFrom(supabase: ReturnType<typeof getSupabaseOrThrow>) {
+  return (supabase as unknown as {
+    from: (table: string) => ReturnType<ReturnType<typeof getSupabaseOrThrow>["from"]>;
+  }).from("instagram_reel_placements");
+}
+
 export async function getInstagramReelsStore(): Promise<ReelsStorePayload> {
   const supabase = getSupabaseOrThrow();
 
-  const [{ data: reelsData, error: reelsErr }, { data: settingsData, error: setErr }] =
+  const [{ data: reelsData, error: reelsErr }, { data: placementsData, error: placeErr }, { data: settingsData, error: setErr }] =
     await Promise.all([
       supabase
         .from("instagram_reels")
+        .select("*")
+        .order("display_order", { ascending: true }),
+      placementsFrom(supabase)
         .select("*")
         .order("display_order", { ascending: true }),
       supabase
@@ -37,22 +51,42 @@ export async function getInstagramReelsStore(): Promise<ReelsStorePayload> {
   if (reelsErr) {
     throw new Error(`Failed to fetch Instagram reels: ${reelsErr.message}`);
   }
+  if (placeErr) {
+    throw new Error(`Failed to fetch reel placements: ${placeErr.message}`);
+  }
   if (setErr) {
     throw new Error(`Failed to fetch reels visibility setting: ${setErr.message}`);
   }
 
+  const placementMap = new Map<string, InstagramReelPlacementEntity[]>();
+  for (const p of (placementsData || []) as Record<string, unknown>[]) {
+    const reelId = String(p.reel_id);
+    const arr = placementMap.get(reelId) || [];
+    arr.push({
+      id: String(p.id),
+      reelId,
+      placement: String(p.placement) as ReelPlacement,
+      displayOrder: Number(p.display_order || 1),
+    });
+    placementMap.set(reelId, arr);
+  }
+
   const rows = (reelsData || []) as Record<string, unknown>[];
-  const mapped: InstagramReelEntity[] = rows.map((r) => ({
-    id: String(r.id),
-    reelUrl: String(r.reel_url),
-    shortcode: String(r.shortcode),
-    title: r.title ? String(r.title) : undefined,
-    displayOrder: Number(r.display_order || 1),
-    enabled: Boolean(r.enabled),
-    status: (r.status || "PUBLISHED") as WebsiteContentStatus,
-    createdAt: String(r.created_at),
-    updatedAt: String(r.updated_at),
-  }));
+  const mapped: InstagramReelEntity[] = rows.map((r) => {
+    const id = String(r.id);
+    return {
+      id,
+      reelUrl: String(r.reel_url),
+      shortcode: String(r.shortcode),
+      title: r.title ? String(r.title) : undefined,
+      displayOrder: Number(r.display_order || 1),
+      enabled: Boolean(r.enabled),
+      status: (r.status || "PUBLISHED") as WebsiteContentStatus,
+      placements: placementMap.get(id) || [],
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+    };
+  });
 
   const settingsRow = settingsData as {
     instagram_reels_section_visible?: boolean;
@@ -66,18 +100,27 @@ export async function getInstagramReelsStore(): Promise<ReelsStorePayload> {
   };
 }
 
-export async function getPublicInstagramReels(): Promise<{
+export async function getPublicInstagramReels(
+  placement: ReelPlacement = "HOMEPAGE"
+): Promise<{
   sectionVisible: boolean;
   reels: InstagramReelEntity[];
 }> {
   const store = await getInstagramReelsStore();
-  if (!store.sectionVisible) {
+  if (placement === "HOMEPAGE" && !store.sectionVisible) {
     return { sectionVisible: false, reels: [] };
   }
+
   const visibleReels = store.reels
     .filter((r) => r.enabled && r.status === "PUBLISHED")
+    .map((r) => {
+      const p = (r.placements || []).find((pl) => pl.placement === placement);
+      return p ? { ...r, displayOrder: p.displayOrder } : null;
+    })
+    .filter((r): r is InstagramReelEntity => r !== null)
     .sort((a, b) => a.displayOrder - b.displayOrder);
-  return { sectionVisible: true, reels: visibleReels };
+
+  return { sectionVisible: visibleReels.length > 0, reels: visibleReels };
 }
 
 export async function setInstagramReelsSectionVisible(
@@ -111,6 +154,7 @@ export async function createInstagramReel(input: {
   title?: string;
   displayOrder?: number;
   enabled?: boolean;
+  placements?: ReelPlacement[];
 }): Promise<InstagramReelEntity> {
   const parsed = parseInstagramReelUrl(input.reelUrl);
   if (!parsed) {
@@ -121,7 +165,12 @@ export async function createInstagramReel(input: {
 
   const supabase = getSupabaseOrThrow();
   const existing = await getInstagramReelsStore();
-  const nextOrder =
+  const targetPlacements: ReelPlacement[] =
+    input.placements && input.placements.length > 0
+      ? Array.from(new Set(input.placements))
+      : ["HOMEPAGE"];
+
+  const nextGlobalOrder =
     input.displayOrder ??
     (existing.reels.length > 0
       ? Math.max(...existing.reels.map((r) => r.displayOrder)) + 1
@@ -133,7 +182,7 @@ export async function createInstagramReel(input: {
       reel_url: parsed.canonicalUrl,
       shortcode: parsed.shortcode,
       title: input.title?.trim() || null,
-      display_order: nextOrder,
+      display_order: nextGlobalOrder,
       enabled: input.enabled ?? true,
       status: "PUBLISHED",
     } as never)
@@ -145,23 +194,37 @@ export async function createInstagramReel(input: {
   }
 
   const r = data as Record<string, unknown>;
-  const created: InstagramReelEntity = {
-    id: String(r.id),
-    reelUrl: String(r.reel_url),
-    shortcode: String(r.shortcode),
-    title: r.title ? String(r.title) : undefined,
-    displayOrder: Number(r.display_order || nextOrder),
-    enabled: Boolean(r.enabled),
-    status: (r.status || "PUBLISHED") as WebsiteContentStatus,
-    createdAt: String(r.created_at),
-    updatedAt: String(r.updated_at),
-  };
+  const reelId = String(r.id);
+
+  for (const pl of targetPlacements) {
+    const existingForPlacement = existing.reels
+      .flatMap((er) => er.placements || [])
+      .filter((p) => p.placement === pl);
+    const nextPlaceOrder =
+      input.displayOrder ??
+      (existingForPlacement.length > 0
+        ? Math.max(...existingForPlacement.map((p) => p.displayOrder)) + 1
+        : 1);
+    await placementsFrom(supabase)
+      .upsert(
+        {
+          reel_id: reelId,
+          placement: pl,
+          display_order: nextPlaceOrder,
+          updated_at: new Date().toISOString(),
+        } as never,
+        { onConflict: "reel_id,placement" }
+      );
+  }
+
+  const refreshed = await getInstagramReelsStore();
+  const created = refreshed.reels.find((item) => item.id === reelId)!;
 
   await recordAudit({
     action: "CREATE_INSTAGRAM_REEL",
     entityType: "WEBSITE",
     entityId: created.id,
-    metadata: { reelUrl: created.reelUrl, title: created.title },
+    metadata: { reelUrl: created.reelUrl, title: created.title, placements: targetPlacements },
   });
 
   return created;
@@ -230,25 +293,91 @@ export async function updateInstagramReel(
   };
 }
 
+export async function assignReelToPlacement(
+  reelId: string,
+  placement: ReelPlacement,
+  displayOrder?: number
+): Promise<InstagramReelEntity[]> {
+  const supabase = getSupabaseOrThrow();
+  const store = await getInstagramReelsStore();
+  const existingForPlacement = store.reels
+    .flatMap((r) => r.placements || [])
+    .filter((p) => p.placement === placement);
+  const nextOrder =
+    displayOrder ??
+    (existingForPlacement.length > 0
+      ? Math.max(...existingForPlacement.map((p) => p.displayOrder)) + 1
+      : 1);
+
+  const { error } = await placementsFrom(supabase)
+    .upsert(
+      {
+        reel_id: reelId,
+        placement,
+        display_order: nextOrder,
+        updated_at: new Date().toISOString(),
+      } as never,
+      { onConflict: "reel_id,placement" }
+    );
+
+  if (error) {
+    throw new Error(`Failed to assign reel to ${placement}: ${error.message}`);
+  }
+
+  await recordAudit({
+    action: "ASSIGN_REEL_PLACEMENT",
+    entityType: "WEBSITE",
+    entityId: reelId,
+    metadata: { placement, displayOrder: nextOrder },
+  });
+
+  return (await getInstagramReelsStore()).reels;
+}
+
+export async function removeReelFromPlacement(
+  reelId: string,
+  placement: ReelPlacement
+): Promise<InstagramReelEntity[]> {
+  const supabase = getSupabaseOrThrow();
+  const { error } = await placementsFrom(supabase)
+    .delete()
+    .eq("reel_id" as never, reelId)
+    .eq("placement" as never, placement);
+
+  if (error) {
+    throw new Error(`Failed to remove reel from ${placement}: ${error.message}`);
+  }
+
+  await recordAudit({
+    action: "REMOVE_REEL_PLACEMENT",
+    entityType: "WEBSITE",
+    entityId: reelId,
+    metadata: { placement },
+  });
+
+  return (await getInstagramReelsStore()).reels;
+}
+
 export async function reorderInstagramReels(
-  orderedIds: string[]
+  orderedIds: string[],
+  placement: ReelPlacement = "HOMEPAGE"
 ): Promise<InstagramReelEntity[]> {
   const supabase = getSupabaseOrThrow();
   const now = new Date().toISOString();
 
   await Promise.all(
     orderedIds.map((id, index) =>
-      supabase
-        .from("instagram_reels")
+      placementsFrom(supabase)
         .update({ display_order: index + 1, updated_at: now } as never)
-        .eq("id", id)
+        .eq("reel_id" as never, id)
+        .eq("placement" as never, placement)
     )
   );
 
   await recordAudit({
     action: "REORDER_INSTAGRAM_REELS",
     entityType: "WEBSITE",
-    metadata: { orderedIds },
+    metadata: { placement, orderedIds },
   });
 
   const store = await getInstagramReelsStore();

@@ -5,10 +5,12 @@ import {
   createInstagramReel,
   updateInstagramReel,
   reorderInstagramReels,
+  assignReelToPlacement,
+  removeReelFromPlacement,
   deleteInstagramReel,
   setInstagramReelsSectionVisible,
 } from "@/lib/data/reels";
-import type { WebsiteContentStatus } from "@/types/admin";
+import type { ReelPlacement, WebsiteContentStatus } from "@/types/admin";
 
 export const dynamic = "force-dynamic";
 
@@ -32,12 +34,19 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
+    const placements: ReelPlacement[] = Array.isArray(body.placements)
+      ? body.placements.filter((p: unknown): p is ReelPlacement => p === "HOMEPAGE" || p === "DIGITAL_MARKETING")
+      : body.placement === "HOMEPAGE" || body.placement === "DIGITAL_MARKETING"
+      ? [body.placement]
+      : ["HOMEPAGE"];
+
     const created = await createInstagramReel({
       reelUrl: String(body.reelUrl || ""),
       title: body.title ? String(body.title) : undefined,
       displayOrder:
         typeof body.displayOrder === "number" ? body.displayOrder : undefined,
       enabled: typeof body.enabled === "boolean" ? body.enabled : true,
+      placements,
     });
     const store = await getInstagramReelsStore();
     return NextResponse.json({ reel: created, store }, { status: 201 });
@@ -62,9 +71,29 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ store });
     }
 
-    // 2. Reorder reels
+    // 2. Reorder reels within a placement
     if (Array.isArray(body.orderedIds)) {
-      await reorderInstagramReels(body.orderedIds.map(String));
+      const placement: ReelPlacement =
+        body.placement === "DIGITAL_MARKETING" ? "DIGITAL_MARKETING" : "HOMEPAGE";
+      await reorderInstagramReels(body.orderedIds.map(String), placement);
+      const store = await getInstagramReelsStore();
+      return NextResponse.json({ store });
+    }
+
+    // 2b. Assign reel to a placement
+    if (body.assignPlacement && body.assignPlacement.reelId) {
+      const pl: ReelPlacement =
+        body.assignPlacement.placement === "DIGITAL_MARKETING" ? "DIGITAL_MARKETING" : "HOMEPAGE";
+      await assignReelToPlacement(String(body.assignPlacement.reelId), pl);
+      const store = await getInstagramReelsStore();
+      return NextResponse.json({ store });
+    }
+
+    // 2c. Remove reel from a placement (preserves reel & other placements)
+    if (body.removePlacement && body.removePlacement.reelId) {
+      const pl: ReelPlacement =
+        body.removePlacement.placement === "DIGITAL_MARKETING" ? "DIGITAL_MARKETING" : "HOMEPAGE";
+      await removeReelFromPlacement(String(body.removePlacement.reelId), pl);
       const store = await getInstagramReelsStore();
       return NextResponse.json({ store });
     }

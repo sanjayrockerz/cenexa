@@ -790,6 +790,15 @@ export interface VideoTestimonialEntity {
   updatedAt: string;
 }
 
+export type ReelPlacement = "HOMEPAGE" | "DIGITAL_MARKETING";
+
+export interface InstagramReelPlacementEntity {
+  id: string;
+  reelId: string;
+  placement: ReelPlacement;
+  displayOrder: number;
+}
+
 export interface InstagramReelEntity {
   id: string;
   reelUrl: string;
@@ -798,6 +807,7 @@ export interface InstagramReelEntity {
   displayOrder: number;
   enabled: boolean;
   status: WebsiteContentStatus;
+  placements?: InstagramReelPlacementEntity[];
   createdAt: string;
   updatedAt: string;
 }

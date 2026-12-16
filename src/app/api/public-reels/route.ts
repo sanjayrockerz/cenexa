@@ -1,11 +1,15 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { getPublicInstagramReels } from "@/lib/data/reels";
+import type { ReelPlacement } from "@/types/admin";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
-    const payload = await getPublicInstagramReels();
+    const rawPlacement = request.nextUrl.searchParams.get("placement");
+    const placement: ReelPlacement =
+      rawPlacement === "DIGITAL_MARKETING" ? "DIGITAL_MARKETING" : "HOMEPAGE";
+    const payload = await getPublicInstagramReels(placement);
     return NextResponse.json(payload, {
       status: 200,
       headers: {
