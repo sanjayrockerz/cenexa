@@ -3507,6 +3507,15 @@
   outline-offset: 2px !important;
 }
 
+/* The mobile header already exposes a WhatsApp action. Keep the fixed
+   desktop quick-action stack off the reading surface on narrow screens so it
+   cannot cover project cards, form controls, carousel content, or legal text. */
+@media (max-width: 900px) {
+  .floating-actions {
+    display: none !important;
+  }
+}
+
 /* ==========================================================================
    STANDARDIZED CANONICAL CTA BANNER SYSTEM
    ========================================================================== */

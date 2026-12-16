@@ -151,19 +151,19 @@ export function GlobalFloatingWidgets() {
       {cookieBannerOpen && (
         <aside
           id="cookie-consent-banner"
-          className="fixed left-4 right-4 md:left-6 md:right-auto md:max-w-2xl bottom-4 z-50 p-5 md:p-6 bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl shadow-2xl transition-all"
+          className="fixed left-4 right-4 md:left-6 md:right-auto md:max-w-2xl bottom-4 z-50 p-3 sm:p-5 md:p-6 bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl shadow-2xl transition-all"
           aria-label="Cookie consent banner"
         >
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div className="space-y-1.5 flex-1 pr-2">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 sm:gap-4">
+            <div className="space-y-1 sm:space-y-1.5 flex-1 pr-0 sm:pr-2">
               <div className="flex items-center gap-2">
                 <Shield size={16} className="text-[#175cff]" />
-                <strong className="text-sm font-bold text-[#0d2240]">
-                  Your Privacy &amp; Cookie Choices
+                <strong className="text-[13px] sm:text-sm font-bold text-[#0d2240]">
+                  Cookie choices
                 </strong>
               </div>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                We use cookies to ensure site functionality, analyze performance, and personalize interactions. Read our{" "}
+              <p className="text-[11px] sm:text-xs text-slate-600 leading-snug sm:leading-relaxed">
+                We use necessary cookies and optional analytics and marketing cookies. Read our{" "}
                 <Link href="/cookies" className="text-[#175cff] font-semibold hover:underline">
                   Cookie Notice
                 </Link>{" "}
@@ -171,25 +171,25 @@ export function GlobalFloatingWidgets() {
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto shrink-0">
               <button
                 type="button"
                 onClick={() => setPreferencesModalOpen(true)}
-                className="px-3.5 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
+                className="min-h-11 px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
               >
                 Manage
               </button>
               <button
                 type="button"
                 onClick={handleRejectAll}
-                className="px-3.5 py-2 text-xs font-bold text-slate-700 border border-slate-300 hover:bg-slate-50 rounded-xl transition-colors cursor-pointer"
+                className="min-h-11 px-2.5 sm:px-3.5 py-2 text-[11px] sm:text-xs font-bold text-slate-700 border border-slate-300 hover:bg-slate-50 rounded-xl transition-colors cursor-pointer"
               >
                 Reject
               </button>
               <button
                 type="button"
                 onClick={handleAcceptAll}
-                className="px-4 py-2 text-xs font-bold text-white bg-[#175cff] hover:bg-[#073fd4] rounded-xl transition-colors shadow-xs cursor-pointer"
+                className="min-h-11 px-3 sm:px-4 py-2 text-[11px] sm:text-xs font-bold text-white bg-[#175cff] hover:bg-[#073fd4] rounded-xl transition-colors shadow-xs cursor-pointer"
               >
                 Accept all
               </button>
