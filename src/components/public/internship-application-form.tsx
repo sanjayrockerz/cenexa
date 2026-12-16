@@ -1,15 +1,15 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
-import { AlertCircle, ArrowRight, CheckCircle2, Code2, FileText, LoaderCircle, Megaphone, Upload, Workflow } from "lucide-react";
+import { CheckCircle2, FileText, Loader2, Upload } from "lucide-react";
 import { SubmissionSuccessDialog } from "@/components/public/submission-success-dialog";
 import { buildInternshipWhatsAppMessage, buildWhatsAppUrl, formatSubmissionTimeIST } from "@/lib/whatsapp";
 import { COMPANY_PUBLIC_EMAIL } from "@/lib/company-contact";
 
-const TRACKS = [
-  { name: "Full Stack Web Development", short: "Build user-facing websites and useful business software with modern web technologies.", icon: Code2 },
-  { name: "Meta Ads Management", short: "Learn campaign planning, audience targeting, creative testing and lead generation.", icon: Megaphone },
-  { name: "AI Automation", short: "Explore practical AI tools and workflow automation for everyday business processes.", icon: Workflow },
+const APPROVED_TRACKS = [
+  "Full Stack Web Development",
+  "Meta Ads Management",
+  "AI Automation",
 ] as const;
 
 type SavedApplication = { applicationCode: string; roleApplied: string; fullName: string; createdAt: string };
@@ -21,6 +21,7 @@ export function InternshipApplicationForm({ whatsappNumber }: { whatsappNumber: 
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState<SavedApplication | null>(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
   const submissionId = useRef<string>("");
   const submittingRef = useRef(false);
 
@@ -50,12 +51,19 @@ export function InternshipApplicationForm({ whatsappNumber }: { whatsappNumber: 
     if (submittingRef.current) return;
     const form = event.currentTarget;
     const data = new FormData(form);
-    const required = ["fullName", "email", "phone", "college", "roleApplied"];
+    const required = ["fullName", "roleApplied", "phone", "email", "college"];
     const errors = required.map((name) => [name, fieldError(form, name)] as const).filter(([, message]) => message);
     const file = resumeFile;
     if (errors.length || !file || !selectedTrack || !(form.elements.namedItem("consent") as HTMLInputElement | null)?.checked) {
       setFieldErrors(Object.fromEntries(errors.map(([name, message]) => [name, message || ""])));
-      setError(errors[0]?.[1] || (!file ? "Choose a PDF resume to continue." : !selectedTrack ? "Choose an internship track to continue." : "Please consent to the review of your application."));
+      setError(
+        errors[0]?.[1] ||
+          (!file
+            ? "Please attach your resume as a PDF file."
+            : !selectedTrack
+              ? "Choose an internship track to continue."
+              : "Please consent to application data processing.")
+      );
       return;
     }
     if (file.type !== "application/pdf" || file.size > 10 * 1024 * 1024 || file.size === 0) {
@@ -74,232 +82,254 @@ export function InternshipApplicationForm({ whatsappNumber }: { whatsappNumber: 
 
     try {
       const response = await fetch("/api/public/internships", { method: "POST", body: data });
-      const result = await response.json() as { success?: boolean; applicationCode?: string; roleApplied?: string; fullName?: string; createdAt?: string; error?: string };
+      const result = (await response.json()) as {
+        success?: boolean;
+        applicationCode?: string;
+        roleApplied?: string;
+        fullName?: string;
+        createdAt?: string;
+        error?: string;
+      };
       if (!response.ok || !result.success || !result.applicationCode || !result.createdAt) {
-        throw new Error(result.error || "We could not save your application. Please try again.");
+        throw new Error(result.error || "Application submission failed.");
       }
-      setSaved({ applicationCode: result.applicationCode, roleApplied: result.roleApplied || selectedTrack, fullName: result.fullName || String(data.get("fullName")), createdAt: result.createdAt });
+      setSaved({
+        applicationCode: result.applicationCode,
+        roleApplied: result.roleApplied || selectedTrack,
+        fullName: result.fullName || String(data.get("fullName")),
+        createdAt: result.createdAt,
+      });
+      setDialogOpen(true);
       submissionId.current = crypto.randomUUID();
       setResumeFile(null);
       form.reset();
       setSelectedTrack("");
       setFieldErrors({});
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to submit your application. Please try again.");
+      setError(cause instanceof Error ? cause.message : "Unable to submit application.");
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
     }
   };
 
-  const whatsappUrl = saved ? buildWhatsAppUrl(buildInternshipWhatsAppMessage({
-    name: saved.fullName,
-    track: saved.roleApplied,
-    reference: saved.applicationCode,
-    submittedAt: formatSubmissionTimeIST(saved.createdAt),
-  }), whatsappNumber) : undefined;
+  const whatsappUrl = saved
+    ? buildWhatsAppUrl(
+        buildInternshipWhatsAppMessage({
+          name: saved.fullName,
+          track: saved.roleApplied,
+          reference: saved.applicationCode,
+          submittedAt: formatSubmissionTimeIST(saved.createdAt),
+        }),
+        whatsappNumber
+      )
+    : undefined;
 
   return (
     <>
-      <section id="internship-opportunities" className="scroll-mt-24 bg-[#f7f9fd] px-5 py-9 sm:px-8 lg:px-12 lg:py-11" aria-labelledby="tracks-title">
-        <div className="mx-auto max-w-6xl">
-          <div className="mb-6 flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#175cff]">Learn by building</p>
-              <h2 id="tracks-title" className="mt-1.5 text-2xl font-bold tracking-tight text-[#0B1F40] sm:text-3xl">Find your internship track</h2>
-            </div>
-            <p className="max-w-md text-sm leading-6 text-slate-600">Choose a path that matches what you want to learn. Each application is reviewed by our team.</p>
+      {saved ? (
+        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 space-y-2 text-xs">
+          <div className="flex items-center gap-2 font-bold text-sm">
+            <CheckCircle2 size={16} className="text-emerald-600" />
+            Application Received ({saved.applicationCode})
           </div>
-          <div className="grid gap-4 md:grid-cols-3">
-            {TRACKS.map(({ name, short, icon: Icon }) => {
-              const isSelected = selectedTrack === name;
-              return (
-                <article
-                  key={name}
-                  className={`flex flex-col justify-between rounded-xl border bg-white p-5 transition ${
-                    isSelected ? "border-[#175cff] ring-1 ring-[#175cff]/25" : "border-slate-200 hover:border-blue-300"
-                  }`}
-                >
-                  <div>
-                    <div className="grid h-10 w-10 place-items-center rounded-lg bg-[#edf4ff] text-[#175cff]">
-                      <Icon size={20} aria-hidden="true" />
-                    </div>
-                    <h3 className="mt-3.5 text-base font-bold text-[#0B1F40]">{name}</h3>
-                    <p className="mt-1.5 text-sm leading-6 text-slate-600">{short}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedTrack(name);
-                      setFieldErrors((previous) => ({ ...previous, roleApplied: "" }));
-                      document.getElementById("application-details")?.scrollIntoView({ behavior: "smooth", block: "start" });
-                    }}
-                    className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-[#175cff] hover:text-[#0B1F40] focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#175cff]"
-                  >
-                    Apply for this track <ArrowRight size={15} aria-hidden="true" />
-                  </button>
-                </article>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-      <section className="scroll-mt-24 px-5 py-9 sm:px-8 lg:px-12 lg:py-11" aria-labelledby="application-details">
-        <div className="mx-auto max-w-4xl rounded-xl border border-slate-200 bg-white p-5 shadow-xs sm:p-7">
-          <div className="mb-5 border-b border-slate-100 pb-4">
-            <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#175cff]">Direct Internship Application</p>
-            <h2 id="application-details" className="mt-1.5 text-xl font-bold tracking-tight text-[#0B1F40] sm:text-2xl">Application details</h2>
-            <p className="mt-1 text-sm text-slate-600">Share your details and attach your PDF resume. Required fields are marked with an asterisk.</p>
-          </div>
-
-          {error && (
-            <div role="alert" className="mb-4 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-medium text-rose-800">
-              <AlertCircle size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} onBlur={markTouched} className="space-y-4" noValidate>
-            <div className="grid grid-cols-1 gap-x-4 gap-y-3.5 sm:grid-cols-2">
-              <Field label="Full name" name="fullName" required error={fieldErrors.fullName}>
-                <input name="fullName" autoComplete="name" required minLength={2} maxLength={120} placeholder="Your full name" aria-invalid={Boolean(fieldErrors.fullName)} aria-describedby={fieldErrors.fullName ? "fullName-error" : undefined} className={inputClass} />
-              </Field>
-              <Field label="Email address" name="email" required error={fieldErrors.email}>
-                <input name="email" type="email" autoComplete="email" required maxLength={254} placeholder="you@example.com" aria-invalid={Boolean(fieldErrors.email)} aria-describedby={fieldErrors.email ? "email-error" : undefined} className={inputClass} />
-              </Field>
-              <Field label="Phone number" name="phone" required error={fieldErrors.phone}>
-                <input name="phone" type="tel" autoComplete="tel" required pattern="[+]?[0-9\s]{7,24}" placeholder="+91 98765 43210" aria-invalid={Boolean(fieldErrors.phone)} aria-describedby={fieldErrors.phone ? "phone-error" : undefined} className={inputClass} />
-              </Field>
-              <Field label="College or institution" name="college" required error={fieldErrors.college}>
-                <input name="college" autoComplete="organization" required minLength={2} maxLength={160} placeholder="College or institution" aria-invalid={Boolean(fieldErrors.college)} aria-describedby={fieldErrors.college ? "college-error" : undefined} className={inputClass} />
-              </Field>
-              <Field label="Preferred internship track" name="roleApplied" required error={fieldErrors.roleApplied}>
-                <select
-                  name="roleApplied"
-                  required
-                  value={selectedTrack}
-                  onChange={(event) => {
-                    setSelectedTrack(event.target.value);
-                    setFieldErrors((previous) => ({ ...previous, roleApplied: "" }));
-                  }}
-                  aria-invalid={Boolean(fieldErrors.roleApplied)}
-                  aria-describedby={fieldErrors.roleApplied ? "roleApplied-error" : undefined}
-                  className={inputClass}
-                >
-                  <option value="">Select a track</option>
-                  {TRACKS.map((track) => (
-                    <option key={track.name} value={track.name}>{track.name}</option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="Portfolio or GitHub link" name="portfolioUrl" optional>
-                <input name="portfolioUrl" maxLength={500} type="url" placeholder="https://github.com/your-profile" className={inputClass} />
-              </Field>
-            </div>
-
-            <div>
-              <span className="mb-1.5 block text-xs font-semibold text-[#0B1F40]">
-                Resume (PDF only, max 10 MB) <span className="text-rose-600">*</span>
-              </span>
-              <label className="flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-300 bg-slate-50/70 px-3 py-2.5 transition hover:border-[#175cff] hover:bg-[#f7f9fd] focus-within:border-[#175cff] focus-within:ring-2 focus-within:ring-[#175cff]/15">
-                <span className="flex min-w-0 items-center gap-2.5 text-sm text-slate-700">
-                  <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-[#0B1F40]">
-                    <Upload size={13} className="text-[#175cff]" aria-hidden="true" />
-                    Choose PDF
-                  </span>
-                  <span className="truncate text-xs text-slate-600">
-                    {resumeFile ? resumeFile.name : "No file selected"}
-                  </span>
-                </span>
-                {resumeFile && (
-                  <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-slate-500">
-                    <FileText size={13} aria-hidden="true" />
-                    {(resumeFile.size / 1024 / 1024).toFixed(2)} MB
-                  </span>
-                )}
-                <input
-                  type="file"
-                  name="resume"
-                  accept="application/pdf,.pdf"
-                  required
-                  className="sr-only"
-                  onChange={(event) => {
-                    setResumeFile(event.target.files?.[0] || null);
-                    setError(null);
-                  }}
-                />
-              </label>
-            </div>
-
-            <label className="flex items-start gap-2.5 text-xs leading-5 text-slate-600">
-              <input type="checkbox" name="consent" required className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-[#175cff] focus:ring-[#175cff]" />
-              <span>
-                I consent to Cenexa Systems reviewing my application and resume for internship recruitment. See our{" "}
-                <a href="/privacy" className="font-semibold text-[#175cff] underline-offset-4 hover:underline">Privacy Policy</a>.
-              </span>
-            </label>
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#175cff] px-5 text-sm font-semibold text-white transition hover:bg-[#1047d6] disabled:cursor-wait disabled:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#175cff]"
-            >
-              {submitting ? <><LoaderCircle size={17} className="animate-spin" />Submitting application…</> : <><CheckCircle2 size={17} />Submit application</>}
-            </button>
-          </form>
-
-          <p className="mt-4 border-t border-slate-100 pt-3.5 text-xs text-slate-500">
-            Career enquiries can be sent to{" "}
-            <a className="font-semibold text-[#175cff] hover:underline" href={`mailto:${COMPANY_PUBLIC_EMAIL}`}>
+          <p>
+            Your internship application and PDF resume have been securely uploaded and saved for review. Questions can be sent to{" "}
+            <a className="font-semibold underline" href={`mailto:${COMPANY_PUBLIC_EMAIL}`}>
               {COMPANY_PUBLIC_EMAIL}
             </a>.
           </p>
+          <button
+            type="button"
+            onClick={() => {
+              setSaved(null);
+              setDialogOpen(false);
+            }}
+            className="text-emerald-700 font-semibold underline"
+          >
+            Submit another application
+          </button>
         </div>
-      </section>
+      ) : (
+        <form onSubmit={handleSubmit} onBlur={markTouched} className="space-y-3 text-xs pt-2 border-t border-slate-200/70" noValidate>
+          <div className="font-semibold text-slate-700 text-xs">Direct Internship Application</div>
+          {error && (
+            <div role="alert" className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[11px]">
+              {error}
+            </div>
+          )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <Field label="Full name" name="fullName" required error={fieldErrors.fullName}>
+              <input
+                type="text"
+                name="fullName"
+                autoComplete="name"
+                required
+                minLength={2}
+                maxLength={120}
+                placeholder="Full Name *"
+                aria-invalid={Boolean(fieldErrors.fullName)}
+                aria-describedby={fieldErrors.fullName ? "fullName-error" : undefined}
+                className={inputClass}
+              />
+            </Field>
+            <Field label="Preferred internship track" name="roleApplied" required error={fieldErrors.roleApplied}>
+              <select
+                name="roleApplied"
+                required
+                value={selectedTrack}
+                onChange={(event) => {
+                  setSelectedTrack(event.target.value);
+                  setFieldErrors((previous) => ({ ...previous, roleApplied: "" }));
+                }}
+                aria-invalid={Boolean(fieldErrors.roleApplied)}
+                aria-describedby={fieldErrors.roleApplied ? "roleApplied-error" : undefined}
+                className={inputClass}
+              >
+                <option value="">Select a track *</option>
+                {APPROVED_TRACKS.map((track) => (
+                  <option key={track} value={track}>
+                    {track}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <Field label="Phone number" name="phone" required error={fieldErrors.phone}>
+              <input
+                type="tel"
+                name="phone"
+                autoComplete="tel"
+                required
+                pattern="[+]?[0-9\s]{7,24}"
+                placeholder="Phone *"
+                aria-invalid={Boolean(fieldErrors.phone)}
+                aria-describedby={fieldErrors.phone ? "phone-error" : undefined}
+                className={inputClass}
+              />
+            </Field>
+            <Field label="Email address" name="email" required error={fieldErrors.email}>
+              <input
+                type="email"
+                name="email"
+                autoComplete="email"
+                required
+                maxLength={254}
+                placeholder="Email *"
+                aria-invalid={Boolean(fieldErrors.email)}
+                aria-describedby={fieldErrors.email ? "email-error" : undefined}
+                className={inputClass}
+              />
+            </Field>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <Field label="College or institution" name="college" required error={fieldErrors.college}>
+              <input
+                type="text"
+                name="college"
+                autoComplete="organization"
+                required
+                minLength={2}
+                maxLength={160}
+                placeholder="College / University *"
+                aria-invalid={Boolean(fieldErrors.college)}
+                aria-describedby={fieldErrors.college ? "college-error" : undefined}
+                className={inputClass}
+              />
+            </Field>
+            <Field label="Portfolio or GitHub link" name="portfolioUrl">
+              <input
+                type="url"
+                name="portfolioUrl"
+                maxLength={500}
+                placeholder="Portfolio / GitHub URL"
+                className={inputClass}
+              />
+            </Field>
+          </div>
+          <div>
+            <label htmlFor="internship-resume-input" className="block text-[11px] font-semibold text-slate-700 mb-1">
+              Resume (PDF only, max 10 MB) <span className="text-rose-600">*</span>
+            </label>
+            <input
+              id="internship-resume-input"
+              type="file"
+              name="resume"
+              required
+              accept="application/pdf,.pdf"
+              onChange={(event) => {
+                setResumeFile(event.target.files?.[0] || null);
+                setError(null);
+              }}
+              className="w-full text-[11px] text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-slate-200 file:bg-white file:font-semibold file:text-slate-700 hover:file:bg-slate-50"
+            />
+            {resumeFile && (
+              <p className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-600">
+                <FileText size={12} aria-hidden="true" />
+                <span className="truncate">{resumeFile.name}</span>
+                <span className="shrink-0 text-slate-500">({(resumeFile.size / 1024 / 1024).toFixed(2)} MB)</span>
+              </p>
+            )}
+          </div>
+          <label className="flex items-start gap-2 text-[11px] text-slate-600">
+            <input type="checkbox" name="consent" required className="mt-0.5 shrink-0" />
+            <span>
+              I agree that Cenexa Systems may process my application details and resume for internship recruitment. See our{" "}
+              <a href="/privacy" className="font-semibold text-blue-700 underline-offset-2 hover:underline">
+                Privacy Policy
+              </a>.
+            </span>
+          </label>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="cx-button cx-button--primary w-full justify-center disabled:opacity-50"
+          >
+            {submitting ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+            {submitting ? "Uploading & Submitting..." : "Submit Internship Application"}
+          </button>
+        </form>
+      )}
 
       <SubmissionSuccessDialog
-        open={Boolean(saved)}
+        open={Boolean(saved) && dialogOpen}
         title="Application submitted successfully!"
         description="Thank you for your interest in joining Cenexa Systems. Our team has received your application and will review your profile and resume."
         reference={saved?.applicationCode || ""}
         detail={saved?.roleApplied}
         whatsappUrl={whatsappUrl}
-        onClose={() => setSaved(null)}
+        onClose={() => setDialogOpen(false)}
       />
     </>
   );
 }
 
-const inputClass = "h-10 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-[#175cff] focus:ring-2 focus:ring-[#175cff]/15";
+const inputClass =
+  "h-9 w-full min-w-0 px-3 rounded-lg border border-slate-200 bg-white text-xs text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-[#175cff] focus:ring-2 focus:ring-[#175cff]/15";
 
 function Field({
   label,
   name,
   required,
-  optional,
   error,
-  className = "",
   children,
 }: {
   label: string;
   name: string;
   required?: boolean;
-  optional?: boolean;
   error?: string;
-  className?: string;
   children: React.ReactNode;
 }) {
   return (
-    <label className={className}>
-      <span className="mb-1.5 block text-xs font-semibold text-[#0B1F40]">
+    <label className="block">
+      <span className="mb-1 block text-[11px] font-semibold text-slate-700">
         {label}
         {required && <span className="text-rose-600"> *</span>}
-        {optional && <span className="font-normal text-slate-500"> (optional)</span>}
       </span>
       {children}
       {error && (
-        <span id={`${name}-error`} className="mt-1 block text-[11px] font-medium text-rose-600" aria-live="polite">
+        <span id={`${name}-error`} className="mt-0.5 block text-[10px] font-medium text-rose-600" aria-live="polite">
           {error}
         </span>
       )}
