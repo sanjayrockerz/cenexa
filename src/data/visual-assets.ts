@@ -9,8 +9,10 @@ export type ServiceHeroVisual = {
 
 export const serviceHeroVisuals: Record<ServiceSlug, ServiceHeroVisual> = {
   "website-development": {
-    src: "/images/hero/website-development.webp",
-    alt: "Responsive ecommerce website showcase across desktop and mobile screens",
+    src: "/images/hero/website-development-preview.webp",
+    alt: "Responsive desktop and mobile website preview showing Haven Home storefront",
+    width: 1026,
+    height: 674,
   },
   "billing-software": {
     src: "/images/hero/billing-software.webp",
