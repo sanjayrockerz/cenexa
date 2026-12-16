@@ -2716,9 +2716,11 @@
   background: rgba(255,255,255,0.7);
 }
 
-/* ── 8. Scene stage height — just enough for 6 cards + globe + character ── */
-.corporate-page .cx-scene-stage {
-  height: clamp(530px, 44vw, 580px);
+/* ── 8. Scene stage height — desktop only so mobile/tablet remain natural flow ── */
+@media (min-width: 1024px) {
+  .corporate-page .cx-scene-stage {
+    height: clamp(530px, 44vw, 580px);
+  }
 }
 
 /* ── 9. Australia label — moved below billing card bottom (billing ends at relBottom≈196) ── */
@@ -3507,15 +3509,6 @@
   outline-offset: 2px !important;
 }
 
-/* The mobile header already exposes a WhatsApp action. Keep the fixed
-   desktop quick-action stack off the reading surface on narrow screens so it
-   cannot cover project cards, form controls, carousel content, or legal text. */
-@media (max-width: 900px) {
-  .floating-actions {
-    display: none !important;
-  }
-}
-
 /* ==========================================================================
    STANDARDIZED CANONICAL CTA BANNER SYSTEM
    ========================================================================== */
@@ -3744,4 +3737,89 @@
 @media (max-width:620px) {
   .cx-page-hero__art--native { min-height:360px; }
   .industry-hero-visual__hub { top:35%; }
+}
+
+/* ==========================================================================
+   HOMEPAGE MOBILE REMEDIATION (<= 767px)
+   Authoritative normal-flow ordering:
+   1. Hero copy & CTA -> 2. Character/globe -> 3. 6 service cards ->
+   4. Bottom wave -> 5. Markets We Serve + carousel -> 6. Our Services
+   ========================================================================== */
+@media (max-width: 767px) {
+  .corporate-page .cx-hero.cx-hero--cinematic {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+  }
+  .corporate-page .cx-hero--cinematic .cx-hero__inner {
+    display: flex !important;
+    flex-direction: column !important;
+    height: auto !important;
+    min-height: 0 !important;
+    padding: 24px 0 56px !important;
+    gap: 20px !important;
+  }
+  .corporate-page .cx-hero--cinematic .cx-hero-scene {
+    width: 100% !important;
+    max-width: 520px !important;
+    height: auto !important;
+    margin-top: 0 !important;
+    align-self: center !important;
+  }
+  .corporate-page .cx-hero--cinematic .cx-scene-stage {
+    height: auto !important;
+    min-height: 0 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    padding-top: 232px !important;
+    overflow: visible !important;
+  }
+  .corporate-page .cx-hero--cinematic .cx-scene-character-wrap {
+    top: 6px !important;
+    width: 192px !important;
+  }
+  .corporate-page .cx-hero--cinematic .cx-scene-halo.cx-scene-globe {
+    top: 112px !important;
+    width: 224px !important;
+  }
+  .corporate-page .cx-hero--cinematic .cx-scene-orbit {
+    top: 112px !important;
+    width: 248px !important;
+  }
+  .corporate-page .cx-hero--cinematic .cx-scene-cards {
+    position: static !important;
+    width: 100% !important;
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+    z-index: 2 !important;
+  }
+  .corporate-page .cx-hero--cinematic .cx-hero__wave {
+    position: absolute !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    height: 32px !important;
+    z-index: 1 !important;
+    pointer-events: none !important;
+  }
+  .corporate-page .cx-markets {
+    position: relative !important;
+    z-index: 2 !important;
+    height: auto !important;
+    padding-block: 18px !important;
+  }
+  .corporate-page .cx-services-showcase {
+    padding: 36px 0 56px !important;
+  }
+  .corporate-page .cx-services-showcase__header {
+    margin-bottom: 28px !important;
+  }
+}
+
+@media (max-width: 359px) {
+  .corporate-page .cx-hero--cinematic .cx-scene-cards {
+    grid-template-columns: 1fr !important;
+  }
 }
