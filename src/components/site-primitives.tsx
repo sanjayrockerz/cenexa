@@ -59,8 +59,8 @@ export function PageHero({
               <Image
                 src={visual.src}
                 alt={visual.alt}
-                width={1024}
-                height={768}
+                width={visual.width ?? 1024}
+                height={visual.height ?? 768}
                 priority
                 sizes="(max-width: 767px) 92vw, (max-width: 1199px) 46vw, 560px"
                 className="cx-page-hero__illustration"

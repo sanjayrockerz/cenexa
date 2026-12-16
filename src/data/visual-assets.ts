@@ -3,6 +3,8 @@ import type { ServiceSlug } from "./website-content";
 export type ServiceHeroVisual = {
   src: string;
   alt: string;
+  width?: number;
+  height?: number;
 };
 
 export const serviceHeroVisuals: Record<ServiceSlug, ServiceHeroVisual> = {
@@ -15,16 +17,20 @@ export const serviceHeroVisuals: Record<ServiceSlug, ServiceHeroVisual> = {
     alt: "Invoice, inventory, and payment status cards interface",
   },
   "ai-automation": {
-    src: "/images/illustrations/services/ai-automation.webp",
-    alt: "Glossy 3D AI automation workflow with connected nodes, process cards and a circuit-inspired core",
+    src: "/images/hero/ai-automation-workflow.webp",
+    alt: "AI automation workflow connecting new enquiry, AI processing, human approval, and completed tasks",
+    width: 1004,
+    height: 491,
   },
   "whatsapp-chatbot": {
     src: "/images/hero/whatsapp-chatbot.webp",
     alt: "WhatsApp chatbot conversation with enquiry confirmation and quick replies",
   },
   "digital-marketing": {
-    src: "/images/hero/digital-marketing.webp",
+    src: "/images/hero/digital-marketing-dashboard.webp",
     alt: "Digital marketing campaign dashboard with analytics, creatives, and channel progress",
+    width: 883,
+    height: 592,
   },
   "custom-software": {
     src: "/images/hero/custom-software.webp",
