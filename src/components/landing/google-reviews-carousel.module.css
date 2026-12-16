@@ -36,7 +36,7 @@
 .card {
   display: flex;
   flex: 0 0 clamp(300px, 29vw, 380px);
-  height: 310px;
+  aspect-ratio: 1200 / 760;
   overflow: hidden;
   border: 1px solid #d9e3f3;
   border-radius: 18px;
@@ -122,7 +122,7 @@
   .heading { margin-bottom: 18px; }
   .track { gap: 14px; }
   .sequence { gap: 14px; }
-  .card { flex-basis: min(82vw, 360px); height: 300px; border-radius: 16px; }
+  .card { flex-basis: min(82vw, 360px); border-radius: 16px; }
   .cardCopy { padding: 22px 21px 18px; }
   .reviewText { font-size: 15px; }
   .carouselFrame { -webkit-mask-image: linear-gradient(to right, transparent, #000 3%, #000 94%, transparent); mask-image: linear-gradient(to right, transparent, #000 3%, #000 94%, transparent); }
