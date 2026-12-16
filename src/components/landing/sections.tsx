@@ -258,14 +258,14 @@ export function GlobalMarketsStrip() {
         <h2 id="markets-heading">Trusted by businesses across 11 markets</h2>
         <div className="cx-market-list">
           {markets.map((market, index) => (
-            <Link key={market} className="cx-market-pill" href={`/global-presence?market=${encodeURIComponent(market)}`}>
+            <span key={market} className="cx-market-pill">
               {countryCodes[index] ? (
                 <Image className="cx-flag" src={`/images/flags/${countryCodes[index]}.png`} alt="" width={20} height={20} />
               ) : (
                 <span className="cx-africa" aria-hidden="true">🌍</span>
               )}
               {market}
-            </Link>
+            </span>
           ))}
         </div>
       </div>
