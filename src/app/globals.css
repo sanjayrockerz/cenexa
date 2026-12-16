@@ -408,6 +408,13 @@ button:focus-visible, a:focus-visible { outline: 3px solid rgba(36,107,254,.5); 
   .homepage-hero__inner .cenexa-scene__globe { top:156px; width:min(82%,340px); }
   .homepage-hero__inner .cenexa-scene__cards { position:static; display:contents; }
   .homepage-hero__inner .cenexa-product-card { position:static; width:100%; min-width:0; }
+  /* Keep the floating character/globe in its own row: the original grid placement
+     let it paint across the first service cards, producing the white cut-through
+     visible in the mobile screenshot. */
+  .homepage-hero__inner .cenexa-scene__stage { grid-template-rows:247px auto auto auto; padding-top:0; }
+  .homepage-hero__inner .cenexa-scene__character { grid-row:1; }
+  .homepage-hero__inner .cenexa-product-card { grid-row:auto; }
+  .homepage-hero__inner .cenexa-scene__markets { position:relative; z-index:1; }
   .homepage-hero__inner .cenexa-scene__markets { display:flex; grid-column:auto; align-items:flex-start; flex-direction:column; gap:8px; margin:0; padding:12px 0; background:transparent; }
   .homepage-hero__inner .cenexa-scene__markets ul { display:grid; width:100%; grid-template-columns:repeat(3,minmax(0,1fr)); flex-wrap:initial; }
   .homepage-hero__inner .cenexa-scene__navigator { display:none; }
