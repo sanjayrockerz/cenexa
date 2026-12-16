@@ -36,15 +36,13 @@
 .card {
   display: flex;
   flex: 0 0 clamp(300px, 29vw, 380px);
-  aspect-ratio: 1200 / 760;
+  height: 310px;
   overflow: hidden;
   border: 1px solid #d9e3f3;
   border-radius: 18px;
   background: #fff;
   box-shadow: 0 3px 12px rgb(23 55 103 / 5%);
 }
-
-.artwork { display: block; width: 100%; height: 100%; object-fit: cover; }
 
 .cardCopy {
   display: flex;
@@ -53,7 +51,10 @@
   padding: 24px 26px 20px;
 }
 
-.quote { color: #6e9af1; font-family: Georgia, serif; font-size: 46px; line-height: .8; }
+.reviewHeader { display: flex; align-items: center; gap: 14px; }
+.avatar,.avatarFallback { display: block; width: 56px; height: 56px; flex: 0 0 56px; border-radius: 50%; object-fit: cover; }
+.avatarFallback { display: flex; align-items: center; justify-content: center; background: #edf4ff; color: #175cff; font-size: 21px; font-weight: 700; }
+.reviewerDetails { min-width: 0; }
 
 .reviewText {
   min-height: 0;
@@ -64,16 +65,6 @@
   font-size: 16px;
   line-height: 1.55;
   scrollbar-width: thin;
-}
-
-.reviewFooter {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: auto;
-  border-top: 1px solid #e1e8f2;
-  padding-top: 13px;
 }
 
 .customerName { margin: 0; color: #162d50; font-size: 15px; font-weight: 650; }
@@ -122,7 +113,7 @@
   .heading { margin-bottom: 18px; }
   .track { gap: 14px; }
   .sequence { gap: 14px; }
-  .card { flex-basis: min(82vw, 360px); border-radius: 16px; }
+  .card { flex-basis: min(82vw, 360px); height: 300px; border-radius: 16px; }
   .cardCopy { padding: 22px 21px 18px; }
   .reviewText { font-size: 15px; }
   .carouselFrame { -webkit-mask-image: linear-gradient(to right, transparent, #000 3%, #000 94%, transparent); mask-image: linear-gradient(to right, transparent, #000 3%, #000 94%, transparent); }

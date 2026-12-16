@@ -13,12 +13,12 @@ type ReviewContent = { reviewsSectionVisible?: boolean; googleReviewWriteUrl?: s
 type PublicReview = { id: string; customerName: string; reviewText: string; rating: number; avatarUrl?: string; displayOrder: number };
 
 const staticReviewArtwork: Record<string, { src: string; text: string }> = {
-  "pooja shankar": { src: "/reviews/cards/pooja-shankar.png", text: "Thank you soo much for your support and services, we are happy with software it's a very easy and understandable the process for work." },
-  "thenn nadu": { src: "/reviews/cards/thenn-nadu.png", text: "Cenexa system has custom made as per our requirements in Malaysia. Easy access and made our work easy. Good job." },
-  fiyaza: { src: "/reviews/cards/fiyaza.png", text: "Very friendly and easy-to-use billing app. The team provided excellent service and set up the invoice system perfectly on my phone. They were very friendly, helpful, and explained everything clearly. Really happy with their service. Highly recommended! 👍" },
-  "bose venkadesan": { src: "/reviews/cards/bose-venkadesan.png", text: "Cenexa system very professional work and more passionate, i found them on Instagram i had explained about my needs accordingly he suggested advanced many futures in the software for my cake shop eventually completed by them, all the work ..." },
-  "gokul m": { src: "/reviews/cards/gokul-m.png", text: 'I highly recommend Cenexa system as a software creator. And their communication was excellent. They kept us updated at every stage of the development process and quickly addressed any bugs or revisions. A truly seamless experience."' },
-  "nanthini ramesh": { src: "/reviews/cards/nanthini-ramesh.png", text: "We are very happy with the service provided by the Cenexa team. They explained everything clearly and patiently, making it easy for us to understand and use the textile shop billing software. They prepared the software according to our requirements. Thank you for your excellent support and service" },
+  "pooja shankar": { src: "/reviews/avatars/pooja-shankar.png", text: "Thank you soo much for your support and services, we are happy with software it's a very easy and understandable the process for work." },
+  "thenn nadu": { src: "/reviews/avatars/thenn-nadu.png", text: "Cenexa system has custom made as per our requirements in Malaysia. Easy access and made our work easy. Good job." },
+  fiyaza: { src: "/reviews/avatars/fiyaza.png", text: "Very friendly and easy-to-use billing app. The team provided excellent service and set up the invoice system perfectly on my phone. They were very friendly, helpful, and explained everything clearly. Really happy with their service. Highly recommended! 👍" },
+  "bose venkadesan": { src: "/reviews/avatars/bose-venkadesan.png", text: "Cenexa system very professional work and more passionate, i found them on Instagram i had explained about my needs accordingly he suggested advanced many futures in the software for my cake shop eventually completed by them, all the work ..." },
+  "gokul m": { src: "/reviews/avatars/gokul-m.png", text: 'I highly recommend Cenexa system as a software creator. And their communication was excellent. They kept us updated at every stage of the development process and quickly addressed any bugs or revisions. A truly seamless experience."' },
+  "nanthini ramesh": { src: "/reviews/avatars/nanthini-ramesh.png", text: "We are very happy with the service provided by the Cenexa team. They explained everything clearly and patiently, making it easy for us to understand and use the textile shop billing software. They prepared the software according to our requirements. Thank you for your excellent support and service" },
 };
 
 export function GoogleReviewsSection() {
@@ -92,13 +92,20 @@ export function GoogleReviewsSection() {
             {sequenceReviews.map((review) => {
               const fallbackArtwork = staticReviewArtwork[review.customerName.trim().toLowerCase()];
               const isStarterArtwork = fallbackArtwork?.text === review.reviewText;
-              const image = isStarterArtwork ? fallbackArtwork.src : (isReviewArtwork(review.avatarUrl) ? review.avatarUrl : undefined);
+              const avatar = isStarterArtwork && (!review.avatarUrl || isLegacyReviewArtwork(review.avatarUrl))
+                ? fallbackArtwork.src
+                : review.avatarUrl;
               return <article key={`${review.id}-${groupIndex}`} className={styles.card}>
-                {image ? <Image src={image} alt={`${review.customerName}. ${review.rating} out of 5 stars. ${review.reviewText}`} width={1200} height={760} unoptimized loading={isStarterArtwork || review.displayOrder < 4 ? "eager" : "lazy"} draggable={false} className={styles.artwork} /> : <div className={styles.cardCopy}>
-                  <span className={styles.quote} aria-hidden="true">“</span>
+                <div className={styles.cardCopy}>
+                  <div className={styles.reviewHeader}>
+                    {avatar ? <Image src={avatar} alt="" aria-hidden="true" width={56} height={56} unoptimized loading={review.displayOrder < 4 ? "eager" : "lazy"} draggable={false} className={styles.avatar} /> : <span className={styles.avatarFallback} aria-hidden="true">{review.customerName.trim().charAt(0).toUpperCase()}</span>}
+                    <div className={styles.reviewerDetails}>
+                      <p className={styles.customerName}>{review.customerName}</p>
+                      <span className={styles.stars} aria-label={`${review.rating} out of 5 stars`}>{"★".repeat(review.rating)}</span>
+                    </div>
+                  </div>
                   <p className={styles.reviewText}>{review.reviewText}</p>
-                  <div className={styles.reviewFooter}><p className={styles.customerName}>{review.customerName}</p><span className={styles.stars} aria-label={`${review.rating} out of 5 stars`}>{"★".repeat(review.rating)}</span></div>
-                </div>}
+                </div>
               </article>;
             })}
             </div>)}
@@ -115,8 +122,8 @@ export function GoogleReviewsSection() {
   </section>;
 }
 
-function isReviewArtwork(url?: string) {
-  return !!url && (url.startsWith("/reviews/cards/") || url.includes("/storage/v1/object/public/website-review-images/reviews/cards/"));
+function isLegacyReviewArtwork(url: string) {
+  return url.startsWith("/reviews/cards/") || url.includes("/storage/v1/object/public/website-review-images/reviews/cards/");
 }
 
 export function VideoTestimonialsSection() {

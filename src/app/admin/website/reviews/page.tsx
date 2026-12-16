@@ -381,21 +381,23 @@ export default function WebsiteReviewsPage() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {publishedPreview.map((r) => {
-              const suppliedArtwork = starterGoogleReviews.find((item) => item.customer_name.trim().toLowerCase() === r.customerName.trim().toLowerCase() && item.review_text === r.reviewText)?.avatar_url;
-              const artwork = r.avatarUrl?.includes("/reviews/cards/") ? r.avatarUrl : suppliedArtwork;
+              const suppliedAvatar = starterGoogleReviews.find((item) => item.customer_name.trim().toLowerCase() === r.customerName.trim().toLowerCase() && item.review_text === r.reviewText)?.avatar_url;
+              const avatar = r.avatarUrl && !r.avatarUrl.includes("/reviews/cards/") ? r.avatarUrl : suppliedAvatar || r.avatarUrl;
               return (
                 <div
                   key={r.id}
                   className="overflow-hidden rounded-xl border border-slate-200 bg-white"
                 >
-                  {artwork ? <Image src={artwork} alt={`${r.customerName}. ${r.rating} out of 5 stars. ${r.reviewText}`} width={840} height={660} unoptimized className="block h-auto w-full" loading="lazy" /> : <div className="flex min-h-56 flex-col p-5">
-                    <span className="text-4xl leading-none text-blue-400" aria-hidden="true">“</span>
-                    <p className="mt-3 flex-1 text-sm leading-relaxed text-slate-700">{r.reviewText}</p>
-                    <div className="mt-4 flex items-center justify-between gap-3 border-t border-slate-200 pt-3">
-                      <p className="text-sm font-semibold text-slate-900">{r.customerName}</p>
-                      <span className="text-amber-500" aria-label={`${r.rating} out of 5 stars`}>{"★".repeat(r.rating)}</span>
+                  <div className="flex min-h-56 flex-col p-5">
+                    <div className="flex items-center gap-3">
+                      {avatar ? <Image src={avatar} alt="" aria-hidden="true" width={48} height={48} unoptimized className="h-12 w-12 rounded-full object-cover" loading="lazy" /> : <span className="flex h-12 w-12 items-center justify-center rounded-full bg-blue-50 font-bold text-blue-700" aria-hidden="true">{r.customerName.trim().charAt(0).toUpperCase()}</span>}
+                      <div>
+                        <p className="text-sm font-semibold text-slate-900">{r.customerName}</p>
+                        <span className="text-amber-500" aria-label={`${r.rating} out of 5 stars`}>{"★".repeat(r.rating)}</span>
+                      </div>
                     </div>
-                  </div>}
+                    <p className="mt-4 flex-1 overflow-auto text-sm leading-relaxed text-slate-700">{r.reviewText}</p>
+                  </div>
                 </div>
               );
             })}
