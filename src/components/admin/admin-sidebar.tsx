@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard,
   Users,
@@ -100,6 +100,7 @@ const NAV_SECTIONS: NavSection[] = [
 
 export function AdminSidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile }: SidebarProps) {
   const pathname = usePathname();
+  const router = useRouter();
   // The Dashboard reference defines the single shared administrator shell.
   // Route-specific pages must not switch the navigation into a separate theme.
   const darkWorkspace = false;
@@ -159,6 +160,9 @@ export function AdminSidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseM
                   <Link
                     key={item.href}
                     href={item.href}
+                    prefetch={false}
+                    onMouseEnter={() => router.prefetch(item.href)}
+                    onFocus={() => router.prefetch(item.href)}
                     onClick={onCloseMobile}
                 className={`flex items-center gap-3 px-3 py-[7px] rounded-[8px] text-[11px] font-medium transition-all group ${
                       isActive
