@@ -7,6 +7,8 @@ export type ShowcaseProject = {
   imageSrc: string;
   imageAlt: string;
   imageFit: "cover" | "contain";
+  imageWidth?: number;
+  imageHeight?: number;
   websiteUrl?: string;
 };
 
@@ -67,6 +69,8 @@ export const SOFTWARE_PORTFOLIO_PROJECTS: ShowcaseProject[] = [
     imageSrc: "/images/portfolio/software/sri-sakthi-pugazh-tex-pos.webp",
     imageAlt: "Sri Sakthi Pugazh Tex point-of-sale billing panel",
     imageFit: "contain",
+    imageWidth: 1672,
+    imageHeight: 941,
   },
   {
     id: "nalam-care-medicals",
@@ -77,6 +81,8 @@ export const SOFTWARE_PORTFOLIO_PROJECTS: ShowcaseProject[] = [
     imageSrc: "/images/portfolio/software/nalam-care-medicals-billing.webp",
     imageAlt: "Nalam Care Medicals pharmacy billing and inventory workspace",
     imageFit: "contain",
+    imageWidth: 1672,
+    imageHeight: 941,
   },
   {
     id: "sri-saraswathy-musicals",
@@ -87,6 +93,8 @@ export const SOFTWARE_PORTFOLIO_PROJECTS: ShowcaseProject[] = [
     imageSrc: "/images/portfolio/software/sri-saraswathy-musicals-activity.webp",
     imageAlt: "Sri Saraswathy Musicals multi-branch activity dashboard",
     imageFit: "contain",
+    imageWidth: 1672,
+    imageHeight: 941,
   },
   {
     id: "chaayakkaada",
@@ -97,6 +105,8 @@ export const SOFTWARE_PORTFOLIO_PROJECTS: ShowcaseProject[] = [
     imageSrc: "/images/portfolio/software/chaayakkaada-inventory.webp",
     imageAlt: "8:2 Chaayakkaada restaurant inventory management workspace",
     imageFit: "contain",
+    imageWidth: 1672,
+    imageHeight: 941,
   },
 ];
 
@@ -137,6 +147,8 @@ export const BILLING_SOFTWARE_PROJECTS: ShowcaseProject[] = [
     imageSrc: "/images/portfolio/software/bhuvana-bridal-pos.webp",
     imageAlt: "Bhuvana Bridal and Covering POS billing panel with customer details, order items and checkout",
     imageFit: "contain",
+    imageWidth: 1600,
+    imageHeight: 764,
   },
   {
     id: "mr-black-menswear-pos",
@@ -147,6 +159,8 @@ export const BILLING_SOFTWARE_PROJECTS: ShowcaseProject[] = [
     imageSrc: "/images/portfolio/software/mr-black-menswear-pos.webp",
     imageAlt: "Mr.Black Men's Wear POS billing panel with catalog items, coupons and invoice summary",
     imageFit: "contain",
+    imageWidth: 1600,
+    imageHeight: 764,
   },
   {
     id: "daddys-home-pos",
@@ -157,6 +171,20 @@ export const BILLING_SOFTWARE_PROJECTS: ShowcaseProject[] = [
     imageSrc: "/images/portfolio/software/daddys-home-pos-catalog.webp",
     imageAlt: "Daddy's Home POS billing panel showing searchable catalog items and GST invoice options",
     imageFit: "contain",
+    imageWidth: 1600,
+    imageHeight: 764,
+  },
+  {
+    id: "sree-mahalakshmi-trendz-pos",
+    businessName: "Sree Mahalakshmi Trendz",
+    industry: "Retail & Apparel",
+    serviceCategory: "Billing & POS Software",
+    description: "POS billing workspace for customer details, order items, checkout and billing totals.",
+    imageSrc: "/images/portfolio/software/sree-mahalakshmi-trendz-pos.jpeg",
+    imageAlt: "Sree Mahalakshmi Trendz POS billing panel with customer details, order items and current order checkout",
+    imageFit: "contain",
+    imageWidth: 1600,
+    imageHeight: 900,
   },
 ];
 
@@ -171,6 +199,8 @@ export const CUSTOM_SOFTWARE_PROJECTS: ShowcaseProject[] = [
     imageSrc: "/images/portfolio/software/signature-cafe-pos-menu.webp",
     imageAlt: "The Signature Café custom POS menu selection modal with categories and product items",
     imageFit: "contain",
+    imageWidth: 1600,
+    imageHeight: 764,
   },
 ];
 

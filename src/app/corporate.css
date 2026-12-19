@@ -3884,3 +3884,78 @@
     grid-template-columns: 1fr !important;
   }
 }
+
+/* Public route spacing is owned by the shared page primitives. */
+.corporate-page .cx-page-hero {
+  padding-block: 20px 48px;
+}
+
+.corporate-page .cx-breadcrumbs {
+  margin-bottom: 28px;
+}
+
+.corporate-page .cx-page-hero__grid {
+  min-height: 0;
+}
+
+.corporate-page .cx-page-hero__art {
+  min-height: 0;
+}
+
+.corporate-page .cx-page-hero__art--native {
+  min-height: 410px;
+}
+
+.corporate-page .cx-page-hero__art--services {
+  min-height: 360px;
+}
+
+.corporate-page .cx-content-section {
+  padding-block: 56px;
+}
+
+.corporate-page .cx-content-section + .cx-content-section {
+  padding-top: 32px;
+}
+
+.corporate-page .cx-section-divider {
+  margin-block: 36px;
+}
+
+@media (max-width: 767px) {
+  .corporate-page .cx-page-hero {
+    padding-block: 16px 32px;
+  }
+
+  .corporate-page .cx-breadcrumbs {
+    margin-bottom: 20px;
+  }
+
+  .corporate-page .cx-page-hero__grid {
+    gap: 24px;
+  }
+
+  .corporate-page .cx-page-hero__art--illustrated {
+    margin-top: 0;
+  }
+
+  .corporate-page .cx-page-hero__art--native {
+    min-height: 360px;
+  }
+
+  .corporate-page .cx-page-hero__art--services {
+    min-height: 300px;
+  }
+
+  .corporate-page .cx-content-section {
+    padding-block: 32px;
+  }
+
+  .corporate-page .cx-content-section + .cx-content-section {
+    padding-top: 22px;
+  }
+
+  .corporate-page .cx-section-divider {
+    margin-block: 24px;
+  }
+}

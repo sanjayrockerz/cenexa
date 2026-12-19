@@ -38,6 +38,8 @@ export function ProjectShowcaseCard({
             title={project.businessName}
             imageSrc={project.imageSrc}
             imageAlt={project.imageAlt}
+            imageWidth={project.imageWidth}
+            imageHeight={project.imageHeight}
             websiteUrl={project.websiteUrl}
           />
         </div>

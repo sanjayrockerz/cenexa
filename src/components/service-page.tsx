@@ -14,7 +14,7 @@ import {
 } from "@/data/portfolio-projects";
 import { ProjectShowcaseCard } from "@/components/portfolio/project-showcase-card";
 import { InstagramReelsSection } from "./landing/instagram-reels";
-import { Breadcrumbs, ConsultationCta, PageHero, SectionHeading, ServiceFeatureGrid, TrustNote } from "./site-primitives";
+import { ConsultationCta, PageHero, SectionHeading, ServiceFeatureGrid, TrustNote } from "./site-primitives";
 import { CorporatePage } from "./corporate-page";
 import { getWebsitePublicSettings } from "@/lib/data/website-content";
 import { buildWhatsAppUrl, configuredWhatsAppNumber, SERVICE_WHATSAPP_MESSAGES } from "@/lib/whatsapp";
@@ -23,7 +23,7 @@ type ShowcaseGroup = {
   eyebrow: string;
   title: string;
   description: string;
-  layout: "two-col" | "three-col" | "three-plus-two";
+  layout: "two-col" | "three-col";
   soft?: boolean;
   projects: ShowcaseProject[];
 };
@@ -52,7 +52,7 @@ const serviceShowcases: Partial<Record<ServiceSlug, ShowcaseGroup[]>> = {
       eyebrow: "Billing & POS software",
       title: "Billing Software Projects",
       description: "Explore billing, GST invoicing and inventory systems built for real businesses.",
-      layout: "three-plus-two",
+      layout: "three-col",
       soft: false,
       projects: BILLING_SOFTWARE_PROJECTS,
     },
@@ -86,14 +86,12 @@ export async function ServicePage({ slug }: { slug: ServiceSlug }) {
   const whatsappUrl = buildWhatsAppUrl(SERVICE_WHATSAPP_MESSAGES[slug], configuredWhatsAppNumber(settings.whatsappCountryCode, settings.whatsappNumber));
   return (
     <CorporatePage>
-      <div className="cx-container pt-4">
-        <Breadcrumbs items={[{ label: "Services", href: "/services" }, { label: serviceMeta?.title ?? service.title }]} />
-      </div>
       <PageHero
         eyebrow={service.eyebrow}
         title={service.title}
         description={service.description}
         visual={serviceHeroVisuals[slug]}
+        breadcrumbItems={[{ label: "Services", href: "/services" }, { label: serviceMeta?.title ?? service.title }]}
       >
         <Link href="/contact" className="cx-button cx-button--light">
           Talk about your project <ArrowRight size={15} />
@@ -157,48 +155,25 @@ export async function ServicePage({ slug }: { slug: ServiceSlug }) {
         >
           <div className="cx-container">
             <SectionHeading eyebrow={showcase.eyebrow} title={showcase.title} description={showcase.description} />
-            {showcase.layout === "three-plus-two" ? (
-              <>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {showcase.projects.slice(0, 3).map((project) => (
-                    <ProjectShowcaseCard
-                      key={project.id}
-                      project={project}
-                      sizes="(max-width: 767px) 100vw, (max-width: 1023px) 50vw, 33vw"
-                    />
-                  ))}
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6">
-                  {showcase.projects.slice(3).map((project) => (
-                    <ProjectShowcaseCard
-                      key={project.id}
-                      project={project}
-                      sizes="(max-width: 767px) 100vw, 50vw"
-                    />
-                  ))}
-                </div>
-              </>
-            ) : (
-              <div
-                className={
-                  showcase.layout === "three-col"
-                    ? "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
-                    : "grid grid-cols-1 md:grid-cols-2 gap-6"
-                }
-              >
-                {showcase.projects.map((project) => (
-                  <ProjectShowcaseCard
-                    key={project.id}
-                    project={project}
-                    sizes={
-                      showcase.layout === "three-col"
-                        ? "(max-width: 767px) 100vw, (max-width: 1023px) 50vw, 33vw"
-                        : "(max-width: 767px) 100vw, 50vw"
-                    }
-                  />
-                ))}
-              </div>
-            )}
+            <div
+              className={
+                showcase.layout === "three-col"
+                  ? "grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
+                  : "grid grid-cols-1 gap-6 md:grid-cols-2"
+              }
+            >
+              {showcase.projects.map((project) => (
+                <ProjectShowcaseCard
+                  key={project.id}
+                  project={project}
+                  sizes={
+                    showcase.layout === "three-col"
+                      ? "(max-width: 767px) 100vw, (max-width: 1023px) 50vw, 33vw"
+                      : "(max-width: 767px) 100vw, 50vw"
+                  }
+                />
+              ))}
+            </div>
           </div>
         </section>
       ))}

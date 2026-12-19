@@ -31,6 +31,7 @@ export function PageHero({
   visual,
   visualMode,
   serviceLinks,
+  breadcrumbItems,
 }: {
   eyebrow: string;
   title: string;
@@ -40,11 +41,12 @@ export function PageHero({
   visual?: ServiceHeroVisual;
   visualMode?: "industries";
   serviceLinks?: readonly { slug: string; number: string; title: string }[];
+  breadcrumbItems?: { label: string; href?: string }[];
 }) {
   return (
     <section className={`cx-page-hero cx-page-hero--${tone}`}>
       <div className="cx-container">
-        <Breadcrumbs items={[{ label: eyebrow }]} />
+        <Breadcrumbs items={breadcrumbItems ?? [{ label: eyebrow }]} />
         <div className="cx-page-hero__grid">
           <div>
             <p className="cx-eyebrow">{eyebrow}</p>
