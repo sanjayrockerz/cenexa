@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertCircle, ExternalLink, Film, Loader2, Play, ShieldCheck } from "lucide-react";
+import { AlertCircle, ArrowUpRight, Loader2, Play } from "lucide-react";
 import type { InstagramReelEntity, ReelPlacement } from "@/types/admin";
 
 type CardMediaState = "preview" | "loading_embed" | "embed_ready" | "playing_video" | "unavailable";
@@ -52,26 +52,25 @@ export function InstagramReelsSection({ placement = "HOMEPAGE" }: { placement?: 
   return (
     <section
       id="creative-showcase"
-      className="cx-reels-section py-12 md:py-16 bg-white border-t border-slate-100 overflow-x-clip"
+      className="cx-reels-section py-14 md:py-20 bg-white border-t border-slate-100 overflow-x-clip"
       aria-labelledby="reels-heading"
     >
       <div className="cx-container">
-        {/* Section Header */}
         <div className="max-w-2xl">
           <span className="cx-section-pill">CREATIVE SHOWCASE</span>
           <h2
             id="reels-heading"
-            className="text-2xl sm:text-3xl lg:text-[36px] font-extrabold text-[#0d2240] tracking-tight mt-2.5"
+            className="text-3xl sm:text-4xl lg:text-[40px] font-extrabold text-[#0d2240] tracking-tight mt-3"
           >
             Creativity in motion.
           </h2>
-          <p className="text-slate-600 text-sm md:text-base mt-2.5 leading-relaxed">
+          <p className="text-slate-600 text-base md:text-lg mt-3 leading-relaxed">
             Explore our creative content, campaigns and digital storytelling.
           </p>
         </div>
 
-        {/* Reels Showcase: Compact 3-col desktop (~285px cards), 2-col tablet, horizontal snap carousel on mobile */}
-        <div className="mt-8 flex overflow-x-auto snap-x snap-mandatory gap-4 pb-3 md:grid md:grid-cols-2 lg:grid-cols-3 md:max-w-[620px] lg:max-w-[920px] md:mx-auto md:gap-6 md:overflow-visible md:pb-0">
+        {/* Full-container 3 equal-width columns on desktop (24px gap), 2 columns on tablet, swipeable carousel on mobile */}
+        <div className="mt-8 flex overflow-x-auto snap-x snap-mandatory gap-4 pb-3 md:grid md:grid-cols-2 lg:grid-cols-3 md:gap-6 md:overflow-visible md:pb-0">
           {reels.map((reel, index) => {
             const state: CardMediaState = cardStates[reel.id] || "preview";
             const embedSrc = `https://www.instagram.com/reel/${reel.shortcode}/embed/`;
@@ -80,10 +79,10 @@ export function InstagramReelsSection({ placement = "HOMEPAGE" }: { placement?: 
             return (
               <article
                 key={reel.id}
-                className="cx-reel-card w-[72vw] max-w-[285px] shrink-0 snap-center md:w-full md:max-w-[292px] md:mx-auto flex flex-col bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs hover:border-[#175cff]/40 transition-colors min-w-0"
+                className="cx-reel-card w-[78vw] max-w-[320px] shrink-0 snap-center md:w-auto md:max-w-none flex flex-col min-w-0"
               >
-                {/* Compact 9:16 portrait media stage */}
-                <div className="relative aspect-[9/16] w-full bg-[#0b1f40] overflow-hidden">
+                {/* Clean 9:16 portrait video/preview frame */}
+                <div className="relative aspect-[9/16] w-full rounded-2xl bg-[#0b1f40] overflow-hidden">
                   {state === "playing_video" && reel.videoUrl ? (
                     <video
                       src={reel.videoUrl}
@@ -109,7 +108,7 @@ export function InstagramReelsSection({ placement = "HOMEPAGE" }: { placement?: 
                       {state === "loading_embed" && (
                         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#0b1f40]/90 text-white p-4 text-center">
                           <Loader2 size={24} className="animate-spin text-blue-300" />
-                          <span className="text-xs font-semibold">Loading Instagram Reel…</span>
+                          <span className="text-xs font-semibold">Loading video…</span>
                         </div>
                       )}
                       {state === "embed_ready" && (
@@ -118,13 +117,12 @@ export function InstagramReelsSection({ placement = "HOMEPAGE" }: { placement?: 
                           onClick={() => setStateFor(reel.id, "unavailable")}
                           className="absolute bottom-2.5 right-2.5 z-10 rounded-lg bg-slate-900/80 px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-slate-900"
                         >
-                          Blank player? Show fallback
+                          Show fallback
                         </button>
                       )}
                     </>
                   ) : (
-                    /* Preview available OR Unavailable fallback */
-                    <div className="absolute inset-0 flex flex-col justify-between p-4 text-white bg-gradient-to-b from-[#0b1f40] via-[#102b56] to-[#081730]">
+                    <div className="absolute inset-0 flex items-center justify-center bg-[#0b1f40]">
                       {reel.thumbnailUrl && (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
@@ -133,74 +131,49 @@ export function InstagramReelsSection({ placement = "HOMEPAGE" }: { placement?: 
                           className="absolute inset-0 w-full h-full object-cover"
                         />
                       )}
-                      <div className="absolute inset-0 bg-gradient-to-t from-[#081730]/90 via-[#081730]/35 to-[#081730]/70" />
+                      {reel.thumbnailUrl && (
+                        <div className="absolute inset-0 bg-slate-950/20" />
+                      )}
 
-                      <div className="relative z-10 flex items-center justify-between text-[11px] font-semibold text-blue-100">
-                        <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 backdrop-blur-xs">
-                          <Film size={12} /> Instagram Reel
-                        </span>
-                        <span className="font-mono text-[10px] opacity-80">9:16</span>
-                      </div>
-
-                      <div className="relative z-10 my-auto flex flex-col items-center text-center px-2 space-y-3">
-                        {state === "unavailable" ? (
-                          <>
-                            <div className="w-11 h-11 rounded-full bg-amber-500/20 border border-amber-300/40 flex items-center justify-center text-amber-200">
-                              <AlertCircle size={20} />
-                            </div>
-                            <p className="text-xs font-semibold text-white">
-                              Instagram embed unavailable in this browser
-                            </p>
-                            <a
-                              href={reel.reelUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-[#0d2240] text-xs font-bold hover:bg-blue-50 transition-colors"
-                            >
-                              View on Instagram <ExternalLink size={12} />
-                            </a>
-                          </>
-                        ) : (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => handlePlay(reel)}
-                              aria-label={`Play ${label}`}
-                              className="w-14 h-14 rounded-full bg-[#175cff] hover:bg-blue-500 text-white flex items-center justify-center shadow-lg transition-transform hover:scale-105 cursor-pointer"
-                            >
-                              <Play size={22} fill="currentColor" className="ml-0.5" />
-                            </button>
-                            <div className="space-y-1">
-                              <p className="text-sm font-bold text-white leading-snug line-clamp-2">{label}</p>
-                              <p className="text-[11px] text-blue-100/80">
-                                {reel.videoUrl ? "Play preview in page" : "Load official Instagram player"}
-                              </p>
-                            </div>
-                          </>
-                        )}
-                      </div>
-
-                      <div className="relative z-10 flex items-center justify-center gap-1.5 text-[10px] text-blue-200/80">
-                        <ShieldCheck size={12} />
-                        <span>{reel.videoUrl ? "Hosted preview available" : "Privacy-first lazy embed"}</span>
-                      </div>
+                      {state === "unavailable" ? (
+                        <div className="relative z-10 flex flex-col items-center text-center px-5 space-y-3 text-white">
+                          <div className="w-11 h-11 rounded-full bg-white/15 flex items-center justify-center">
+                            <AlertCircle size={20} />
+                          </div>
+                          <p className="text-xs font-semibold">Preview unavailable in this browser</p>
+                          <a
+                            href={reel.reelUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-[#0d2240] text-xs font-bold hover:bg-blue-50 transition-colors"
+                          >
+                            View on Instagram <ArrowUpRight size={13} />
+                          </a>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handlePlay(reel)}
+                          aria-label={`Play ${label}`}
+                          className="relative z-10 w-12 h-12 rounded-full bg-[#175cff] hover:bg-blue-500 text-white flex items-center justify-center shadow-lg transition-transform hover:scale-105 cursor-pointer"
+                        >
+                          <Play size={18} fill="currentColor" className="ml-0.5" />
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
 
-                {/* Compact Card Footer */}
-                <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 bg-white border-t border-slate-100">
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-[#0d2240] truncate">{label}</p>
-                    <p className="text-[10px] font-mono text-slate-400 truncate">/{reel.shortcode}</p>
-                  </div>
+                {/* Clean Card Footer: Title + View on Instagram */}
+                <div className="pt-3 px-0.5">
+                  <p className="text-sm font-bold text-[#0d2240] truncate">{label}</p>
                   <a
                     href={reel.reelUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#175cff] hover:underline shrink-0"
+                    className="mt-0.5 inline-flex items-center gap-1 text-xs font-semibold text-[#175cff] hover:underline"
                   >
-                    Instagram <ExternalLink size={11} />
+                    View on Instagram <ArrowUpRight size={13} />
                   </a>
                 </div>
               </article>
