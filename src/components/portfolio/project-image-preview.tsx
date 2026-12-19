@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { ArrowUpRight, Expand, Minus, Plus, RotateCcw, X } from "lucide-react";
-import { useRef, useState, type PointerEvent, type WheelEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent, type WheelEvent } from "react";
 
 type ProjectImagePreviewProps = {
   title: string;
@@ -27,13 +27,55 @@ export function ProjectImagePreview({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dragRef = useRef<{ pointerX: number; pointerY: number; originX: number; originY: number } | null>(null);
+  const scrollLockRef = useRef<{
+    bodyOverflow: string;
+    documentOverflow: string;
+    bodyPaddingRight: string;
+    scrollY: number;
+  } | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [dimensions, setDimensions] = useState({ width: imageWidth, height: imageHeight });
 
+  const lockBackgroundScroll = () => {
+    if (scrollLockRef.current) return;
+    scrollLockRef.current = {
+      bodyOverflow: document.body.style.overflow,
+      documentOverflow: document.documentElement.style.overflow,
+      bodyPaddingRight: document.body.style.paddingRight,
+      scrollY: window.scrollY,
+    };
+    const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
+    document.documentElement.style.overflow = "hidden";
+    document.body.style.overflow = "hidden";
+    if (scrollbarWidth > 0) {
+      document.body.style.paddingRight = `calc(${scrollLockRef.current.bodyPaddingRight || "0px"} + ${scrollbarWidth}px)`;
+    }
+  };
+
+  const unlockBackgroundScroll = () => {
+    const previous = scrollLockRef.current;
+    if (!previous) return;
+    document.body.style.overflow = previous.bodyOverflow;
+    document.documentElement.style.overflow = previous.documentOverflow;
+    document.body.style.paddingRight = previous.bodyPaddingRight;
+    scrollLockRef.current = null;
+    window.scrollTo(0, previous.scrollY);
+  };
+
+  useEffect(() => () => unlockBackgroundScroll(), []);
+
   const openPreview = () => {
-    dialogRef.current?.showModal();
+    const dialog = dialogRef.current;
+    if (!dialog || dialog.open) return;
+    lockBackgroundScroll();
+    try {
+      dialog.showModal();
+    } catch (error) {
+      unlockBackgroundScroll();
+      throw error;
+    }
   };
 
   const closePreview = () => {
@@ -41,6 +83,7 @@ export function ProjectImagePreview({
   };
 
   const closeDialog = () => {
+    unlockBackgroundScroll();
     setIsFullscreen(false);
     setZoom(1);
     setOffset({ x: 0, y: 0 });
