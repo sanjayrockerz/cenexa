@@ -216,7 +216,7 @@ export function GlobalMarketsStrip() {
               {countryCodes[index] ? (
                 <Image className="cx-flag" src={`/images/flags/${countryCodes[index]}.png`} alt="" width={20} height={20} />
               ) : (
-                <span className="cx-africa" aria-hidden="true">🌍</span>
+                <Image className="cx-flag" src="/images/flags/africa.svg" alt="" width={20} height={20} unoptimized />
               )}
               {market}
             </span>

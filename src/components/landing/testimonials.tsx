@@ -127,11 +127,12 @@ function isLegacyReviewArtwork(url: string) {
 }
 
 export function VideoTestimonialsSection() {
-  const [visible, setVisible] = useState(true);
+  const [visible, setVisible] = useState(false);
   const [publishedVideos, setPublishedVideos] = useState<VideoTestimonialEntity[]>([]);
   const [activeVideo, setActiveVideo] = useState<{ title: string; url: string; customer: string } | null>(null);
 
   useEffect(() => {
+    let active = true;
     async function syncSettings() {
       try {
         const { getWebsitePublicSettings, getVideoTestimonials } = await import("@/lib/data/website-content");
@@ -139,20 +140,21 @@ export function VideoTestimonialsSection() {
           getWebsitePublicSettings(),
           getVideoTestimonials({ status: "PUBLISHED" }),
         ]);
-        if (s.testimonialsSectionVisible === false) {
-          setVisible(false);
-        } else {
-          setVisible(true);
-        }
-        if (vids && vids.length > 0) {
-          setPublishedVideos(vids);
-        }
-      } catch {}
+        if (!active) return;
+        const nextVideos = Array.isArray(vids) ? vids : [];
+        setPublishedVideos(nextVideos);
+        setVisible(s.testimonialsSectionVisible !== false && nextVideos.length > 0);
+      } catch {
+        if (active) setVisible(false);
+      }
     }
     syncSettings();
+    return () => {
+      active = false;
+    };
   }, []);
 
-  if (!visible) return null;
+  if (!visible || publishedVideos.length === 0) return null;
 
   return (
     <section id="testimonials" className="cx-videos-section py-16 md:py-20 bg-[#f8fbff] border-t border-slate-200/80" aria-labelledby="videos-heading">
@@ -174,8 +176,7 @@ export function VideoTestimonialsSection() {
 
         {/* Dedicated 2 or 3 columns on desktop, 1 on mobile */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-          {publishedVideos.length > 0 ? (
-            publishedVideos.map((video) => (
+          {publishedVideos.map((video) => (
               <div
                 key={video.id}
                 className="group flex flex-col bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs hover:shadow-md hover:border-[#175cff]/30 transition-all"
@@ -240,15 +241,7 @@ export function VideoTestimonialsSection() {
                   </div>
                 </div>
               </div>
-            ))
-          ) : (
-            <div className="col-span-full p-8 text-center bg-white border border-slate-200 rounded-2xl">
-              <h3 className="text-base font-bold text-slate-700">Client video testimonials pending publication.</h3>
-              <p className="text-xs text-slate-500 mt-1">
-                New verified case study videos are managed via the Cenexa Admin Portal.
-              </p>
-            </div>
-          )}
+            ))}
         </div>
       </div>
 

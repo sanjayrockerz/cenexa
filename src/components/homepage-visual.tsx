@@ -135,7 +135,7 @@ export function HomepageVisual() {
       </div>
       <section id="markets" aria-label="Markets served" className="cenexa-scene__markets" data-scene-markets>
         <div className="cenexa-scene__markets-heading"><span>Serving businesses across</span><strong>11 markets</strong></div>
-        <ul>{marketFlags.map(([market, flag]) => <li key={market}><span aria-hidden="true">{flag}</span>{market}</li>)}</ul>
+        <ul>{marketFlags.map(([market, flag]) => <li key={market}><span aria-hidden="true">{market === "Africa" ? <img src="/images/flags/africa.svg" alt="" className="inline-block h-3.5 w-5 rounded-[2px] object-cover align-middle" /> : flag}</span>{market}</li>)}</ul>
       </section>
       <div className="cenexa-scene__navigator" aria-label="Hero scene progress">
         <div className="cenexa-scene__phase-list" aria-hidden="true">{phases.map((phase) => <span key={phase}>{phase}</span>)}</div>

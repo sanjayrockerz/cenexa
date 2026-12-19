@@ -389,10 +389,16 @@
   .corporate-header__actions { margin-left: auto; }
 }
 @media (max-width: 767px) {
-  .corporate-header__bar { gap: 5px; }
-  .corporate-menu-toggle { width: 40px; height: 40px; }
-  .corporate-brand > .cenexa-logo { width: 184px; }
-  .cenexa-logo__image { width: 184px; max-height: 46px; }
+  .corporate-header__bar { gap: 10px; height: 56px; padding-inline: 12px; }
+  .corporate-menu-toggle { width: 40px; height: 40px; flex-shrink: 0; }
+  .corporate-brand { display: inline-flex; align-items: center; margin-right: 0; }
+  .corporate-brand > .cenexa-logo { width: 148px; max-width: calc(100vw - 110px); }
+  .cenexa-logo__image { width: 148px; max-width: 100%; height: auto; max-height: 36px; object-fit: contain; }
+  .corporate-header__actions { display: none; }
+}
+@media (max-width: 359px) {
+  .corporate-brand > .cenexa-logo { width: 132px; }
+  .cenexa-logo__image { width: 132px; max-height: 32px; }
 }
 
 /* Cinematic ecosystem scene: transforms only, with one desktop pin owned by hero-scene.tsx. */
