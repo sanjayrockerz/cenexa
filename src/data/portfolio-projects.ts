@@ -126,8 +126,139 @@ export const HOMEPAGE_FEATURED_PROJECTS: ShowcaseProject[] = [
   },
 ];
 
-export const BILLING_SOFTWARE_PROJECTS: ShowcaseProject[] = SOFTWARE_PORTFOLIO_PROJECTS.slice(0, 2);
-export const CUSTOM_SOFTWARE_PROJECTS: ShowcaseProject[] = SOFTWARE_PORTFOLIO_PROJECTS.slice(2);
+export const BILLING_SOFTWARE_PROJECTS: ShowcaseProject[] = [
+  ...SOFTWARE_PORTFOLIO_PROJECTS.slice(0, 2),
+  {
+    id: "bhuvana-bridal-pos",
+    businessName: "Bhuvana Bridal and Covering",
+    industry: "Bridal & Jewellery",
+    serviceCategory: "Billing & POS Software",
+    description: "POS billing panel with offline and online orders, advance orders, outstanding credits and GST invoicing.",
+    imageSrc: "/images/portfolio/software/bhuvana-bridal-pos.webp",
+    imageAlt: "Bhuvana Bridal and Covering POS billing panel with customer details, order items and checkout",
+    imageFit: "contain",
+  },
+  {
+    id: "mr-black-menswear-pos",
+    businessName: "Mr.Black Men's Wear",
+    industry: "Apparel & Retail",
+    serviceCategory: "Billing & POS Software",
+    description: "Retail POS billing with barcode/catalog lookup, customer birthday tracking, discounts and GST billing.",
+    imageSrc: "/images/portfolio/software/mr-black-menswear-pos.webp",
+    imageAlt: "Mr.Black Men's Wear POS billing panel with catalog items, coupons and invoice summary",
+    imageFit: "contain",
+  },
+  {
+    id: "daddys-home-pos",
+    businessName: "Daddy's Home",
+    industry: "Apparel & Retail",
+    serviceCategory: "Billing & POS Software",
+    description: "POS billing with searchable product catalog, membership and loyalty toggles, coupon codes and tax options.",
+    imageSrc: "/images/portfolio/software/daddys-home-pos-catalog.webp",
+    imageAlt: "Daddy's Home POS billing panel showing searchable catalog items and GST invoice options",
+    imageFit: "contain",
+  },
+];
+
+export const CUSTOM_SOFTWARE_PROJECTS: ShowcaseProject[] = [
+  ...SOFTWARE_PORTFOLIO_PROJECTS.slice(2),
+  {
+    id: "the-signature-cafe-pos",
+    businessName: "The Signature Café",
+    industry: "F&B / Café",
+    serviceCategory: "Custom Café Management Software",
+    description: "Custom café billing, category menu customization, inventory, ingredient logs, stock movement and loyalty management.",
+    imageSrc: "/images/portfolio/software/signature-cafe-pos-menu.webp",
+    imageAlt: "The Signature Café custom POS menu selection modal with categories and product items",
+    imageFit: "contain",
+  },
+];
+
+export const AI_AUTOMATION_PROJECTS: ShowcaseProject[] = [
+  {
+    id: "aakallki-ai-dashboard",
+    businessName: "AI Voice Receptionist Dashboard",
+    industry: "Beauty & Wellness",
+    serviceCategory: "AI Automation",
+    description: "Live AI voice receptionist overview tracking daily appointments, staff availability, bookings and pending reminders.",
+    imageSrc: "/images/portfolio/automation/ai-receptionist-dashboard.webp",
+    imageAlt: "Aakallki Beauty and Wellness AI voice receptionist dashboard with daily metrics and bookings",
+    imageFit: "contain",
+  },
+  {
+    id: "aakallki-call-activity",
+    businessName: "Automated Call Activity & Booking Outcomes",
+    industry: "Beauty & Wellness",
+    serviceCategory: "AI Automation",
+    description: "Structured call logs showing caller intent, booking conversion rate, call duration, language and AI summaries.",
+    imageSrc: "/images/portfolio/automation/ai-call-activity.webp",
+    imageAlt: "AI voice receptionist call activity table with booking rate and conversation summaries",
+    imageFit: "contain",
+  },
+  {
+    id: "aakallki-tool-logs",
+    businessName: "Workflow & Webhook Execution Logs",
+    industry: "Beauty & Wellness",
+    serviceCategory: "AI Automation",
+    description: "Real-time audit trail of automated availability checks, appointment bookings and webhook tool executions.",
+    imageSrc: "/images/portfolio/automation/ai-tool-logs.webp",
+    imageAlt: "Automation logs showing caller-context, check-availability, book-appointment and webhook results",
+    imageFit: "contain",
+  },
+  {
+    id: "aakallki-appointment-reminder",
+    businessName: "Appointment Rescheduling & Reminders",
+    industry: "Beauty & Wellness",
+    serviceCategory: "AI Automation",
+    description: "Automated booking management with staff slot rescheduling, notes and pre-filled WhatsApp confirmation reminders.",
+    imageSrc: "/images/portfolio/automation/ai-appointment-reminder.webp",
+    imageAlt: "Appointment details screen with slot rescheduling and automated WhatsApp reminder message",
+    imageFit: "contain",
+  },
+];
+
+export const WHATSAPP_CHATBOT_PROJECTS: ShowcaseProject[] = [
+  {
+    id: "cenexa-chatflow-today",
+    businessName: "Live Chat Queue & AI Handling",
+    industry: "Retail & Furnishings",
+    serviceCategory: "WhatsApp Chatbots",
+    description: "Real-time WhatsApp operations board showing AI-handled conversations, payment confirmations and reply queue status.",
+    imageSrc: "/images/portfolio/whatsapp/whatsapp-queue-overview.webp",
+    imageAlt: "Cenexa Chatflow today overview showing AI handling count and clear reply queue",
+    imageFit: "contain",
+  },
+  {
+    id: "cenexa-chatflow-inbox",
+    businessName: "Shared WhatsApp Inbox & AI Summary",
+    industry: "Retail & Furnishings",
+    serviceCategory: "WhatsApp Chatbots",
+    description: "Unified customer inbox with AI/team handoff toggle, voice/file transcription, conversation summaries and payment QR actions.",
+    imageSrc: "/images/portfolio/whatsapp/whatsapp-ai-inbox.webp",
+    imageAlt: "Cenexa Chatflow shared WhatsApp inbox with AI conversation summary and payment status",
+    imageFit: "contain",
+  },
+  {
+    id: "cenexa-chatflow-assistant",
+    businessName: "AI Assistant Status & Instructions",
+    industry: "Retail & Furnishings",
+    serviceCategory: "WhatsApp Chatbots",
+    description: "Configurable WhatsApp AI assistant studio with live status monitoring, multilingual rules and store-specific instructions.",
+    imageSrc: "/images/portfolio/whatsapp/whatsapp-ai-assistant.webp",
+    imageAlt: "Cenexa Chatflow AI Assistant configuration screen with live status and store instructions",
+    imageFit: "contain",
+  },
+  {
+    id: "cenexa-chatflow-campaigns",
+    businessName: "Consent-Based WhatsApp Campaigns",
+    industry: "Retail & Furnishings",
+    serviceCategory: "WhatsApp Chatbots",
+    description: "Approved template broadcast builder for opted-in customer segments with test sends, drafts and queue controls.",
+    imageSrc: "/images/portfolio/whatsapp/whatsapp-campaigns.webp",
+    imageAlt: "Cenexa Chatflow WhatsApp broadcast campaigns builder with template and audience controls",
+    imageFit: "contain",
+  },
+];
 
 /** Historical website portfolio data retained for internal references. */
 export const ADDITIONAL_WEBSITE_PORTFOLIO_PROJECTS: ShowcaseProject[] = [

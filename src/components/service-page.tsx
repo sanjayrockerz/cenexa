@@ -5,9 +5,11 @@ import { services } from "@/data/site";
 import { serviceDetails, type ServiceSlug } from "@/data/website-content";
 import { secondaryServiceVisuals, serviceHeroVisuals } from "@/data/visual-assets";
 import {
+  AI_AUTOMATION_PROJECTS,
   BILLING_SOFTWARE_PROJECTS,
   CUSTOM_SOFTWARE_PROJECTS,
   WEBSITE_PORTFOLIO_PROJECTS,
+  WHATSAPP_CHATBOT_PROJECTS,
   type ShowcaseProject,
 } from "@/data/portfolio-projects";
 import { ProjectShowcaseCard } from "@/components/portfolio/project-showcase-card";
@@ -17,7 +19,14 @@ import { CorporatePage } from "./corporate-page";
 import { getWebsitePublicSettings } from "@/lib/data/website-content";
 import { buildWhatsAppUrl, configuredWhatsAppNumber, SERVICE_WHATSAPP_MESSAGES } from "@/lib/whatsapp";
 
-type ShowcaseGroup = { eyebrow: string; title: string; description: string; projects: ShowcaseProject[] };
+type ShowcaseGroup = {
+  eyebrow: string;
+  title: string;
+  description: string;
+  layout: "two-col" | "three-col" | "three-plus-two";
+  soft?: boolean;
+  projects: ShowcaseProject[];
+};
 
 const serviceShowcases: Partial<Record<ServiceSlug, ShowcaseGroup[]>> = {
   "website-development": [
@@ -25,21 +34,45 @@ const serviceShowcases: Partial<Record<ServiceSlug, ShowcaseGroup[]>> = {
       eyebrow: "Selected websites",
       title: "Our Website Projects",
       description: "Completed website projects for businesses across retail, food and home furnishings.",
+      layout: "two-col",
+      soft: true,
       projects: WEBSITE_PORTFOLIO_PROJECTS,
     },
   ],
   "custom-billing-software": [
     {
-      eyebrow: "Custom systems",
-      title: "Custom Software in Action",
+      eyebrow: "Custom software",
+      title: "Custom Software Projects",
       description: "Purpose-built business software designed around real operational requirements.",
+      layout: "three-col",
+      soft: true,
       projects: CUSTOM_SOFTWARE_PROJECTS,
     },
     {
-      eyebrow: "Billing & inventory",
-      title: "Proven Billing Software Solutions",
+      eyebrow: "Billing & POS software",
+      title: "Billing Software Projects",
       description: "Explore billing, GST invoicing and inventory systems built for real businesses.",
+      layout: "three-plus-two",
+      soft: false,
       projects: BILLING_SOFTWARE_PROJECTS,
+    },
+  ],
+  "ai-automation-whatsapp-chatbots": [
+    {
+      eyebrow: "Workflow automation",
+      title: "AI Automation",
+      description: "Workflow automation, AI voice receptionists, call summaries and automated appointment reminders.",
+      layout: "two-col",
+      soft: false,
+      projects: AI_AUTOMATION_PROJECTS,
+    },
+    {
+      eyebrow: "Customer messaging",
+      title: "WhatsApp Chatbots",
+      description: "Customer enquiries, shared AI inbox, assistant rules and consent-based WhatsApp campaigns.",
+      layout: "two-col",
+      soft: true,
+      projects: WHATSAPP_CHATBOT_PROJECTS,
     },
   ],
 };
@@ -117,12 +150,55 @@ export async function ServicePage({ slug }: { slug: ServiceSlug }) {
       )}
 
       {showcaseGroups.map((showcase) => (
-        <section key={showcase.title} className="cx-content-section cx-content-section--soft" aria-label={showcase.title}>
+        <section
+          key={showcase.title}
+          className={`cx-content-section${showcase.soft ? " cx-content-section--soft" : ""}`}
+          aria-label={showcase.title}
+        >
           <div className="cx-container">
             <SectionHeading eyebrow={showcase.eyebrow} title={showcase.title} description={showcase.description} />
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {showcase.projects.map((project) => <ProjectShowcaseCard key={project.id} project={project} sizes="(max-width: 767px) 100vw, 50vw" />)}
-            </div>
+            {showcase.layout === "three-plus-two" ? (
+              <>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {showcase.projects.slice(0, 3).map((project) => (
+                    <ProjectShowcaseCard
+                      key={project.id}
+                      project={project}
+                      sizes="(max-width: 767px) 100vw, (max-width: 1023px) 50vw, 33vw"
+                    />
+                  ))}
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6">
+                  {showcase.projects.slice(3).map((project) => (
+                    <ProjectShowcaseCard
+                      key={project.id}
+                      project={project}
+                      sizes="(max-width: 767px) 100vw, 50vw"
+                    />
+                  ))}
+                </div>
+              </>
+            ) : (
+              <div
+                className={
+                  showcase.layout === "three-col"
+                    ? "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
+                    : "grid grid-cols-1 md:grid-cols-2 gap-6"
+                }
+              >
+                {showcase.projects.map((project) => (
+                  <ProjectShowcaseCard
+                    key={project.id}
+                    project={project}
+                    sizes={
+                      showcase.layout === "three-col"
+                        ? "(max-width: 767px) 100vw, (max-width: 1023px) 50vw, 33vw"
+                        : "(max-width: 767px) 100vw, 50vw"
+                    }
+                  />
+                ))}
+              </div>
+            )}
           </div>
         </section>
       ))}
