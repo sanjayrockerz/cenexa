@@ -14,8 +14,21 @@ const APPROVED_TRACKS = [
 
 type SavedApplication = { applicationCode: string; roleApplied: string; fullName: string; createdAt: string };
 
-export function InternshipApplicationForm({ whatsappNumber }: { whatsappNumber: string }) {
-  const [selectedTrack, setSelectedTrack] = useState("");
+export function InternshipApplicationForm({
+  whatsappNumber,
+  selectedTrack: selectedTrackProp,
+  onSelectedTrackChange,
+}: {
+  whatsappNumber: string;
+  selectedTrack?: string;
+  onSelectedTrackChange?: (track: string) => void;
+}) {
+  const [internalSelectedTrack, setInternalSelectedTrack] = useState("");
+  const selectedTrack = selectedTrackProp ?? internalSelectedTrack;
+  const updateSelectedTrack = (track: string) => {
+    setInternalSelectedTrack(track);
+    onSelectedTrackChange?.(track);
+  };
   const [resumeFile, setResumeFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -103,7 +116,7 @@ export function InternshipApplicationForm({ whatsappNumber }: { whatsappNumber: 
       submissionId.current = crypto.randomUUID();
       setResumeFile(null);
       form.reset();
-      setSelectedTrack("");
+      updateSelectedTrack("");
       setFieldErrors({});
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to submit application.");
@@ -131,7 +144,7 @@ export function InternshipApplicationForm({ whatsappNumber }: { whatsappNumber: 
         <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 space-y-2 text-xs">
           <div className="flex items-center gap-2 font-bold text-sm">
             <CheckCircle2 size={16} className="text-emerald-600" />
-            Application Received ({saved.applicationCode})
+            Application Received
           </div>
           <p>
             Your internship application and PDF resume have been securely uploaded and saved for review. Questions can be sent to{" "}
@@ -151,14 +164,13 @@ export function InternshipApplicationForm({ whatsappNumber }: { whatsappNumber: 
           </button>
         </div>
       ) : (
-        <form onSubmit={handleSubmit} onBlur={markTouched} className="space-y-3 text-xs pt-2 border-t border-slate-200/70" noValidate>
-          <div className="font-semibold text-slate-700 text-xs">Direct Internship Application</div>
+        <form onSubmit={handleSubmit} onBlur={markTouched} className="career-application-form" noValidate>
           {error && (
             <div role="alert" className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[11px]">
               {error}
             </div>
           )}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Field label="Full name" name="fullName" required error={fieldErrors.fullName}>
               <input
                 type="text"
@@ -179,7 +191,7 @@ export function InternshipApplicationForm({ whatsappNumber }: { whatsappNumber: 
                 required
                 value={selectedTrack}
                 onChange={(event) => {
-                  setSelectedTrack(event.target.value);
+                  updateSelectedTrack(event.target.value);
                   setFieldErrors((previous) => ({ ...previous, roleApplied: "" }));
                 }}
                 aria-invalid={Boolean(fieldErrors.roleApplied)}
@@ -195,7 +207,7 @@ export function InternshipApplicationForm({ whatsappNumber }: { whatsappNumber: 
               </select>
             </Field>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Field label="Phone number" name="phone" required error={fieldErrors.phone}>
               <input
                 type="tel"
@@ -223,7 +235,7 @@ export function InternshipApplicationForm({ whatsappNumber }: { whatsappNumber: 
               />
             </Field>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Field label="College or institution" name="college" required error={fieldErrors.college}>
               <input
                 type="text"
@@ -262,7 +274,7 @@ export function InternshipApplicationForm({ whatsappNumber }: { whatsappNumber: 
                 setResumeFile(event.target.files?.[0] || null);
                 setError(null);
               }}
-              className="w-full text-[11px] text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-slate-200 file:bg-white file:font-semibold file:text-slate-700 hover:file:bg-slate-50"
+              className="career-resume-input"
             />
             {resumeFile && (
               <p className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-600">
@@ -275,7 +287,7 @@ export function InternshipApplicationForm({ whatsappNumber }: { whatsappNumber: 
           <label className="flex items-start gap-2 text-[11px] text-slate-600">
             <input type="checkbox" name="consent" required className="mt-0.5 shrink-0" />
             <span>
-              I agree that Cenexa Systems may process my application details and resume for internship recruitment. See our{" "}
+              I consent to Cenexa Systems processing my application details and resume for internship recruitment. See our{" "}
               <a href="/privacy" className="font-semibold text-blue-700 underline-offset-2 hover:underline">
                 Privacy Policy
               </a>.
@@ -284,10 +296,10 @@ export function InternshipApplicationForm({ whatsappNumber }: { whatsappNumber: 
           <button
             type="submit"
             disabled={submitting}
-            className="cx-button cx-button--primary w-full justify-center disabled:opacity-50"
+            className="career-submit-button disabled:opacity-50"
           >
             {submitting ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
-            {submitting ? "Uploading & Submitting..." : "Submit Internship Application"}
+            {submitting ? "Uploading & Submitting..." : "Submit application"}
           </button>
         </form>
       )}
@@ -306,7 +318,7 @@ export function InternshipApplicationForm({ whatsappNumber }: { whatsappNumber: 
 }
 
 const inputClass =
-  "h-9 w-full min-w-0 px-3 rounded-lg border border-slate-200 bg-white text-xs text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-[#175cff] focus:ring-2 focus:ring-[#175cff]/15";
+  "h-11 w-full min-w-0 px-3 rounded-lg border border-slate-200 bg-white text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-[#175cff] focus:ring-2 focus:ring-[#175cff]/15";
 
 function Field({
   label,
@@ -323,7 +335,7 @@ function Field({
 }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-[11px] font-semibold text-slate-700">
+      <span className="mb-1.5 block text-xs font-semibold text-slate-700">
         {label}
         {required && <span className="text-rose-600"> *</span>}
       </span>
