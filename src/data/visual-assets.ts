@@ -14,19 +14,15 @@ export const serviceHeroVisuals: Record<ServiceSlug, ServiceHeroVisual> = {
     width: 1026,
     height: 674,
   },
-  "billing-software": {
-    src: "/images/hero/billing-software.webp",
-    alt: "Invoice, inventory, and payment status cards interface",
+  "custom-billing-software": {
+    src: "/images/hero/custom-software.webp",
+    alt: "Custom software and billing workflow interface with operations table, customers, and launch pipeline",
   },
-  "ai-automation": {
+  "ai-automation-whatsapp-chatbots": {
     src: "/images/hero/ai-automation-workflow.webp",
     alt: "AI automation workflow connecting new enquiry, AI processing, human approval, and completed tasks",
     width: 1004,
     height: 491,
-  },
-  "whatsapp-chatbot": {
-    src: "/images/hero/whatsapp-chatbot.webp",
-    alt: "WhatsApp chatbot conversation with enquiry confirmation and quick replies",
   },
   "digital-marketing": {
     src: "/images/hero/digital-marketing-dashboard.webp",
@@ -34,11 +30,18 @@ export const serviceHeroVisuals: Record<ServiceSlug, ServiceHeroVisual> = {
     width: 883,
     height: 592,
   },
-  "custom-software": {
-    src: "/images/hero/custom-software.webp",
-    alt: "Custom software workflow interface with operations table, customers, and launch pipeline",
-  },
 };
+
+export const secondaryServiceVisuals = {
+  billingSoftware: {
+    src: "/images/hero/billing-software.webp",
+    alt: "Invoice, inventory, and payment status cards interface",
+  },
+  whatsappChatbot: {
+    src: "/images/hero/whatsapp-chatbot.webp",
+    alt: "WhatsApp chatbot conversation with enquiry confirmation and quick replies",
+  },
+} as const;
 
 export const pageHeroVisuals = {
   industries: {

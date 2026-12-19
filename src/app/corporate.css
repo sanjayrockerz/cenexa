@@ -327,6 +327,61 @@
 
 .corporate-expanded-menu { left: 0; right: auto; width: min(360px, calc(100vw - 24px)); grid-template-columns: 1fr; max-height: calc(100dvh - 90px); overflow-y: auto; }
 .corporate-expanded-menu a:not(.cx-button) { display: flex; align-items: center; gap: 12px; min-height: 44px; font-weight: 600; }
+.corporate-expanded-menu a[aria-current="page"],
+.corporate-expanded-services__toggle[data-active="true"],
+.corporate-dropdown a[aria-current="page"],
+.corporate-header__links button[data-active="true"] {
+  background: #eff5ff;
+  color: var(--cx-blue);
+}
+.corporate-header__links button[data-active="true"] {
+  background: transparent;
+}
+.corporate-expanded-services {
+  display: flex;
+  flex-direction: column;
+}
+.corporate-expanded-services__toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 44px;
+  padding: 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.corporate-expanded-services__toggle:hover {
+  background: #eff5ff;
+  color: var(--cx-blue);
+}
+.corporate-expanded-services__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+.corporate-expanded-services__sublinks {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0 6px 30px;
+  border-left: 2px solid #dbe7fb;
+  margin-left: 17px;
+}
+.corporate-expanded-services__sublinks a {
+  min-height: 38px !important;
+  padding: 7px 10px !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+  color: #36527a;
+}
 @media (max-width: 1023px) {
   .corporate-header__bar { justify-content: flex-start; }
   .corporate-menu-toggle { margin: 0 7px 0 0; }
@@ -1876,9 +1931,9 @@
 }
 
 .corporate-page .cx-floating-interface--software {
-  top: 0;
-  left: 34.5%;
-  right: auto;
+  top: 44px;
+  right: 0;
+  left: auto;
   bottom: auto;
 }
 
@@ -2183,7 +2238,7 @@
 
 .cx-services-showcase__grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 22px;
 }
 

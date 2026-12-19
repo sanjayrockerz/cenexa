@@ -5,15 +5,12 @@ import Link from "next/link";
 import { useLayoutEffect, useRef } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { Bot, Check, Code2, FileText, Megaphone, Monitor, Play, ReceiptText } from "lucide-react";
-import { WhatsAppIcon } from "./shared";
+import { Bot, Code2, Megaphone, Monitor, Play } from "lucide-react";
 
 const interfaces = [
   { key: "website", title: "Websites", slug: "website-development", copy: "Modern, high-performing websites that convert." },
-  { key: "software", title: "Custom Software", slug: "custom-software", copy: "Tailored software for your business needs." },
-  { key: "billing", title: "Billing Systems", slug: "billing-software", copy: "Smart billing & inventory for your business." },
-  { key: "automation", title: "AI Automation", slug: "ai-automation", copy: "Save time with intelligent automation." },
-  { key: "whatsapp", title: "WhatsApp Chatbots", slug: "whatsapp-chatbot", copy: "Automate support, sales and more on WhatsApp." },
+  { key: "software", title: "Custom & Billing", slug: "custom-billing-software", copy: "Tailored software, GST billing & inventory." },
+  { key: "automation", title: "AI & WhatsApp", slug: "ai-automation-whatsapp-chatbots", copy: "Workflow automation & 24/7 WhatsApp chatbots." },
   { key: "marketing", title: "Digital Marketing", slug: "digital-marketing", copy: "Grow your brand and sales with Meta advertising." },
 ] as const;
 
@@ -34,11 +31,9 @@ const heroMarkets = [
 // Orbital emergence offsets (from central globe toward final position)
 const CARD_MAP: Record<string, { startX: number; startY: number; rotate: number }> = {
   website:    { startX: 110,  startY: 95,   rotate: -3 },
-  software:   { startX: 0,    startY: 130,  rotate: 2 },
-  billing:    { startX: -110, startY: 95,   rotate: 3 },
-  automation: { startX: 100,  startY: -20,  rotate: -2 },
-  whatsapp:   { startX: -100, startY: -15,  rotate: 2 },
-  marketing:  { startX: -80,  startY: -75,  rotate: -3 },
+  software:   { startX: -110, startY: 95,   rotate: 3 },
+  automation: { startX: 100,  startY: -45,  rotate: -2 },
+  marketing:  { startX: -100, startY: -55,  rotate: 3 },
 };
 
 export function HeroCharacterScene() {
@@ -170,10 +165,10 @@ export function HeroCharacterScene() {
             },
             "start+=0.2"
           )
-          // Phase 2 (0.35 -> 0.75): Right-side and lower cards rise into orbital positions
+          // Phase 2 (0.35 -> 0.75): Lower cards rise into orbital positions
           .addLabel("mid", 0.7)
           .to(
-            card("billing"),
+            card("automation"),
             {
               autoAlpha: 1,
               x: 0,
@@ -187,34 +182,6 @@ export function HeroCharacterScene() {
             "mid"
           )
           .to(
-            card("automation"),
-            {
-              autoAlpha: 1,
-              x: 0,
-              y: 0,
-              scale: 1,
-              rotate: 0,
-              filter: "blur(0px)",
-              duration: 1.0,
-              ease: "power2.out",
-            },
-            "mid+=0.15"
-          )
-          .to(
-            card("whatsapp"),
-            {
-              autoAlpha: 1,
-              x: 0,
-              y: 0,
-              scale: 1,
-              rotate: 0,
-              filter: "blur(0px)",
-              duration: 1.0,
-              ease: "power2.out",
-            },
-            "mid+=0.25"
-          )
-          .to(
             card("marketing"),
             {
               autoAlpha: 1,
@@ -226,7 +193,7 @@ export function HeroCharacterScene() {
               duration: 1.0,
               ease: "power2.out",
             },
-            "mid+=0.35"
+            "mid+=0.15"
           )
           // Phase 3 (0.75 -> 1.0): Network activation & crisp orbital settling (Matches Image 2)
           .addLabel("complete", 1.4)
@@ -383,9 +350,7 @@ function GlobeIllustration() {
 function CardIcon({ kind }: { kind: typeof interfaces[number]["key"] }) {
   if (kind === "website") return <Monitor size={13} />;
   if (kind === "software") return <Code2 size={13} />;
-  if (kind === "billing") return <ReceiptText size={13} />;
   if (kind === "automation") return <Bot size={13} />;
-  if (kind === "whatsapp") return <WhatsAppIcon />;
   return <Megaphone size={13} />;
 }
 
@@ -433,29 +398,11 @@ function FloatingServiceInterface({ item }: { item: typeof interfaces[number] })
         </div>
       )}
 
-      {item.key === "billing" && (
-        <div className="cx-mini-preview cx-mini-preview--billing" aria-hidden="true">
-          {["INV-2048", "INV-2047"].map((inv) => (
-            <div key={inv} className="cx-mini-inv-row">
-              <FileText size={11} />
-              <span>{inv}</span>
-              <b><Check size={9} /> Paid</b>
-            </div>
-          ))}
-        </div>
-      )}
-
       {item.key === "automation" && (
         <div className="cx-mini-preview cx-mini-preview--automation" aria-hidden="true">
           <div className="cx-mini-auto-node"><Bot size={13} /></div>
           <span className="cx-mini-auto-arrow">→</span>
           <div className="cx-mini-auto-node cx-mini-auto-node--accent"><Play size={12} /></div>
-        </div>
-      )}
-
-      {item.key === "whatsapp" && (
-        <div className="cx-mini-preview cx-mini-preview--whatsapp" aria-hidden="true">
-          <div className="cx-mini-wa-bubble">Hi! How can we help?</div>
         </div>
       )}
 

@@ -3,20 +3,17 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { MessageCircle } from "lucide-react";
+import { services } from "@/data/site";
 import { Logo } from "./ui";
 import { useWhatsAppNumber } from "./use-whatsapp-number";
 import { buildWhatsAppUrl, GENERAL_PUBLIC_WHATSAPP_MESSAGE } from "@/lib/whatsapp";
 import { COMPANY_PUBLIC_EMAIL } from "@/lib/company-contact";
 import { getPublicSettings } from "@/lib/public-settings-client";
 
-const footerServices = [
-  { label: "Website Development", href: "/services/website-development" },
-  { label: "Custom Software", href: "/services/custom-software" },
-  { label: "Billing Software", href: "/services/billing-software" },
-  { label: "AI Automation", href: "/services/ai-automation" },
-  { label: "WhatsApp Chatbot", href: "/services/whatsapp-chatbot" },
-  { label: "Digital Marketing", href: "/services/digital-marketing" },
-];
+const footerServices = services.map((service) => ({
+  label: service.title,
+  href: `/services/${service.slug}`,
+}));
 
 const footerCompany = [
   { label: "About Us", href: "/about" },

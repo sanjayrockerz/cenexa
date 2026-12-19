@@ -18,32 +18,18 @@ I'm looking to build a professional website that strengthens my brand and helps 
 I'd love to discuss the available development packages, design possibilities, pricing and delivery timeline.
 
 Looking forward to working with your team! 🚀`,
-  "billing-software": `Hello Cenexa Systems! 👋
+  "custom-billing-software": `Hello Cenexa Systems! 👋
 
-I'm interested in simplifying my business operations with your Billing and POS software. 🧾
+I'm interested in Custom & Billing Software tailored to my business operations, invoicing and inventory. 💻🧾
 
-I'd like to explore billing, inventory management, GST invoicing and business reporting features.
-
-Could we arrange a product demonstration and discuss pricing? 🤝`,
-  "custom-software": `Hello Cenexa Systems! 👋
-
-I'm interested in developing a custom software solution tailored to my business requirements. 💻
-
-I'd love to discuss my operational challenges, required features and implementation possibilities.
+I'd love to discuss my operational challenges, GST billing/inventory features and implementation possibilities.
 
 Looking forward to exploring a solution together! 🚀`,
-  "ai-automation": `Hello Cenexa Systems! 👋
+  "ai-automation-whatsapp-chatbots": `Hello Cenexa Systems! 👋
 
-I'm interested in using AI automation to improve productivity and simplify repetitive business processes. 🤖
+I'm interested in AI Automation and WhatsApp Chatbots to automate workflows, qualify leads and improve customer support. 🤖💬
 
-I'd like to understand how your automation solutions can support my business operations and growth.
-
-Let's explore the possibilities! 🚀`,
-  "whatsapp-chatbot": `Hello Cenexa Systems! 👋
-
-I'm interested in implementing a WhatsApp chatbot to improve customer engagement and automate business communication. 💬
-
-I'd like to discuss the available features, integrations and pricing.
+I'd like to discuss the available features, integrations, reminders and pricing.
 
 Looking forward to connecting with your team! 🤝`,
   "digital-marketing": `Hello Cenexa Systems! 👋

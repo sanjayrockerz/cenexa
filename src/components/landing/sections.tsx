@@ -5,22 +5,17 @@ import {
   Bot,
   Box,
   ChartNoAxesColumnIncreasing,
-  Check,
   Code2,
   Cpu,
   Dumbbell,
   Factory,
   FileText,
-  Globe2,
   GraduationCap,
   Handshake,
   Hotel,
   Megaphone,
   Monitor,
-  ReceiptText,
   ShoppingCart,
-  Star,
-  Users,
   Utensils,
   CirclePlus,
   Building2,
@@ -43,7 +38,7 @@ export function HeroSection() {
             <span>grow your business.</span>
           </h1>
           <p className="cx-hero__description">
-            Websites, custom software, billing systems, AI automation, WhatsApp chatbots and Meta advertising. One team, serving businesses across 11 markets worldwide.
+            Websites, custom &amp; billing software, AI automation, WhatsApp chatbots and Meta advertising. One team, serving businesses across 11 markets worldwide.
           </p>
           <div className="cx-hero__actions">
             <ConsultationLink />
@@ -69,32 +64,18 @@ const showcaseServices = [
     art: "website",
   },
   {
-    slug: "billing-software",
-    title: "Billing Systems",
-    description: "Complete billing, invoicing and inventory solutions to streamline operations.",
-    icon: ReceiptText,
-    art: "billing",
-  },
-  {
-    slug: "custom-software",
-    title: "Custom Software",
-    description: "Tailored software solutions designed around your unique business needs.",
+    slug: "custom-billing-software",
+    title: "Custom & Billing Software",
+    description: "Tailored industry software, GST billing, invoicing and inventory in one system.",
     icon: Code2,
     art: "software",
   },
   {
-    slug: "ai-automation",
-    title: "AI Automation",
-    description: "Automate repetitive tasks, boost efficiency and scale your business with AI.",
+    slug: "ai-automation-whatsapp-chatbots",
+    title: "AI Automation & WhatsApp Chatbots",
+    description: "Automate workflows, qualify leads, send follow-ups and handle WhatsApp support 24/7.",
     icon: Bot,
     art: "ai",
-  },
-  {
-    slug: "whatsapp-chatbot",
-    title: "WhatsApp Chatbots",
-    description: "Automate support, sales and lead generation on WhatsApp with intelligent chatbots.",
-    icon: WhatsAppIcon,
-    art: "whatsapp",
   },
   {
     slug: "digital-marketing",
@@ -166,21 +147,6 @@ function ServiceShowcaseArt({ kind }: { kind: typeof showcaseServices[number]["a
       </div>
     );
   }
-  if (kind === "billing") {
-    return (
-      <div className="cx-svc-art cx-svc-art--billing" aria-hidden="true">
-        <div className="cx-svc-invoice-card">
-          {["INV-2048", "INV-2047"].map((id) => (
-            <div key={id} className="cx-svc-invoice-row">
-              <FileText size={13} />
-              <span>{id}</span>
-              <b><Check size={11} /></b>
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-  }
   if (kind === "software") {
     return (
       <div className="cx-svc-art cx-svc-art--software" aria-hidden="true">
@@ -209,18 +175,6 @@ function ServiceShowcaseArt({ kind }: { kind: typeof showcaseServices[number]["a
             </div>
           </div>
           <div className="cx-svc-bot__body" />
-        </div>
-      </div>
-    );
-  }
-  if (kind === "whatsapp") {
-    return (
-      <div className="cx-svc-art cx-svc-art--whatsapp" aria-hidden="true">
-        <div className="cx-svc-phone">
-          <div className="cx-svc-phone__notch" />
-          <div className="cx-svc-phone__badge"><WhatsAppIcon /></div>
-          <div className="cx-svc-phone__msg" />
-          <div className="cx-svc-phone__msg is-reply" />
         </div>
       </div>
     );

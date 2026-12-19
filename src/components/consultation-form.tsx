@@ -9,11 +9,9 @@ import { SubmissionSuccessDialog } from "@/components/public/submission-success-
 
 const SERVICES_LIST = [
   "Website Development",
-  "Custom Software",
-  "Billing Software",
-  "AI Automation",
-  "WhatsApp Chatbot",
-  "Meta Advertising",
+  "Custom & Billing Software",
+  "AI Automation & WhatsApp Chatbots",
+  "Digital Marketing",
 ] as const;
 
 const COUNTRY_CODES = [
