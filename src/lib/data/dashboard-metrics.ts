@@ -101,6 +101,8 @@ export async function getFinancialOperationalMetrics(
   const outstandingInvoicesPromise = dateRange.from || dateRange.to
     ? getInvoicesForExport({ division, status: "ALL" })
     : invoicePeriodPromise;
+  const payrollLedgerPromise = getWorkerPayrollLedger({ division, includeRelations: false });
+  const payrollSummariesPromise = getWorkerPayrollSummaries(division, payrollLedgerPromise);
   const [invoices, outstandingInvoices, payments, expenses, refunds, payrollEntries, payrollSummaries, referralCommissions, referralPayouts] =
     await Promise.all([
       invoicePeriodPromise,
@@ -108,8 +110,8 @@ export async function getFinancialOperationalMetrics(
       getPaymentsForExport({ division, dateFrom: dateRange.from, dateTo: dateRange.to }),
       getExpensesForExport({ division, dateFrom: dateRange.from, dateTo: dateRange.to }),
       getRefundsForExport({ division, dateFrom: dateRange.from, dateTo: dateRange.to }),
-      getWorkerPayrollLedger({ division }),
-      getWorkerPayrollSummaries(division),
+      payrollLedgerPromise,
+      payrollSummariesPromise,
       getReferralCommissionEvents({ dateFrom: dateRange.from, dateTo: dateRange.to }),
       getReferralPayouts(),
     ]);

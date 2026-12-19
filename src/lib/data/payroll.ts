@@ -297,8 +297,10 @@ export async function getWorkerPayrollLedger(options?: {
   projectId?: string;
   projectIds?: string[];
   division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT";
+  includeRelations?: boolean;
 }): Promise<WorkerPayrollEntryEntity[]> {
   const { supabase } = await requireAdminSession();
+  const includeRelations = options?.includeRelations !== false;
   const filterProjectIds = [...new Set((options?.projectIds || []).filter(Boolean))];
   if (options?.projectIds && filterProjectIds.length === 0) return [];
 
@@ -330,13 +332,13 @@ export async function getWorkerPayrollLedger(options?: {
     rows.push(...batch);
     if (batch.length < 200) break;
   }
-  const workerIds = [...new Set(rows.map((row) => String(row.worker_id)))];
-  const projectIds = [...new Set(rows.flatMap((row) => row.project_id ? [String(row.project_id)] : []))];
+  const workerIds = includeRelations ? [...new Set(rows.map((row) => String(row.worker_id)))] : [];
+  const projectIds = includeRelations ? [...new Set(rows.flatMap((row) => row.project_id ? [String(row.project_id)] : []))] : [];
   const chunks = (ids: string[]) => Array.from({ length: Math.ceil(ids.length / 200) }, (_, index) => ids.slice(index * 200, index * 200 + 200));
-  const [workerResults, projectResults] = await Promise.all([
+  const [workerResults, projectResults] = includeRelations ? await Promise.all([
     Promise.all(chunks(workerIds).map((ids) => supabase.from("workers").select("id, full_name, status").in("id", ids))),
     Promise.all(chunks(projectIds).map((ids) => supabase.from("projects").select("id, name").in("id", ids))),
-  ]);
+  ]) : [[], []] as const;
   if (workerResults.some((result) => result.error) || projectResults.some((result) => result.error)) throw new Error("Failed to load payroll worker or project details.");
   const wrkRows = workerResults.flatMap((result) => result.data || []);
   const prjRows = projectResults.flatMap((result) => result.data || []);
@@ -374,7 +376,8 @@ export async function getWorkerPayrollLedger(options?: {
 }
 
 export async function getWorkerPayrollSummaries(
-  division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT"
+  division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT",
+  ledgerEntries?: Promise<WorkerPayrollEntryEntity[]>
 ): Promise<WorkerPayrollSummary[]> {
   const { supabase } = await requireAdminSession();
 
@@ -398,7 +401,7 @@ export async function getWorkerPayrollSummaries(
     }
     return rows;
   };
-  const [wrkRows, compRows, entries] = await Promise.all([getAllWorkers(), getAllCompensation(), getWorkerPayrollLedger({ division })]);
+  const [wrkRows, compRows, entries] = await Promise.all([getAllWorkers(), getAllCompensation(), ledgerEntries || getWorkerPayrollLedger({ division })]);
 
   const compMap = new Map<string, number>(
     ((compRows || []) as { worker_id: string; monthly_salary_paise: number }[]).map((c) => [
