@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
-import { AdminDialog } from "@/components/admin/admin-dialog";
 import type { InstagramReelEntity, ReelPlacement } from "@/types/admin";
 import { parseInstagramReelUrl } from "@/lib/utils/instagram";
 import {
@@ -23,20 +22,22 @@ import {
   X,
   Share2,
   Trash2,
+  ImagePlus,
+  Video,
 } from "lucide-react";
 
-type PlacementTab = ReelPlacement | "ARCHIVED";
+type ManagementTab = ReelPlacement | "ALL";
 
 export default function WebsiteReelsAdminPage() {
   const [reels, setReels] = useState<InstagramReelEntity[]>([]);
   const [sectionVisible, setSectionVisible] = useState<boolean>(true);
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
-  const [activeTab, setActiveTab] = useState<PlacementTab>("HOMEPAGE");
+  const [activeTab, setActiveTab] = useState<ManagementTab>("HOMEPAGE");
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Inline Add Reel Form (matches placement UI)
+  // Inline Add Reel Form
   const [addUrl, setAddUrl] = useState("");
   const [addTitle, setAddTitle] = useState("");
   const [addPlacement, setAddPlacement] = useState<ReelPlacement | "BOTH">("HOMEPAGE");
@@ -48,7 +49,14 @@ export default function WebsiteReelsAdminPage() {
   const [editingReel, setEditingReel] = useState<InstagramReelEntity | null>(null);
   const [editUrl, setEditUrl] = useState("");
   const [editTitle, setEditTitle] = useState("");
+  const [editThumbnailUrl, setEditThumbnailUrl] = useState("");
+  const [editVideoUrl, setEditVideoUrl] = useState("");
+  const [editPlacements, setEditPlacements] = useState<ReelPlacement[]>([]);
   const [editEnabled, setEditEnabled] = useState(true);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [uploadingThumb, setUploadingThumb] = useState(false);
+  const [uploadingVideo, setUploadingVideo] = useState(false);
+  const editUrlInputRef = useRef<HTMLInputElement>(null);
 
   const loadReels = async () => {
     setLoading(true);
@@ -69,6 +77,22 @@ export default function WebsiteReelsAdminPage() {
   useEffect(() => {
     loadReels();
   }, []);
+
+  // Escape-key dismissal & focus management for modals
+  useEffect(() => {
+    if (!editingReel && !previewReel) return;
+    if (editingReel) {
+      window.setTimeout(() => editUrlInputRef.current?.focus(), 20);
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (editingReel && !saving) setEditingReel(null);
+        else if (previewReel) setPreviewReel(null);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [editingReel, previewReel, saving]);
 
   const homepageReels = useMemo(() => {
     return reels
@@ -92,19 +116,30 @@ export default function WebsiteReelsAdminPage() {
       .sort((a, b) => a.order - b.order);
   }, [reels]);
 
-  const archivedReels = useMemo(
-    () => reels.filter((r) => r.status === "ARCHIVED").sort((a, b) => a.displayOrder - b.displayOrder),
+  const allReelsSorted = useMemo(
+    () => [...reels].sort((a, b) => a.displayOrder - b.displayOrder),
     [reels]
   );
 
   const activePlacementList = activeTab === "HOMEPAGE" ? homepageReels : digitalMktReels;
 
   const unassignedToCurrent = useMemo(() => {
-    if (activeTab === "ARCHIVED") return [];
+    if (activeTab === "ALL") return [];
     return reels.filter(
       (r) => r.status !== "ARCHIVED" && !(r.placements || []).some((p) => p.placement === activeTab)
     );
   }, [reels, activeTab]);
+
+  const openEditModal = (reel: InstagramReelEntity) => {
+    setEditingReel(reel);
+    setEditUrl(reel.reelUrl);
+    setEditTitle(reel.title || "");
+    setEditThumbnailUrl(reel.thumbnailUrl || "");
+    setEditVideoUrl(reel.videoUrl || "");
+    setEditPlacements((reel.placements || []).map((p) => p.placement));
+    setEditEnabled(reel.enabled && reel.status === "PUBLISHED");
+    setEditError(null);
+  };
 
   const handleToggleSection = async () => {
     setSaving(true);
@@ -168,14 +203,50 @@ export default function WebsiteReelsAdminPage() {
     }
   };
 
+  const handleThumbnailUpload = async (file: File | null) => {
+    if (!file) return;
+    setEditError(null);
+    setUploadingThumb(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/admin/website/reels/thumbnail", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok || !data.thumbnailUrl) throw new Error(data.error || "Thumbnail upload failed.");
+      setEditThumbnailUrl(data.thumbnailUrl);
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : "Thumbnail upload failed.");
+    } finally {
+      setUploadingThumb(false);
+    }
+  };
+
+  const handleVideoUpload = async (file: File | null) => {
+    if (!file) return;
+    setEditError(null);
+    setUploadingVideo(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/admin/upload-video", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok || !data.videoUrl) throw new Error(data.error || "Video upload failed.");
+      setEditVideoUrl(data.videoUrl);
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : "Video upload failed.");
+    } finally {
+      setUploadingVideo(false);
+    }
+  };
+
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingReel || saving) return;
-    setErrorMsg(null);
+    setEditError(null);
 
     const parsed = parseInstagramReelUrl(editUrl);
     if (!parsed) {
-      setErrorMsg("Invalid Instagram Reel URL.");
+      setEditError("Invalid Instagram Reel URL. Expected: https://www.instagram.com/reel/<id>/");
       return;
     }
 
@@ -188,16 +259,20 @@ export default function WebsiteReelsAdminPage() {
           id: editingReel.id,
           reelUrl: parsed.canonicalUrl,
           title: editTitle.trim(),
+          thumbnailUrl: editThumbnailUrl.trim() || null,
+          videoUrl: editVideoUrl.trim() || null,
           enabled: editEnabled,
+          status: editEnabled ? "PUBLISHED" : "HIDDEN",
+          placements: editPlacements,
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to update reel.");
       setReels(data.store.reels);
       setEditingReel(null);
-      setNotice("Reel updated and persisted.");
+      setNotice("Reel updated and saved to database.");
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to update reel.");
+      setEditError(err instanceof Error ? err.message : "Failed to update reel.");
     } finally {
       setSaving(false);
     }
@@ -207,20 +282,21 @@ export default function WebsiteReelsAdminPage() {
     if (saving) return;
     setSaving(true);
     setErrorMsg(null);
+    const nextEnabled = !(reel.enabled && reel.status === "PUBLISHED");
     try {
       const res = await fetch("/api/admin/website/reels", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id: reel.id,
-          enabled: !reel.enabled,
-          status: !reel.enabled ? "PUBLISHED" : "HIDDEN",
+          enabled: nextEnabled,
+          status: nextEnabled ? "PUBLISHED" : "HIDDEN",
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to toggle publish state.");
       setReels(data.store.reels);
-      setNotice(!reel.enabled ? "Reel published." : "Reel unpublished (hidden from public placements).");
+      setNotice(nextEnabled ? "Reel published globally." : "Reel unpublished (hidden from all public placements).");
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to toggle publish state.");
     } finally {
@@ -229,7 +305,7 @@ export default function WebsiteReelsAdminPage() {
   };
 
   const handleMoveInPlacement = async (index: number, direction: -1 | 1) => {
-    if (activeTab === "ARCHIVED" || saving) return;
+    if (activeTab === "ALL" || saving) return;
     const targetIdx = index + direction;
     if (targetIdx < 0 || targetIdx >= activePlacementList.length) return;
 
@@ -323,21 +399,25 @@ export default function WebsiteReelsAdminPage() {
     }
   };
 
+  const toggleEditPlacement = (pl: ReelPlacement) => {
+    setEditPlacements((prev) => (prev.includes(pl) ? prev.filter((x) => x !== pl) : [...prev, pl]));
+  };
+
   return (
     <AdminModulePage
       title="Instagram Reels"
-      description="Assign Instagram Reels independently to the Homepage and Digital Marketing page with separate display ordering."
+      description="Manage Homepage, Digital Marketing, and global Instagram Reels independently with optional thumbnails and video previews."
       badge="WEBSITE CMS"
     >
       <div className="space-y-6">
         {/* Placement Tabs + Homepage Visibility Toggle */}
         <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {(
               [
                 { key: "HOMEPAGE", label: `Homepage (${homepageReels.length})` },
                 { key: "DIGITAL_MARKETING", label: `Digital Marketing (${digitalMktReels.length})` },
-                { key: "ARCHIVED", label: `Archived (${archivedReels.length})` },
+                { key: "ALL", label: `All Reels (${allReelsSorted.length})` },
               ] as const
             ).map((t) => (
               <button
@@ -349,7 +429,7 @@ export default function WebsiteReelsAdminPage() {
                     setAddPlacement(t.key);
                   }
                 }}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                   activeTab === t.key
                     ? "bg-slate-900 text-white shadow-xs"
                     : "bg-slate-50 text-slate-600 hover:bg-slate-100"
@@ -364,7 +444,7 @@ export default function WebsiteReelsAdminPage() {
             type="button"
             disabled={saving}
             onClick={handleToggleSection}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
               sectionVisible
                 ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                 : "bg-slate-100 text-slate-600 border-slate-200"
@@ -404,7 +484,7 @@ export default function WebsiteReelsAdminPage() {
                 placeholder="https://www.instagram.com/reel/..."
                 value={addUrl}
                 onChange={(e) => setAddUrl(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                className="w-full h-10 px-3.5 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20"
               />
             </div>
             <div className="md:col-span-3">
@@ -414,7 +494,7 @@ export default function WebsiteReelsAdminPage() {
                 placeholder="e.g. Billing software showcase"
                 value={addTitle}
                 onChange={(e) => setAddTitle(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                className="w-full h-10 px-3.5 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20"
               />
             </div>
             <div className="md:col-span-2">
@@ -422,7 +502,7 @@ export default function WebsiteReelsAdminPage() {
               <select
                 value={addPlacement}
                 onChange={(e) => setAddPlacement(e.target.value as ReelPlacement | "BOTH")}
-                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white font-semibold"
+                className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-white font-semibold"
               >
                 <option value="HOMEPAGE">Homepage</option>
                 <option value="DIGITAL_MARKETING">Digital Marketing</option>
@@ -433,7 +513,7 @@ export default function WebsiteReelsAdminPage() {
               <button
                 type="submit"
                 disabled={saving}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#124BFF] hover:bg-blue-600 disabled:opacity-50 text-white font-bold shadow-xs"
+                className="w-full h-10 inline-flex items-center justify-center gap-1.5 px-4 rounded-xl bg-[#124BFF] hover:bg-blue-600 disabled:opacity-50 text-white font-bold shadow-xs cursor-pointer"
               >
                 {saving ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
                 Add Reel
@@ -442,7 +522,7 @@ export default function WebsiteReelsAdminPage() {
           </form>
         </div>
 
-        {/* Placement List */}
+        {/* Placement / All Reels List */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
           <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-bold text-[#0B1F40]">
@@ -450,9 +530,9 @@ export default function WebsiteReelsAdminPage() {
                 ? "Homepage Reels"
                 : activeTab === "DIGITAL_MARKETING"
                 ? "Digital Marketing Reels"
-                : "Archived Reels"}
+                : "All Instagram Reels"}
             </h2>
-            {activeTab !== "ARCHIVED" && unassignedToCurrent.length > 0 && (
+            {activeTab !== "ALL" && unassignedToCurrent.length > 0 && (
               <div className="flex items-center gap-2 text-xs">
                 <span className="text-slate-400">Assign existing:</span>
                 <select
@@ -478,26 +558,85 @@ export default function WebsiteReelsAdminPage() {
 
           {loading ? (
             <div className="p-10 text-center text-xs text-slate-400">Loading Instagram Reels...</div>
-          ) : activeTab === "ARCHIVED" ? (
-            archivedReels.length === 0 ? (
-              <div className="p-10 text-center text-xs text-slate-400">No archived reels.</div>
+          ) : activeTab === "ALL" ? (
+            allReelsSorted.length === 0 ? (
+              <div className="p-10 text-center text-xs text-slate-400">No Instagram Reels saved yet.</div>
             ) : (
               <div className="divide-y divide-slate-100">
-                {archivedReels.map((reel) => (
-                  <div key={reel.id} className="p-4 flex items-center justify-between gap-4 text-xs">
-                    <div>
-                      <div className="font-bold text-slate-900">{reel.title || reel.shortcode}</div>
-                      <div className="text-slate-400 font-mono text-[11px]">{reel.reelUrl}</div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleArchiveToggle(reel)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 font-semibold text-slate-700 hover:bg-slate-50"
+                {allReelsSorted.map((reel) => {
+                  const isPublished = reel.enabled && reel.status === "PUBLISHED";
+                  const pls = (reel.placements || []).map((p) => p.placement);
+                  return (
+                    <div
+                      key={reel.id}
+                      className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-slate-50/70 transition-colors"
                     >
-                      <RotateCcw size={12} /> Restore
-                    </button>
-                  </div>
-                ))}
+                      <div className="flex items-start gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewReel(reel)}
+                          className="w-10 h-10 rounded-xl bg-blue-50 text-[#124BFF] flex items-center justify-center shrink-0 hover:bg-blue-100"
+                        >
+                          <Play size={16} />
+                        </button>
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-sm text-[#0B1F40]">{reel.title || `Reel ${reel.shortcode}`}</span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                reel.status === "ARCHIVED"
+                                  ? "bg-slate-100 text-slate-600 border-slate-200"
+                                  : isPublished
+                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                  : "bg-amber-50 text-amber-700 border-amber-200"
+                              }`}
+                            >
+                              {reel.status === "ARCHIVED" ? "Archived" : isPublished ? "Published" : "Unpublished"}
+                            </span>
+                            {pls.includes("HOMEPAGE") && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+                                Homepage
+                              </span>
+                            )}
+                            {pls.includes("DIGITAL_MARKETING") && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-violet-50 text-violet-700 border border-violet-200">
+                                Digital Marketing
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs text-slate-500 mt-0.5 font-mono">{reel.reelUrl}</div>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(reel)}
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-700 font-semibold hover:bg-slate-100 inline-flex items-center gap-1"
+                        >
+                          <Edit2 size={12} /> Edit
+                        </button>
+                        {reel.status !== "ARCHIVED" && (
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => handleTogglePublished(reel)}
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-700 font-semibold hover:bg-slate-100"
+                          >
+                            {isPublished ? "Unpublish" : "Publish"}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => handleArchiveToggle(reel)}
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-600 font-semibold hover:bg-slate-100 inline-flex items-center gap-1"
+                        >
+                          {reel.status === "ARCHIVED" ? <><RotateCcw size={12} /> Restore</> : <><Archive size={12} /> Archive</>}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )
           ) : activePlacementList.length === 0 ? (
@@ -588,12 +727,7 @@ export default function WebsiteReelsAdminPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          setEditingReel(reel);
-                          setEditUrl(reel.reelUrl);
-                          setEditTitle(reel.title || "");
-                          setEditEnabled(reel.enabled);
-                        }}
+                        onClick={() => openEditModal(reel)}
                         className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-700 font-semibold hover:bg-slate-100 inline-flex items-center gap-1"
                       >
                         <Edit2 size={12} /> Edit
@@ -626,15 +760,6 @@ export default function WebsiteReelsAdminPage() {
                       >
                         <Trash2 size={12} /> Remove
                       </button>
-                      <button
-                        type="button"
-                        disabled={saving}
-                        onClick={() => handleArchiveToggle(reel)}
-                        title="Archive Reel"
-                        className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100"
-                      >
-                        <Archive size={12} />
-                      </button>
                     </div>
                   </div>
                 );
@@ -645,88 +770,284 @@ export default function WebsiteReelsAdminPage() {
       </div>
 
       {/* Preview Modal */}
-      <AdminDialog
-        open={Boolean(previewReel)}
-        onClose={() => setPreviewReel(null)}
-        label={previewReel ? `Preview — ${previewReel.title || previewReel.shortcode}` : "Preview Reel"}
-      >
-        {previewReel && (
-          <div className="space-y-3">
-            <div className="aspect-[9/16] max-h-[520px] mx-auto bg-slate-100 rounded-xl overflow-hidden border border-slate-200">
-              <iframe
-                src={`https://www.instagram.com/reel/${previewReel.shortcode}/embed/`}
-                title={previewReel.title || previewReel.shortcode}
-                className="w-full h-full border-0"
-                allow="autoplay; clipboard-write; encrypted-media; picture-in-picture"
-              />
+      {previewReel && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setPreviewReel(null);
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Preview ${previewReel.title || previewReel.shortcode}`}
+            className="w-full max-w-[420px] max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+              <h3 className="text-base font-bold text-[#0B1F40] truncate">
+                {previewReel.title || previewReel.shortcode}
+              </h3>
+              <button
+                type="button"
+                aria-label="Close preview"
+                onClick={() => setPreviewReel(null)}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+              >
+                <X size={18} />
+              </button>
             </div>
-            <div className="flex justify-end">
+            <div className="aspect-[9/16] max-h-[500px] mx-auto bg-slate-950 rounded-xl overflow-hidden border border-slate-200">
+              {previewReel.videoUrl ? (
+                <video
+                  src={previewReel.videoUrl}
+                  poster={previewReel.thumbnailUrl}
+                  controls
+                  playsInline
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <iframe
+                  src={`https://www.instagram.com/reel/${previewReel.shortcode}/embed/`}
+                  title={previewReel.title || previewReel.shortcode}
+                  className="w-full h-full border-0 bg-white"
+                  allow="autoplay; clipboard-write; encrypted-media; picture-in-picture"
+                />
+              )}
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <a
+                href={previewReel.reelUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs font-semibold text-[#124BFF] hover:underline inline-flex items-center gap-1"
+              >
+                Open on Instagram <ExternalLink size={12} />
+              </a>
               <button
                 type="button"
                 onClick={() => setPreviewReel(null)}
-                className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-bold"
+                className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold"
               >
                 Close
               </button>
             </div>
-          </div>
-        )}
-      </AdminDialog>
+          </section>
+        </div>
+      )}
 
-      {/* Edit / Replace Modal */}
-      <AdminDialog
-        open={Boolean(editingReel)}
-        onClose={() => setEditingReel(null)}
-        label="Edit / Replace Instagram Reel"
-      >
-        {editingReel && (
-          <form onSubmit={handleSaveEdit} className="space-y-3 text-xs">
-            <div>
-              <label className="block font-semibold text-slate-600 mb-1">Instagram Reel URL *</label>
-              <input
-                type="url"
-                required
-                value={editUrl}
-                onChange={(e) => setEditUrl(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-slate-200"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-slate-600 mb-1">Title</label>
-              <input
-                type="text"
-                value={editTitle}
-                onChange={(e) => setEditTitle(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-slate-200"
-              />
-            </div>
-            <label className="flex items-center gap-2 font-semibold text-slate-700">
-              <input
-                type="checkbox"
-                checked={editEnabled}
-                onChange={(e) => setEditEnabled(e.target.checked)}
-              />
-              Published (visible on assigned public placements)
-            </label>
-            <div className="flex justify-end gap-2 pt-2">
+      {/* Redesigned Edit Instagram Reel Modal */}
+      {editingReel && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !saving) setEditingReel(null);
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="edit-reel-modal-title"
+            className="w-full max-w-[600px] max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-100">
+              <h2 id="edit-reel-modal-title" className="text-lg font-bold text-[#0B1F40]">
+                Edit Instagram Reel
+              </h2>
               <button
                 type="button"
-                onClick={() => setEditingReel(null)}
-                className="px-4 py-2 rounded-lg border border-slate-200 font-bold"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
+                aria-label="Close Edit Instagram Reel modal"
                 disabled={saving}
-                className="px-4 py-2 rounded-lg bg-[#124BFF] text-white font-bold disabled:opacity-50"
+                onClick={() => setEditingReel(null)}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 disabled:opacity-40"
               >
-                {saving ? "Saving..." : "Save Changes"}
+                <X size={18} />
               </button>
             </div>
-          </form>
-        )}
-      </AdminDialog>
+
+            <form onSubmit={handleSaveEdit} className="mt-4 space-y-4 text-xs">
+              {editError && (
+                <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-semibold flex items-center gap-2">
+                  <AlertCircle size={14} className="shrink-0" />
+                  <span>{editError}</span>
+                </div>
+              )}
+
+              <div>
+                <label htmlFor="edit-reel-url" className="block font-semibold text-slate-700 mb-1.5">
+                  Instagram Reel URL <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  ref={editUrlInputRef}
+                  id="edit-reel-url"
+                  type="url"
+                  required
+                  value={editUrl}
+                  onChange={(e) => setEditUrl(e.target.value)}
+                  className="w-full h-10 px-3.5 rounded-xl border border-slate-200 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="edit-reel-title" className="block font-semibold text-slate-700 mb-1.5">
+                  Title
+                </label>
+                <input
+                  id="edit-reel-title"
+                  type="text"
+                  placeholder="Enter Reel title"
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  className="w-full h-10 px-3.5 rounded-xl border border-slate-200 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                />
+              </div>
+
+              <div>
+                <span className="block font-semibold text-slate-700 mb-1.5">Thumbnail</span>
+                <label className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-4 py-5 text-center cursor-pointer hover:border-[#124BFF] hover:bg-blue-50/40 transition-colors">
+                  {uploadingThumb ? (
+                    <Loader2 size={20} className="animate-spin text-[#124BFF]" />
+                  ) : (
+                    <ImagePlus size={20} className="text-slate-500" />
+                  )}
+                  <span className="mt-2 font-semibold text-slate-800">
+                    {uploadingThumb ? "Uploading preview image…" : "Upload preview image"}
+                  </span>
+                  <span className="mt-0.5 text-[11px] text-slate-500">JPG, PNG or WebP (max 5 MB)</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    className="sr-only"
+                    onChange={(e) => handleThumbnailUpload(e.target.files?.[0] || null)}
+                  />
+                </label>
+                {editThumbnailUrl && (
+                  <div className="mt-2 flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={editThumbnailUrl} alt="Reel thumbnail preview" className="h-10 w-8 rounded object-cover shrink-0 border border-slate-200" />
+                      <span className="truncate text-[11px] text-slate-600">{editThumbnailUrl}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setEditThumbnailUrl("")}
+                      className="text-[11px] font-semibold text-rose-600 hover:underline shrink-0"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <span className="block font-semibold text-slate-700 mb-1.5">
+                  Authorized Video File <span className="font-normal text-slate-400">(optional fallback preview)</span>
+                </span>
+                <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 cursor-pointer hover:border-[#124BFF]">
+                  <span className="inline-flex items-center gap-2 font-semibold text-slate-700">
+                    {uploadingVideo ? <Loader2 size={15} className="animate-spin text-[#124BFF]" /> : <Video size={15} className="text-slate-500" />}
+                    {uploadingVideo ? "Uploading video…" : editVideoUrl ? "Replace MP4 / WebM video" : "Upload MP4 / WebM video"}
+                  </span>
+                  <span className="text-[11px] text-slate-500">Max 100 MB</span>
+                  <input
+                    type="file"
+                    accept="video/mp4,video/webm,video/quicktime"
+                    className="sr-only"
+                    onChange={(e) => handleVideoUpload(e.target.files?.[0] || null)}
+                  />
+                </label>
+                {editVideoUrl && (
+                  <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-600">
+                    <span className="truncate">Saved video: {editVideoUrl}</span>
+                    <button
+                      type="button"
+                      onClick={() => setEditVideoUrl("")}
+                      className="font-semibold text-rose-600 hover:underline shrink-0"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <span className="block font-semibold text-slate-700 mb-2">Website placements</span>
+                <div className="space-y-2">
+                  <label className="flex items-center gap-2.5 text-slate-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={editPlacements.includes("HOMEPAGE")}
+                      onChange={() => toggleEditPlacement("HOMEPAGE")}
+                      className="h-4 w-4 rounded border-slate-300 text-[#124BFF]"
+                    />
+                    <span>Homepage</span>
+                  </label>
+                  <label className="flex items-center gap-2.5 text-slate-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={editPlacements.includes("DIGITAL_MARKETING")}
+                      onChange={() => toggleEditPlacement("DIGITAL_MARKETING")}
+                      className="h-4 w-4 rounded border-slate-300 text-[#124BFF]"
+                    />
+                    <span>Digital Marketing</span>
+                  </label>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-4 pt-3 border-t border-slate-100">
+                <div>
+                  <p className="font-semibold text-slate-900">Published</p>
+                  <p className="text-[11px] text-slate-500">Visible on assigned public pages</p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={editEnabled}
+                  aria-label="Published"
+                  onClick={() => setEditEnabled((v) => !v)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
+                    editEnabled ? "bg-[#124BFF]" : "bg-slate-300"
+                  }`}
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-xs transition ${
+                      editEnabled ? "translate-x-5" : "translate-x-0"
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2 text-[11px] text-slate-600">
+                Media preview status:{" "}
+                <strong className="text-slate-800">
+                  {editVideoUrl
+                    ? "In-page authorized video + Instagram link"
+                    : editThumbnailUrl
+                    ? "Custom thumbnail + lazy Instagram embed"
+                    : "Branded Cenexa preview + lazy Instagram embed"}
+                </strong>
+              </div>
+
+              <div className="flex justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => setEditingReel(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 font-bold hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving || uploadingThumb || uploadingVideo}
+                  className="px-4 py-2 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold disabled:opacity-50"
+                >
+                  {saving ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
     </AdminModulePage>
   );
 }

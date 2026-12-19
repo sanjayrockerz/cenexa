@@ -804,6 +804,8 @@ export interface InstagramReelEntity {
   reelUrl: string;
   shortcode: string;
   title?: string;
+  thumbnailUrl?: string;
+  videoUrl?: string;
   displayOrder: number;
   enabled: boolean;
   status: WebsiteContentStatus;

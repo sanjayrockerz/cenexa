@@ -15,6 +15,20 @@ export interface ReelsStorePayload {
   updatedAt: string;
 }
 
+function sanitizeOptionalMediaUrl(value?: string | null): string | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("/")) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") return trimmed;
+  } catch {
+    throw new Error("Invalid media URL. Use an https:// URL or uploaded media path.");
+  }
+  throw new Error("Invalid media URL protocol.");
+}
+
 function getSupabaseOrThrow() {
   const supabase = createAdminClient();
   if (!supabase) {
@@ -79,6 +93,8 @@ export async function getInstagramReelsStore(): Promise<ReelsStorePayload> {
       reelUrl: String(r.reel_url),
       shortcode: String(r.shortcode),
       title: r.title ? String(r.title) : undefined,
+      thumbnailUrl: r.thumbnail_url ? String(r.thumbnail_url) : undefined,
+      videoUrl: r.video_url ? String(r.video_url) : undefined,
       displayOrder: Number(r.display_order || 1),
       enabled: Boolean(r.enabled),
       status: (r.status || "PUBLISHED") as WebsiteContentStatus,
@@ -152,6 +168,8 @@ export async function setInstagramReelsSectionVisible(
 export async function createInstagramReel(input: {
   reelUrl: string;
   title?: string;
+  thumbnailUrl?: string | null;
+  videoUrl?: string | null;
   displayOrder?: number;
   enabled?: boolean;
   placements?: ReelPlacement[];
@@ -182,6 +200,8 @@ export async function createInstagramReel(input: {
       reel_url: parsed.canonicalUrl,
       shortcode: parsed.shortcode,
       title: input.title?.trim() || null,
+      thumbnail_url: sanitizeOptionalMediaUrl(input.thumbnailUrl),
+      video_url: sanitizeOptionalMediaUrl(input.videoUrl),
       display_order: nextGlobalOrder,
       enabled: input.enabled ?? true,
       status: "PUBLISHED",
@@ -235,9 +255,12 @@ export async function updateInstagramReel(
   patch: Partial<{
     reelUrl: string;
     title: string;
+    thumbnailUrl: string | null;
+    videoUrl: string | null;
     displayOrder: number;
     enabled: boolean;
     status: WebsiteContentStatus;
+    placements: ReelPlacement[];
   }>
 ): Promise<InstagramReelEntity | null> {
   const supabase = getSupabaseOrThrow();
@@ -256,6 +279,8 @@ export async function updateInstagramReel(
     updateObj.shortcode = parsed.shortcode;
   }
   if (patch.title !== undefined) updateObj.title = patch.title.trim() || null;
+  if (patch.thumbnailUrl !== undefined) updateObj.thumbnail_url = sanitizeOptionalMediaUrl(patch.thumbnailUrl);
+  if (patch.videoUrl !== undefined) updateObj.video_url = sanitizeOptionalMediaUrl(patch.videoUrl);
   if (patch.displayOrder !== undefined) updateObj.display_order = patch.displayOrder;
   if (patch.enabled !== undefined) updateObj.enabled = patch.enabled;
   if (patch.status !== undefined) updateObj.status = patch.status;
@@ -272,6 +297,28 @@ export async function updateInstagramReel(
   }
   if (!data) return null;
 
+  if (patch.placements !== undefined) {
+    const desired = Array.from(new Set(patch.placements));
+    const store = await getInstagramReelsStore();
+    const current = store.reels.find((x) => x.id === id)?.placements || [];
+    const currentSet = new Set(current.map((p) => p.placement));
+    for (const pl of current) {
+      if (!desired.includes(pl.placement)) {
+        await placementsFrom(supabase).delete().eq("reel_id", id).eq("placement", pl.placement);
+      }
+    }
+    for (const pl of desired) {
+      if (!currentSet.has(pl)) {
+        const existingForPlacement = store.reels.flatMap((x) => x.placements || []).filter((p) => p.placement === pl);
+        const nextOrder = existingForPlacement.length > 0 ? Math.max(...existingForPlacement.map((p) => p.displayOrder)) + 1 : 1;
+        await placementsFrom(supabase).upsert(
+          { reel_id: id, placement: pl, display_order: nextOrder, updated_at: new Date().toISOString() } as never,
+          { onConflict: "reel_id,placement" }
+        );
+      }
+    }
+  }
+
   await recordAudit({
     action: "UPDATE_INSTAGRAM_REEL",
     entityType: "WEBSITE",
@@ -279,18 +326,8 @@ export async function updateInstagramReel(
     metadata: { changes: Object.keys(patch) },
   });
 
-  const r = data as Record<string, unknown>;
-  return {
-    id: String(r.id),
-    reelUrl: String(r.reel_url),
-    shortcode: String(r.shortcode),
-    title: r.title ? String(r.title) : undefined,
-    displayOrder: Number(r.display_order || 1),
-    enabled: Boolean(r.enabled),
-    status: (r.status || "PUBLISHED") as WebsiteContentStatus,
-    createdAt: String(r.created_at),
-    updatedAt: String(r.updated_at),
-  };
+  const refreshed = await getInstagramReelsStore();
+  return refreshed.reels.find((item) => item.id === id) || null;
 }
 
 export async function assignReelToPlacement(
