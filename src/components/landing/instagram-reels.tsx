@@ -13,6 +13,19 @@ export function InstagramReelsSection({ placement = "HOMEPAGE" }: { placement?: 
   const [cardStates, setCardStates] = useState<Record<string, CardMediaState>>({});
 
   useEffect(() => {
+    const pending = Object.entries(cardStates).filter(([, state]) => state === "loading_embed");
+    if (!pending.length) return;
+    const timer = window.setTimeout(() => {
+      setCardStates((current) => {
+        const next = { ...current };
+        for (const [id] of pending) if (next[id] === "loading_embed") next[id] = "unavailable";
+        return next;
+      });
+    }, 12000);
+    return () => window.clearTimeout(timer);
+  }, [cardStates]);
+
+  useEffect(() => {
     let active = true;
     fetch(`/api/public-reels?placement=${placement}`, { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
@@ -52,7 +65,7 @@ export function InstagramReelsSection({ placement = "HOMEPAGE" }: { placement?: 
   return (
     <section
       id="creative-showcase"
-      className="cx-reels-section py-14 md:py-20 bg-white border-t border-slate-100 overflow-x-clip"
+      className="cx-reels-section cx-public-section bg-white border-t border-slate-100 overflow-x-clip"
       aria-labelledby="reels-heading"
     >
       <div className="cx-container">
@@ -69,8 +82,7 @@ export function InstagramReelsSection({ placement = "HOMEPAGE" }: { placement?: 
           </p>
         </div>
 
-        {/* Full-container 3 equal-width columns on desktop (24px gap), 2 columns on tablet, swipeable carousel on mobile */}
-        <div className="mt-8 flex overflow-x-auto snap-x snap-mandatory gap-4 pb-3 md:grid md:grid-cols-2 lg:grid-cols-3 md:gap-6 md:overflow-visible md:pb-0">
+        <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 lg:gap-5">
           {reels.map((reel, index) => {
             const state: CardMediaState = cardStates[reel.id] || "preview";
             const embedSrc = `https://www.instagram.com/reel/${reel.shortcode}/embed/`;
@@ -79,10 +91,10 @@ export function InstagramReelsSection({ placement = "HOMEPAGE" }: { placement?: 
             return (
               <article
                 key={reel.id}
-                className="cx-reel-card w-[78vw] max-w-[320px] shrink-0 snap-center md:w-auto md:max-w-none flex flex-col min-w-0"
+                className="cx-reel-card flex min-w-0 flex-col"
               >
                 {/* Clean 9:16 portrait video/preview frame */}
-                <div className="relative aspect-[9/16] w-full rounded-2xl bg-[#0b1f40] overflow-hidden">
+                <div className={`relative w-full overflow-hidden rounded-xl bg-[#0b1f40] ${state === "unavailable" ? "min-h-36" : "aspect-[9/16]"}`}>
                   {state === "playing_video" && reel.videoUrl ? (
                     <video
                       src={reel.videoUrl}
@@ -112,13 +124,9 @@ export function InstagramReelsSection({ placement = "HOMEPAGE" }: { placement?: 
                         </div>
                       )}
                       {state === "embed_ready" && (
-                        <button
-                          type="button"
-                          onClick={() => setStateFor(reel.id, "unavailable")}
-                          className="absolute bottom-2.5 right-2.5 z-10 rounded-lg bg-slate-900/80 px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-slate-900"
-                        >
-                          Show fallback
-                        </button>
+                        <a href={reel.reelUrl} target="_blank" rel="noopener noreferrer" className="absolute bottom-2.5 right-2.5 z-10 rounded-lg bg-slate-900/80 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-900">
+                          Open on Instagram <ArrowUpRight size={13} className="inline" />
+                        </a>
                       )}
                     </>
                   ) : (

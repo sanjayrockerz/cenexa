@@ -35,7 +35,7 @@ export function PaymentDonutChart({ data }: PaymentDonutChartProps) {
   });
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200/80 p-5 shadow-xs flex flex-col justify-between h-full">
+    <section className="admin-chart-card">
       {/* Header */}
       <div className="pb-3 border-b border-slate-100">
         <h3 className="text-sm font-bold text-[#0B1F40]">Payment methods</h3>
@@ -58,7 +58,7 @@ export function PaymentDonutChart({ data }: PaymentDonutChartProps) {
             />
 
             {/* Slices */}
-            {segments.map((seg) => (
+            {segments.filter((seg) => seg.percentage > 0).map((seg) => (
               <circle
                 key={seg.name}
                 cx={size / 2}
@@ -80,7 +80,7 @@ export function PaymentDonutChart({ data }: PaymentDonutChartProps) {
           {/* Donut Center Display */}
           <div className="absolute flex flex-col items-center justify-center text-center pointer-events-none">
             <span className="text-xl font-extrabold text-[#0B1F40] tabular-nums">
-              {activeItem ? `${activeItem.percentage}%` : "100%"}
+              {activeItem ? `${activeItem.percentage}%` : data.length ? "100%" : "—"}
             </span>
             <span className="text-[10px] font-medium text-slate-400">
               {activeItem ? activeItem.name : "Total inflow"}
@@ -91,11 +91,15 @@ export function PaymentDonutChart({ data }: PaymentDonutChartProps) {
         {/* Legend List */}
         <div className="flex flex-col justify-center gap-2.5 min-w-[130px]">
           {data.map((item) => (
-            <div
+            <button
+              type="button"
               key={item.name}
-              className="flex items-center justify-between text-xs cursor-pointer group"
+              className="flex items-center justify-between gap-3 rounded-md text-left text-xs cursor-pointer group"
               onMouseEnter={() => setActiveItem(item)}
               onMouseLeave={() => setActiveItem(null)}
+              onFocus={() => setActiveItem(item)}
+              onBlur={() => setActiveItem(null)}
+              onClick={() => setActiveItem(item)}
             >
               <div className="flex items-center gap-2">
                 <span
@@ -109,10 +113,10 @@ export function PaymentDonutChart({ data }: PaymentDonutChartProps) {
               <span className="font-bold text-[#0B1F40] tabular-nums pl-4">
                 {item.percentage}%
               </span>
-            </div>
+            </button>
           ))}
         </div>
       </div>
-    </div>
+    </section>
   );
 }

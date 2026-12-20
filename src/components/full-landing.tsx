@@ -78,7 +78,7 @@ function WhyCenexaSection() {
   ] as const;
 
   return (
-    <section id="why" className="why-cenexa-section py-16 md:py-20 bg-white" aria-labelledby="why-heading">
+    <section id="why" className="why-cenexa-section cx-public-section bg-white" aria-labelledby="why-heading">
       <div className="cx-container">
         {/* Section Heading with 36-40px desktop, 26-28px mobile, 700 weight, ~1.15 line-height */}
         <div className="mb-10 max-w-2xl">

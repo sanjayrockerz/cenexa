@@ -1,5 +1,6 @@
 import Link from "next/link";
 import Image from "next/image";
+import { Fragment } from "react";
 import { ArrowRight, CheckCircle2, MessageCircle } from "lucide-react";
 import { services } from "@/data/site";
 import { serviceDetails, type ServiceSlug } from "@/data/website-content";
@@ -34,7 +35,7 @@ const serviceShowcases: Partial<Record<ServiceSlug, ShowcaseGroup[]>> = {
       eyebrow: "Selected websites",
       title: "Our Website Projects",
       description: "Completed website projects for businesses across retail, food and home furnishings.",
-      layout: "two-col",
+      layout: "three-col",
       soft: true,
       projects: WEBSITE_PORTFOLIO_PROJECTS,
     },
@@ -77,6 +78,17 @@ const serviceShowcases: Partial<Record<ServiceSlug, ShowcaseGroup[]>> = {
   ],
 };
 
+const splitCapabilities: Partial<Record<ServiceSlug, { title: string; featureIndexes: number[] }[]>> = {
+  "custom-billing-software": [
+    { title: "Custom Software capabilities", featureIndexes: [0, 3, 4] },
+    { title: "Billing Software capabilities", featureIndexes: [1, 2, 5] },
+  ],
+  "ai-automation-whatsapp-chatbots": [
+    { title: "AI Automation capabilities", featureIndexes: [0, 5] },
+    { title: "WhatsApp Chatbot capabilities", featureIndexes: [1, 2, 3, 4] },
+  ],
+};
+
 export async function ServicePage({ slug }: { slug: ServiceSlug }) {
   const service = serviceDetails[slug];
   const serviceMeta = services.find((item) => item.slug === slug);
@@ -99,7 +111,9 @@ export async function ServicePage({ slug }: { slug: ServiceSlug }) {
         <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="cx-button cx-button--outline"><MessageCircle size={15} />Ask on WhatsApp</a>
       </PageHero>
 
-      {slug === "custom-billing-software" && (
+      {showcaseGroups.map((showcase, index) => (
+        <Fragment key={showcase.title}>
+        {index === 1 && slug === "custom-billing-software" && (
         <section className="cx-content-section cx-container" aria-label="Billing and inventory module overview">
           <div className="cx-two-column items-center">
             <div>
@@ -120,9 +134,9 @@ export async function ServicePage({ slug }: { slug: ServiceSlug }) {
             </div>
           </div>
         </section>
-      )}
+        )}
 
-      {slug === "ai-automation-whatsapp-chatbots" && (
+        {index === 1 && slug === "ai-automation-whatsapp-chatbots" && (
         <section className="cx-content-section cx-content-section--soft" aria-label="WhatsApp chatbot and automated follow-ups">
           <div className="cx-container">
             <div className="cx-two-column items-center">
@@ -145,11 +159,14 @@ export async function ServicePage({ slug }: { slug: ServiceSlug }) {
             </div>
           </div>
         </section>
-      )}
-
-      {showcaseGroups.map((showcase) => (
+        )}
+        {splitCapabilities[slug]?.[index] && (
+          <section className="cx-content-section cx-container" aria-label={splitCapabilities[slug]![index].title}>
+            <SectionHeading title={splitCapabilities[slug]![index].title} description={index === 0 ? service.benefit : undefined} />
+            <ServiceFeatureGrid features={service.features.filter((_, featureIndex) => splitCapabilities[slug]![index].featureIndexes.includes(featureIndex))} />
+          </section>
+        )}
         <section
-          key={showcase.title}
           className={`cx-content-section${showcase.soft ? " cx-content-section--soft" : ""}`}
           aria-label={showcase.title}
         >
@@ -158,8 +175,8 @@ export async function ServicePage({ slug }: { slug: ServiceSlug }) {
             <div
               className={
                 showcase.layout === "three-col"
-                  ? "grid grid-cols-1 auto-rows-fr gap-6 md:grid-cols-2 lg:grid-cols-3"
-                  : "grid grid-cols-1 auto-rows-fr gap-6 md:grid-cols-2"
+                  ? "cx-showcase-grid cx-showcase-grid--three"
+                  : "cx-showcase-grid cx-showcase-grid--two"
               }
             >
               {showcase.projects.map((project) => (
@@ -176,9 +193,10 @@ export async function ServicePage({ slug }: { slug: ServiceSlug }) {
             </div>
           </div>
         </section>
+        </Fragment>
       ))}
 
-      <section className="cx-content-section cx-container">
+      {!splitCapabilities[slug] && <section className="cx-content-section cx-container">
         <div className="cx-two-column">
           <div>
             <p className="cx-eyebrow">Why it matters</p>
@@ -193,7 +211,7 @@ export async function ServicePage({ slug }: { slug: ServiceSlug }) {
           description="The exact scope is shaped around your goals, team and existing tools."
         />
         <ServiceFeatureGrid features={[...service.features]} />
-      </section>
+      </section>}
 
       <section className="cx-content-section cx-content-section--soft">
         <div className="cx-container">

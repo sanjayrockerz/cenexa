@@ -16,6 +16,13 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("cenexa:open-admin-mobile-nav", openMobileNav);
   }, []);
 
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") setMobileOpen(false); };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [mobileOpen]);
+
   // If on login page, render clean standalone view without sidebar or topbar
   if (pathname === "/admin/login") {
     return <>{children}</>;
@@ -33,7 +40,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
       {/* Main Layout Area */}
       <div
-        className={`flex-1 flex flex-col transition-all duration-200 ease-in-out ${
+        className={`min-w-0 flex-1 flex flex-col transition-all duration-200 ease-in-out ${
           collapsed ? "lg:pl-20" : "lg:pl-[220px]"
         }`}
       >
@@ -41,7 +48,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         {pathname !== "/admin" && <AdminTopbar onOpenMobile={() => setMobileOpen(true)} />}
 
         {/* Content Canvas */}
-        <main className={`flex-1 w-full mx-auto ${pathname === "/admin" ? "max-w-none p-0" : "max-w-[1600px] p-4 sm:p-6 lg:p-8"}`}>
+        <main className={`admin-canvas flex-1 ${pathname === "/admin" ? "" : "admin-canvas--module"}`}>
           {children}
         </main>
       </div>

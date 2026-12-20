@@ -65,11 +65,23 @@ export default async function SharedInvoicePage({ params, searchParams }: {
             <div><h2 className="font-semibold">Bill to</h2><p className="mt-1 text-sm">{String(customer.contactPerson || invoice.customerName)}</p><p className="text-sm text-slate-600">{String(customer.billingAddress || "")}</p></div>
             <div className="text-left sm:text-right"><p className="text-xs text-slate-500">Due date</p><p className="font-semibold">{formatDate(invoice.dueDate)}</p></div>
           </div>
-          <div className="overflow-x-auto">
+          <div className="hidden overflow-x-auto sm:block">
             <table className="w-full min-w-[600px] border-collapse text-sm">
               <thead className="bg-blue-50 text-slate-700"><tr><th className="px-5 py-3 text-left font-semibold">Description</th><th className="px-5 py-3 text-right font-semibold">Rate</th><th className="px-5 py-3 text-right font-semibold">Qty</th><th className="px-5 py-3 text-right font-semibold">Amount</th></tr></thead>
               <tbody>{invoice.items.map((item) => <tr key={item.id} className="border-t border-slate-100"><td className="px-5 py-4">{item.description}</td><td className="px-5 py-4 text-right tabular-nums">{formatMoney(item.ratePaise)}</td><td className="px-5 py-4 text-right tabular-nums">{item.quantity}</td><td className="px-5 py-4 text-right font-medium tabular-nums">{formatMoney(item.amountPaise)}</td></tr>)}</tbody>
             </table>
+          </div>
+          <div className="space-y-3 border-t border-slate-200 p-4 sm:hidden" aria-label="Invoice line items">
+            {invoice.items.map((item) => (
+              <div key={item.id} className="space-y-2 rounded-xl border border-slate-200 p-3 text-sm">
+                <p className="break-words font-semibold text-slate-800">{item.description}</p>
+                <dl className="space-y-1 text-slate-600">
+                  <div className="flex justify-between gap-3"><dt>Rate</dt><dd className="tabular-nums">{formatMoney(item.ratePaise)}</dd></div>
+                  <div className="flex justify-between gap-3"><dt>Quantity</dt><dd className="tabular-nums">{item.quantity}</dd></div>
+                  <div className="flex justify-between gap-3 border-t border-slate-100 pt-2 font-semibold text-slate-900"><dt>Amount</dt><dd className="tabular-nums">{formatMoney(item.amountPaise)}</dd></div>
+                </dl>
+              </div>
+            ))}
           </div>
           <div className="border-t border-slate-200 p-5 sm:p-6">
             <dl className="ml-auto max-w-sm space-y-2 text-sm">

@@ -88,7 +88,7 @@ const showcaseServices = [
 
 export function OurServicesSection() {
   return (
-    <section id="services" className="cx-services-showcase" data-reference-section="03" aria-labelledby="services-heading">
+    <section id="services" className="cx-services-showcase cx-public-section" data-reference-section="03" aria-labelledby="services-heading">
       <div className="cx-container">
         <div className="cx-services-showcase__header">
           <span className="cx-section-pill">OUR SERVICES</span>

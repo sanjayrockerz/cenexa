@@ -5,12 +5,14 @@ import Link from "next/link";
 import { useLayoutEffect, useRef } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { Bot, Code2, Megaphone, Monitor, Play } from "lucide-react";
+import { Bot, Code2, FileText, Megaphone, MessageCircle, Monitor, Play } from "lucide-react";
 
 const interfaces = [
   { key: "website", title: "Websites", slug: "website-development", copy: "Modern, high-performing websites that convert." },
-  { key: "software", title: "Custom & Billing", slug: "custom-billing-software", copy: "Tailored software, GST billing & inventory." },
-  { key: "automation", title: "AI & WhatsApp", slug: "ai-automation-whatsapp-chatbots", copy: "Workflow automation & 24/7 WhatsApp chatbots." },
+  { key: "software", title: "Custom Software", slug: "custom-billing-software", copy: "Tailored systems for your business workflows." },
+  { key: "billing", title: "Billing Software", slug: "custom-billing-software", copy: "GST invoicing, payments and inventory." },
+  { key: "automation", title: "AI Automation", slug: "ai-automation-whatsapp-chatbots", copy: "Automate repetitive work and connect your tools." },
+  { key: "whatsapp", title: "WhatsApp Chatbots", slug: "ai-automation-whatsapp-chatbots", copy: "Handle customer conversations around the clock." },
   { key: "marketing", title: "Digital Marketing", slug: "digital-marketing", copy: "Grow your brand and sales with Meta advertising." },
 ] as const;
 
@@ -32,7 +34,9 @@ const heroMarkets = [
 const CARD_MAP: Record<string, { startX: number; startY: number; rotate: number }> = {
   website:    { startX: 110,  startY: 95,   rotate: -3 },
   software:   { startX: -110, startY: 95,   rotate: 3 },
+  billing:    { startX: 100,  startY: -95,  rotate: -3 },
   automation: { startX: 100,  startY: -45,  rotate: -2 },
+  whatsapp:   { startX: -100, startY: 45,   rotate: 2 },
   marketing:  { startX: -100, startY: -55,  rotate: 3 },
 };
 
@@ -167,6 +171,8 @@ export function HeroCharacterScene() {
           )
           // Phase 2 (0.35 -> 0.75): Lower cards rise into orbital positions
           .addLabel("mid", 0.7)
+          .to(card("billing"), { autoAlpha: 1, x: 0, y: 0, scale: 1, rotate: 0, filter: "blur(0px)", duration: 1, ease: "power2.out" }, "mid+=0.05")
+          .to(card("whatsapp"), { autoAlpha: 1, x: 0, y: 0, scale: 1, rotate: 0, filter: "blur(0px)", duration: 1, ease: "power2.out" }, "mid+=0.1")
           .to(
             card("automation"),
             {
@@ -350,7 +356,9 @@ function GlobeIllustration() {
 function CardIcon({ kind }: { kind: typeof interfaces[number]["key"] }) {
   if (kind === "website") return <Monitor size={13} />;
   if (kind === "software") return <Code2 size={13} />;
+  if (kind === "billing") return <FileText size={13} />;
   if (kind === "automation") return <Bot size={13} />;
+  if (kind === "whatsapp") return <MessageCircle size={13} />;
   return <Megaphone size={13} />;
 }
 
@@ -403,6 +411,19 @@ function FloatingServiceInterface({ item }: { item: typeof interfaces[number] })
           <div className="cx-mini-auto-node"><Bot size={13} /></div>
           <span className="cx-mini-auto-arrow">→</span>
           <div className="cx-mini-auto-node cx-mini-auto-node--accent"><Play size={12} /></div>
+        </div>
+      )}
+
+      {item.key === "billing" && (
+        <div className="cx-mini-preview cx-mini-preview--billing" aria-hidden="true">
+          <div className="cx-mini-inv-row"><FileText size={12} /><span>Invoice</span><b>Paid</b></div>
+          <div className="cx-mini-inv-row"><FileText size={12} /><span>Receipt</span><b>Ready</b></div>
+        </div>
+      )}
+
+      {item.key === "whatsapp" && (
+        <div className="cx-mini-preview cx-mini-preview--whatsapp" aria-hidden="true">
+          <div className="cx-mini-wa-bubble">How can we help?</div>
         </div>
       )}
 

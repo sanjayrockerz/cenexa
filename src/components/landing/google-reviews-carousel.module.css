@@ -1,8 +1,11 @@
 .section {
   overflow: hidden;
-  padding: 44px 0 48px;
+  padding: 56px 0;
   background: linear-gradient(180deg, #f4f8ff 0%, #edf4ff 100%);
 }
+
+@media (max-width: 1023px) { .section { padding-block: 40px; } }
+@media (max-width: 767px) { .section { padding-block: 28px; } }
 
 .heading {
   margin: 0 0 24px;
@@ -109,7 +112,7 @@
 .cta:hover { border-color: #8caef1; background: #f8fbff; }
 
 @media (max-width: 760px) {
-  .section { padding: 36px 0 40px; }
+  .section { padding: 28px 0; }
   .heading { margin-bottom: 18px; }
   .track { gap: 14px; }
   .sequence { gap: 14px; }

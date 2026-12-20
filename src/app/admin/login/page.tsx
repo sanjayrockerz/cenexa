@@ -97,9 +97,9 @@ export default function AdminLoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFF] flex items-center justify-center p-4">
+    <div className="admin-root min-h-screen flex items-center justify-center p-4">
       <div className="w-full max-w-md">
-        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xl p-8 space-y-6">
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-lg p-5 sm:p-8 space-y-6">
           {/* Logo & Heading */}
           <div className="text-center space-y-2">
             <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-[#124BFF] text-white font-extrabold text-2xl shadow-md mx-auto">
@@ -120,9 +120,9 @@ export default function AdminLoginPage() {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+          <form onSubmit={handleSubmit} className="space-y-4 text-sm">
             <div className="space-y-1.5">
-              <label className="block font-semibold text-slate-700">
+              <label htmlFor="admin-email" className="block font-semibold text-slate-700">
                 Administrator Email
               </label>
               <div className="relative">
@@ -131,6 +131,8 @@ export default function AdminLoginPage() {
                   className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
                 />
                 <input
+                  id="admin-email"
+                  autoComplete="username"
                   type="email"
                   required
                   placeholder="cenexasystems@gmail.com"
@@ -151,7 +153,7 @@ export default function AdminLoginPage() {
             {!forgotMode && (
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <label className="block font-semibold text-slate-700">
+                  <label htmlFor="admin-password" className="block font-semibold text-slate-700">
                     Password
                   </label>
                   <button
@@ -172,6 +174,8 @@ export default function AdminLoginPage() {
                     className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
                   />
                   <input
+                    id="admin-password"
+                    autoComplete="current-password"
                     type={showPassword ? "text" : "password"}
                     required={!forgotMode}
                     placeholder="••••••••••••"

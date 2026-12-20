@@ -5,6 +5,7 @@ import { X, Plus, Trash2, Check, AlertCircle } from "lucide-react";
 import { CustomerEntity, ServiceEntity, InvoiceItemEntity, SplitPaymentDetail, AdvanceOrderEntity, formatPaise, rupeesToPaise } from "@/types/admin";
 import { CreateInvoiceInput } from "@/lib/data/invoices";
 import { NumericInput } from "@/components/ui/numeric-input";
+import { AdminDialog } from "@/components/admin/admin-dialog";
 import { PAYMENT_METHOD_OPTIONS, type NewPaymentMethod } from "@/lib/admin-controls/payment-methods";
 
 interface CreateInvoiceModalProps {
@@ -219,23 +220,23 @@ export function CreateInvoiceModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 w-full max-w-4xl my-8 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+    <AdminDialog open={isOpen} onClose={onClose} size="large" label="Create invoice">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 bg-slate-900 text-white">
+        <div className="admin-dialog__header">
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-lg bg-[#124BFF] flex items-center justify-center text-white font-bold text-sm">
               ₹
             </div>
             <div>
               <h2 className="text-base font-bold">Create Invoice</h2>
-              <p className="text-xs text-slate-300">Add a customer charge with clear collection and tax details.</p>
+              <p className="text-sm text-slate-600">Add a customer charge with clear collection and tax details.</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            aria-label="Close create invoice"
+            className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 transition-colors"
           >
             <X size={18} />
           </button>
@@ -248,7 +249,7 @@ export function CreateInvoiceModal({
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-6 max-h-[80vh] overflow-y-auto">
+        <form onSubmit={handleSubmit} className="admin-dialog__body space-y-6">
           {/* Top Options Bar */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200/80">
             {/* Invoice Type */}
@@ -746,7 +747,6 @@ export function CreateInvoiceModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </AdminDialog>
   );
 }

@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo, useTransition, useRef, useCallback } from "react";
 import Link from "next/link";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
+import { statusTone } from "@/components/admin/admin-status-badge";
 import { AdminDialog } from "@/components/admin/admin-dialog";
 import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
 import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
@@ -378,15 +379,9 @@ export default function ProjectsPage() {
                           value={p.status}
                           onClick={(e) => e.stopPropagation()}
                           onChange={(e) => handleStatusChange(p.id, e.target.value as ProjectEntity["status"])}
-                          className={`cursor-pointer rounded-full border px-3 py-1 text-[11px] font-bold focus:outline-none ${
-                            p.status === "COMPLETED"
-                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                              : p.status === "IN_PROGRESS"
-                              ? "bg-blue-50 text-[#124BFF] border-blue-200"
-                              : p.status === "ON_HOLD"
-                              ? "bg-amber-50 text-amber-700 border-amber-200"
-                              : "bg-slate-100 text-slate-600 border-slate-200"
-                          }`}
+                          aria-label={`Change status for ${p.name}`}
+                          className="admin-status-badge cursor-pointer"
+                          data-tone={statusTone(p.status)}
                         >
                           <option value="PLANNED">Planned</option><option value="IN_PROGRESS">In Progress</option><option value="ON_HOLD">On Hold</option><option value="COMPLETED">Completed</option><option value="CANCELLED">Cancelled</option>
                         </select>

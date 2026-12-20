@@ -17,11 +17,12 @@ export function CenexaHeader() {
   const menuButton = useRef<HTMLButtonElement>(null);
   const pathname = usePathname();
   useEffect(() => {
-    const pointer = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(null); };
+    const pointer = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) { setOpen(null); setMobileServicesOpen(false); } };
     const key = (event: KeyboardEvent) => {
       if (event.key === "Escape" && open) {
         (open === "services" ? servicesButton : menuButton).current?.focus();
         setOpen(null);
+        setMobileServicesOpen(false);
       }
     };
     document.addEventListener("pointerdown", pointer);
@@ -36,7 +37,7 @@ export function CenexaHeader() {
   const navLink = ([label, href]: readonly [string, string]) => <Link key={href} href={href} onClick={close} aria-current={pathname === href ? "page" : undefined}>{label}</Link>;
   return <header ref={root} className="corporate-header" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) close(); }}>
     <nav className="corporate-header__bar" aria-label="Primary navigation">
-      <button className="corporate-menu-toggle" ref={menuButton} aria-label={open === "navigation" ? "Close menu" : "Open menu"} aria-expanded={open === "navigation"} aria-controls="expanded-navigation" onClick={() => setOpen(open === "navigation" ? null : "navigation")}>{open === "navigation" ? <X size={19} /> : <Menu size={19} />}</button>
+      <button className="corporate-menu-toggle" ref={menuButton} aria-label={open === "navigation" ? "Close menu" : "Open menu"} aria-expanded={open === "navigation"} aria-controls="expanded-navigation" onClick={() => { setOpen(open === "navigation" ? null : "navigation"); setMobileServicesOpen(false); }}>{open === "navigation" ? <X size={19} /> : <Menu size={19} />}</button>
       <Link className="corporate-brand" href="/" aria-label="Cenexa Systems home" onClick={close}><Logo /></Link>
       <div className="corporate-header__links">
         {navLink(mainLinks[0])}
@@ -52,7 +53,9 @@ export function CenexaHeader() {
         {mainLinks.slice(1).map(navLink)}
       </div>
       <div className="corporate-header__actions">
-        <Link className="cx-button cx-button--primary header-consultation" href="/contact">Get a Free Consultation</Link>
+        <Link className="cx-button cx-button--primary corporate-header__consultation" href="/contact" aria-label="Get a free consultation">
+          <span className="hidden sm:inline">Get a Free Consultation</span><span className="sm:hidden">Consultation</span>
+        </Link>
       </div>
     </nav>
     {open === "navigation" && <nav id="expanded-navigation" className="corporate-expanded-menu" aria-label="Expanded navigation">

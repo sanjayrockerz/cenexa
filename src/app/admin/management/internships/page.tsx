@@ -1,5 +1,7 @@
 "use client";
 
+import { AdminStatusBadge } from "@/components/admin/admin-status-badge";
+
 import { AdminDialog } from "@/components/admin/admin-dialog";
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -281,17 +283,9 @@ export default function InternshipsPage() {
                       <td className="py-3.5 px-4 text-slate-500 font-mono">{a.appliedDate}</td>
                       <td className="py-3.5 px-4 text-slate-600">{a.portfolioUrl || "—"}</td>
                       <td className="py-3.5 px-4">
-                        <span
-                          className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
-                            a.status === "SELECTED"
-                              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                              : a.status === "REJECTED"
-                              ? "bg-rose-50 text-rose-700 border border-rose-200"
-                              : "bg-slate-100 text-slate-600"
-                          }`}
-                        >
+                        <AdminStatusBadge status={a.status}>
                           {applicationStatusLabel(a.status)}
-                        </span>
+                        </AdminStatusBadge>
                       </td>
                       <td className="py-3.5 px-4 text-right space-x-2">
                         <button

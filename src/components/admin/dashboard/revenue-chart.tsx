@@ -21,7 +21,7 @@ export function RevenueChart({ data }: RevenueChartProps) {
   const maxVal = Math.max(...data.flatMap((d) => [d.revenue, d.collections]), 500000) * 1.15;
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200/80 p-5 shadow-xs flex flex-col justify-between h-full">
+    <section className="admin-chart-card">
       {/* Header & Legend */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-100">
         <div>
@@ -42,7 +42,8 @@ export function RevenueChart({ data }: RevenueChartProps) {
       </div>
 
       {/* SVG Chart Area */}
-      <div className="relative pt-6 pb-2 flex-1 flex items-end">
+      <div className="overflow-x-auto px-1 pb-1" role="region" aria-label="Monthly revenue and collections chart" tabIndex={0}>
+      <div className="relative min-w-[440px] pt-8 pb-2 flex-1 flex items-end">
         {/* Horizontal grid lines */}
         <div className="absolute inset-0 flex flex-col justify-between pointer-events-none opacity-40">
           <div className="border-b border-dashed border-slate-200 w-full" />
@@ -52,10 +53,10 @@ export function RevenueChart({ data }: RevenueChartProps) {
         </div>
 
         {/* Bar Pairs */}
-        <div className="w-full h-52 flex items-end justify-between gap-2 sm:gap-6 px-2 relative z-10">
+        <div className="w-full h-52 flex items-end justify-between gap-2 sm:gap-4 px-2 relative z-10">
           {data.map((item, idx) => {
-            const revHeight = Math.max((item.revenue / maxVal) * 100, 6);
-            const colHeight = Math.max((item.collections / maxVal) * 100, 6);
+            const revHeight = Math.max((item.revenue / maxVal) * 100, 0);
+            const colHeight = Math.max((item.collections / maxVal) * 100, 0);
             const isHovered = hoveredIdx === idx;
 
             return (
@@ -64,6 +65,11 @@ export function RevenueChart({ data }: RevenueChartProps) {
                 className="flex-1 flex flex-col items-center h-full justify-end group cursor-pointer"
                 onMouseEnter={() => setHoveredIdx(idx)}
                 onMouseLeave={() => setHoveredIdx(null)}
+                onFocus={() => setHoveredIdx(idx)}
+                onBlur={() => setHoveredIdx(null)}
+                tabIndex={0}
+                role="img"
+                aria-label={`${item.month}: revenue ${formatINR(item.revenue)}, collections ${formatINR(item.collections)}`}
               >
                 {/* Tooltip on hover */}
                 {isHovered && (
@@ -100,6 +106,7 @@ export function RevenueChart({ data }: RevenueChartProps) {
           })}
         </div>
       </div>
-    </div>
+      </div>
+    </section>
   );
 }

@@ -5,7 +5,7 @@ import { ProjectShowcaseCard } from "@/components/portfolio/project-showcase-car
 
 export function SelectedWorkSection() {
   return (
-    <section id="work" className="cx-work-section py-16 md:py-20 bg-white" aria-labelledby="work-heading">
+    <section id="work" className="cx-work-section cx-public-section bg-white" aria-labelledby="work-heading">
       <div className="cx-container">
         {/* Header with strict vertical hierarchy & spacing */}
         <div className="max-w-2xl">
@@ -63,7 +63,7 @@ const clientSteps = [
 
 export function ProcessSection() {
   return (
-    <section id="process" className="cx-process-section py-16 md:py-24 bg-[#f8fbff] border-y border-blue-100" aria-labelledby="process-heading">
+    <section id="process" className="cx-process-section cx-public-section bg-[#f8fbff] border-y border-blue-100" aria-labelledby="process-heading">
       <div className="cx-container">
         {/* Centered Heading */}
         <div className="text-center max-w-2xl mx-auto mb-10">

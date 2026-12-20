@@ -164,7 +164,7 @@ export function InternshipApplicationForm({
           </button>
         </div>
       ) : (
-        <form onSubmit={handleSubmit} onBlur={markTouched} className="career-application-form" noValidate>
+        <form onSubmit={handleSubmit} onBlur={markTouched} className="career-application-form public-form" noValidate>
           {error && (
             <div role="alert" className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[11px]">
               {error}

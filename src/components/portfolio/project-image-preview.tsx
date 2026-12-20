@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { ArrowUpRight, Expand, Minus, Plus, RotateCcw, X } from "lucide-react";
-import { useEffect, useRef, useState, type PointerEvent, type WheelEvent } from "react";
+import { useEffect, useId, useRef, useState, type PointerEvent, type WheelEvent } from "react";
 
 type ProjectImagePreviewProps = {
   title: string;
@@ -24,6 +24,7 @@ export function ProjectImagePreview({
   imageHeight = DEFAULT_IMAGE_HEIGHT,
   websiteUrl,
 }: ProjectImagePreviewProps) {
+  const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dragRef = useRef<{ pointerX: number; pointerY: number; originX: number; originY: number } | null>(null);
@@ -139,7 +140,7 @@ export function ProjectImagePreview({
 
       <dialog
         ref={dialogRef}
-        aria-labelledby="project-preview-title"
+        aria-labelledby={titleId}
         onClose={closeDialog}
         onClick={(event) => {
           if (event.target === event.currentTarget) closePreview();
@@ -147,13 +148,13 @@ export function ProjectImagePreview({
         className={
           isFullscreen
             ? "m-0 h-[100dvh] w-screen max-h-none max-w-none overflow-hidden rounded-none border-0 bg-slate-950 p-0 text-white shadow-none backdrop:bg-slate-950/95"
-            : "m-auto max-h-[calc(100dvh-24px)] w-[min(96vw,1280px)] max-w-none overflow-y-auto rounded-2xl border border-slate-200 bg-white p-0 text-[#102a43] shadow-2xl backdrop:bg-slate-950/75 max-[639px]:w-[calc(100vw-24px)] max-[639px]:rounded-xl"
+            : "m-auto h-fit max-h-[calc(100dvh-24px)] w-[min(96vw,1120px)] max-w-none overflow-y-auto rounded-2xl border border-slate-200 bg-white p-0 text-[#102a43] shadow-2xl backdrop:bg-slate-950/75 max-[639px]:w-[calc(100vw-24px)] max-[639px]:rounded-xl"
         }
       >
         {isFullscreen ? (
           <div className="flex h-full min-h-0 flex-col">
             <div className="flex min-h-16 flex-wrap items-center justify-between gap-2 border-b border-white/15 px-3 py-2 sm:px-5">
-              <h2 id="project-preview-title" className="min-w-0 flex-1 truncate text-sm font-extrabold sm:text-base">
+              <h2 id={titleId} className="min-w-0 flex-1 truncate text-sm font-extrabold sm:text-base">
                 {title}
               </h2>
               <div className="flex flex-wrap items-center justify-end gap-1.5">
@@ -217,7 +218,7 @@ export function ProjectImagePreview({
         ) : (
           <>
             <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-3 py-2.5 sm:px-4">
-              <h2 id="project-preview-title" className="min-w-0 truncate text-sm font-extrabold sm:text-base">{title}</h2>
+              <h2 id={titleId} className="min-w-0 truncate text-sm font-extrabold sm:text-base">{title}</h2>
               <button
                 type="button"
                 onClick={closePreview}
@@ -227,7 +228,7 @@ export function ProjectImagePreview({
                 <X size={20} aria-hidden="true" />
               </button>
             </div>
-            <div className="flex w-full items-center justify-center bg-slate-50 p-3 sm:p-4">
+            <div className="flex w-full items-center justify-center bg-slate-50 p-2 sm:p-4">
               <Image
                 src={imageSrc}
                 alt={imageAlt}
@@ -238,7 +239,7 @@ export function ProjectImagePreview({
                   const image = event.currentTarget;
                   if (image.naturalWidth && image.naturalHeight) setDimensions({ width: image.naturalWidth, height: image.naturalHeight });
                 }}
-                className="h-auto max-h-[min(72dvh,820px)] w-auto max-w-full object-contain"
+                className="h-auto max-h-[min(72dvh,820px)] w-full object-contain"
                 priority
               />
             </div>

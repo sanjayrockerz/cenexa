@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo, useTransition } from "react";
 import Link from "next/link";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
 import { AdminDialog } from "@/components/admin/admin-dialog";
+import { AdminStatusBadge } from "@/components/admin/admin-status-badge";
 import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
 import { ConfirmActionDialog } from "@/components/admin/confirm-action-dialog";
 import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
@@ -363,7 +364,7 @@ export default function CustomersPage() {
                     <td className="px-4 py-3"><div className="flex items-center gap-2.5"><span className="grid h-8 w-8 place-items-center rounded-full bg-[#dce9ff] text-xs font-extrabold text-[#155dfc]">{c.companyName.slice(0, 1).toUpperCase()}</span><span><span className="block font-bold text-[#172243]">{c.companyName}</span><span className="block text-[11px] text-[#667594]">{customerCodeLabel(c.code)}</span></span></div></td>
                     <td className="px-3 py-3 text-[#273453]"><div className="font-semibold">{c.contactPerson}</div><div className="mt-0.5 text-[11px] text-[#667594]">{c.phone}{c.email ? ` · ${c.email}` : ""}</div></td>
                     <td className="px-3 py-3"><div className="flex flex-wrap gap-1">{c.businessDivisions.map((d) => <span key={d} className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${d === "WEB_DEV" ? "bg-blue-50 text-blue-700" : "bg-purple-50 text-purple-700"}`}>{d === "WEB_DEV" ? "Web Development" : "Digital Marketing"}</span>)}</div></td>
-                    <td className="px-3 py-3"><span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold ${c.status === "ACTIVE" ? "bg-emerald-50 text-emerald-700" : c.status === "INACTIVE" ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-500"}`}>{c.status === "ACTIVE" ? "Active" : c.status === "ARCHIVED" ? "Archived" : "Inactive"}</span></td>
+                    <td className="px-3 py-3"><AdminStatusBadge status={c.status}>{c.status === "ACTIVE" ? "Active" : c.status === "ARCHIVED" ? "Archived" : "Inactive"}</AdminStatusBadge></td>
                     <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="inline-flex items-center gap-1">
                         <Link

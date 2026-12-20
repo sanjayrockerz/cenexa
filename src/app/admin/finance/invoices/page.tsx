@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { Fragment, useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import {
   FileText,
@@ -33,6 +33,7 @@ import { getAdvanceOrders } from "@/lib/data/advances";
 import { CreateInvoiceModal } from "@/components/admin/billing/create-invoice-modal";
 import { InvoicePrintModal } from "@/components/admin/billing/invoice-print-modal";
 import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
+import { AdminStatusBadge } from "@/components/admin/admin-status-badge";
 import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
 import { PAYMENT_METHOD_OPTIONS, paymentMethodLabel } from "@/lib/admin-controls/payment-methods";
 import { displayLabel } from "@/lib/admin-controls/display-labels";
@@ -286,7 +287,7 @@ export default function InvoicesPage() {
                 visibleInvoices.map((inv) => {
                   const isExpanded = expandedInvoiceId === inv.id;
                   return (
-                    <>
+                    <Fragment key={inv.id}>
                       <tr
                         key={inv.id}
                         className={`hover:bg-slate-50/70 transition-colors ${isExpanded ? "bg-blue-50/30" : ""
@@ -337,18 +338,9 @@ export default function InvoicesPage() {
                           )}
                         </td>
                         <td className="py-3 px-3 text-right">
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${inv.status === "PAID"
-                              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                              : inv.status === "PART_PAID"
-                                ? "bg-amber-50 text-amber-700 border border-amber-200"
-                                : inv.status === "PENDING"
-                                  ? "bg-blue-50 text-blue-700 border border-blue-200"
-                                  : "bg-rose-50 text-rose-700 border border-rose-200"
-                              }`}
-                          >
+                          <AdminStatusBadge status={inv.status}>
                             {displayLabel(inv.status)}
-                          </span>
+                          </AdminStatusBadge>
                         </td>
                         <td className="py-3 px-3 text-center">
                           <div className="flex items-center justify-center gap-1">
@@ -470,7 +462,7 @@ export default function InvoicesPage() {
                           </td>
                         </tr>
                       )}
-                    </>
+                    </Fragment>
                   );
                 })
               )}

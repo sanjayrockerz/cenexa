@@ -157,7 +157,7 @@ export function VideoTestimonialsSection() {
   if (!visible || publishedVideos.length === 0) return null;
 
   return (
-    <section id="testimonials" className="cx-videos-section py-16 md:py-20 bg-[#f8fbff] border-t border-slate-200/80" aria-labelledby="videos-heading">
+    <section id="testimonials" className="cx-videos-section cx-public-section bg-[#f8fbff] border-t border-slate-200/80" aria-labelledby="videos-heading">
       <div className="cx-container">
         <div className="max-w-2xl mb-10 pb-6 border-b border-slate-200">
           <span className="cx-section-pill">CLIENT STORIES</span>
@@ -284,7 +284,7 @@ export function VideoTestimonialsSection() {
 
 export function FinalConsultationBanner() {
   return (
-    <section className="cx-cta-banner-section py-8 md:py-12 bg-white" aria-label="Final consultation call to action">
+    <section className="cx-cta-banner-section cx-public-section bg-white" aria-label="Final consultation call to action">
       <div className="cx-container">
         <div className="cx-cta-band">
           <div className="cx-cta-band__content">

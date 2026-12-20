@@ -36,7 +36,7 @@ export interface AdminFilterToolbarProps {
   children?: React.ReactNode;
 }
 
-const controlClass = "h-9 w-full rounded-[9px] border border-[#dbe2f0] bg-white px-3 text-[12px] font-medium text-[#263456] outline-none transition focus:border-[#155dfc] focus:ring-2 focus:ring-[#dce8ff]";
+const controlClass = "admin-filter-control";
 
 export function AdminFilterToolbar(props: AdminFilterToolbarProps) {
   const [exportOpen, setExportOpen] = useState(false);
@@ -51,7 +51,7 @@ export function AdminFilterToolbar(props: AdminFilterToolbarProps) {
   const dateError = Boolean(showDateInputs && dateFrom && dateTo && dateFrom > dateTo);
 
   return (
-    <section aria-label="Table filters" className="relative rounded-[12px] border border-[#e0e5f0] bg-white p-3 shadow-[0_2px_8px_rgba(38,56,104,.03)]">
+    <section aria-label="Table filters" className="admin-filter-toolbar">
       <div className="flex flex-wrap items-center gap-2">
         {onSearchChange && <label className="relative min-w-[220px] flex-[1_1_260px]">
           <span className="sr-only">Search records</span><Search size={15} aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
