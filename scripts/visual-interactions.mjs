@@ -91,6 +91,10 @@ try {
     });
     await check("Admin customer form", async () => {
       await page.goto(`${base}/admin/customers`, { waitUntil: "domcontentloaded", timeout: 120000 });
+      await page.waitForFunction(() => [...document.querySelectorAll("button")].some((button) =>
+        /Add Customer/i.test(button.textContent || "") && Object.keys(button).some((key) =>
+          key.startsWith("__reactProps") && typeof button[key]?.onClick === "function")
+      ), undefined, { timeout: 90000 });
       await page.getByRole("button", { name: /Add Customer/i }).first().click({ timeout: 60000 });
       const dialog = page.getByRole("dialog");
       await dialog.waitFor();
