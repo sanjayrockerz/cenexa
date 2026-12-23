@@ -21,9 +21,3 @@ create policy "Admins maintain existing referral balances"
     where ap.id = auth.uid() and ap.role in ('SUPER_ADMIN', 'FINANCE_ADMIN', 'OPS_ADMIN')
   ));
 
-revoke execute on function public.create_customer_with_referral_atomic(
-  text, text, text, text, text, text, text[], text, text, uuid, uuid, text,
-  text, text, text, numeric, text, bigint, date, date
-) from public, anon, authenticated;
-
-notify pgrst, 'reload schema';

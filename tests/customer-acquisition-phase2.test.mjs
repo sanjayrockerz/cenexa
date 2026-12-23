@@ -50,9 +50,12 @@ test("acquisition analytics is aggregated server-side and admin-gated", () => {
 
 test("existing referral balances remain readable and payable while new arrangements close", () => {
   const migration = source("../supabase/migrations/20261223121500_retire_new_referral_arrangements.sql");
+  const rpcMigration = source("../supabase/migrations/20261223122000_retire_referral_onboarding_rpc.sql");
   const page = source("../src/app/admin/management/referrals/page.tsx");
   assert.match(migration, /for select to authenticated/i);
-  assert.match(migration, /create_customer_with_referral_atomic/);
+  assert.match(migration, /for update to authenticated/i);
+  assert.match(rpcMigration, /create_customer_with_referral_atomic/);
+  assert.match(rpcMigration, /from public, anon, authenticated/);
   assert.match(page, /Settle Legacy Balance/);
   assert.doesNotMatch(page, /Add Referral Partner|Register First Partner/);
 });
