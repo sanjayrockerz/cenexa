@@ -195,31 +195,8 @@ export async function getEmiPlansPage(
 }
 
 export async function createEmiPlan(input: CreateEmiPlanInput): Promise<EmiPlanEntity> {
-  const parsed = createEmiPlanSchema.parse(input);
-  const { session, rpcSupabase } = await requireAdminRpcSession();
-  const { data, error } = await rpcSupabase.rpc("create_emi_plan_atomic", {
-    p_plan: {
-      customer_id: parsed.customerId,
-      invoice_id: parsed.invoiceId || null,
-      business_division: parsed.businessDivision,
-      total_principal_paise: parsed.totalPrincipalPaise,
-      down_payment_paise: parsed.downPaymentPaise,
-      charge_type: parsed.chargeType || null,
-      charge_value: parsed.chargeValue || 0,
-      duration_months: parsed.durationMonths,
-      start_date: parsed.startDate,
-      service_id: parsed.serviceId || null,
-      service_name: parsed.serviceName || null,
-    },
-    p_actor_id: session.profile.id,
-    p_idempotency_key: parsed.idempotencyKey,
-  } as never);
-  const result = data as { emi_plan_id?: string; replayed?: boolean } | null;
-  if (error || !result?.emi_plan_id) throw new Error(error?.message || "Failed to create EMI plan.");
-  const all = await getEmiPlans();
-  const created = all.find((p) => p.id === result.emi_plan_id);
-  if (!created) throw new Error("EMI plan was saved, but its schedule could not be loaded. Retry the same request to recover it.");
-  return created;
+  createEmiPlanSchema.parse(input);
+  throw new Error("New EMI plans have been retired. Existing obligations can still be settled through Payments.");
 }
 
 export async function getCreditAgingReport(

@@ -15,7 +15,7 @@ import { getCalendarEvents } from "./calendar";
 import { getLeads } from "./leads";
 import { getAuditLogs } from "./audit";
 import { getAdvanceOrders } from "./advances";
-import { getCreditAgingReport, getEmiPlans } from "./credit-emi";
+import { getCreditAgingReport } from "./credit-emi";
 import { getWorkerPayrollLedger, getWorkerPayrollSummaries } from "./payroll";
 import { getReferralCommissionEvents, getReferralPayouts } from "./referrals";
 import { formatPaise } from "@/types/admin";
@@ -292,7 +292,6 @@ export async function getDashboardOverviewData(
     leads,
     auditLogs,
     advances,
-    emis,
   ] = await Promise.all([
     getFinancialOperationalMetrics(division, dateRange),
     getMasterDataOperationalMetrics(division),
@@ -300,7 +299,6 @@ export async function getDashboardOverviewData(
     getLeads("ALL", division === "COMBINED" ? "ALL" : division),
     getAuditLogs(10),
     getAdvanceOrders(division),
-    getEmiPlans(division),
   ]);
 
   const { invoices, payments } = financialMetrics.sourceData;
@@ -350,39 +348,6 @@ export async function getDashboardOverviewData(
     })),
   };
 
-  const emiComputed = emis.map((e) => {
-    const paidInstSum = e.instalments
-      .filter((i) => i.status === "PAID")
-      .reduce((s, i) => s + i.amountPaise, 0);
-    const collectedPaise = e.downPaymentPaise + paidInstSum;
-    const remainingPaise = e.instalments
-      .filter((i) => i.status !== "PAID")
-      .reduce((s, i) => s + i.amountPaise, 0);
-    const nextUnpaid = e.instalments.find((i) => i.status !== "PAID");
-    return {
-      id: e.id,
-      emiNumber: e.emiNumber,
-      customerId: e.customerId,
-      customerName: e.customerName || "Customer",
-      totalPayablePaise: e.totalPayablePaise + e.downPaymentPaise,
-      collectedPaise,
-      remainingPaise,
-      nextDueDate: nextUnpaid?.dueDate || "—",
-      paidInstalments: e.instalments.filter((i) => i.status === "PAID").length,
-      totalInstalments: e.instalments.length,
-      status: e.status,
-    };
-  });
-  const activeEmis = emiComputed.filter((e) => e.status !== "COMPLETED" && e.remainingPaise > 0);
-  const emiBreakdown = {
-    historicalCollectedPaise: emiComputed.reduce((s, e) => s + e.collectedPaise, 0),
-    activeCount: activeEmis.length,
-    activePayablePaise: activeEmis.reduce((s, e) => s + e.totalPayablePaise, 0),
-    activeCollectedPaise: activeEmis.reduce((s, e) => s + e.collectedPaise, 0),
-    activeRemainingPaise: activeEmis.reduce((s, e) => s + e.remainingPaise, 0),
-    items: activeEmis,
-  };
-
   const stageCounts = ["NEW", "CONTACTED", "QUALIFIED", "PROPOSAL", "WON", "LOST"].map((stage) => {
     const items = leads.filter((l) => l.stage === stage);
     return {
@@ -398,7 +363,6 @@ export async function getDashboardOverviewData(
     obligationBreakdowns: {
       advances: advanceBreakdown,
       credits: creditBreakdown,
-      emis: emiBreakdown,
     },
     recentTransactions: payments.slice(0, 10),
     upcomingEvents: events.slice(0, 5),

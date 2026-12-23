@@ -11,6 +11,10 @@ interface InvoiceShareButtonProps {
   customerPhone?: string;
   invoiceNumber: string;
   amountPaise: number;
+  subtotalPaise?: number;
+  taxPaise?: number;
+  amountReceivedPaise?: number;
+  paymentMethod?: string;
   balancePaise: number;
   status: string;
   description?: string;
@@ -37,6 +41,10 @@ export function InvoiceShareButton(props: InvoiceShareButtonProps) {
         customerName: props.customerName,
         invoiceNumber: props.invoiceNumber,
         amountPaise: props.amountPaise,
+        subtotalPaise: props.subtotalPaise,
+        taxPaise: props.taxPaise,
+        amountReceivedPaise: props.amountReceivedPaise,
+        paymentMethod: props.paymentMethod,
         balancePaise: props.balancePaise,
         status: props.status,
         description: props.description,

@@ -25,7 +25,6 @@ for (const [source, functionNames] of [
     "allocate_advance_to_invoice_atomic",
   ]],
   [emi, [
-    "create_emi_plan_atomic",
     "generate_emi_instalment_invoice_atomic",
     "record_payment_atomic",
     "mark_emi_instalment_paid_atomic",
@@ -38,4 +37,7 @@ for (const [source, functionNames] of [
   }
 }
 
-console.log("PASS: guarded financial RPCs use the cookie-authenticated administrator client.");
+assert.match(emi, /createEmiPlan[\s\S]*New EMI plans have been retired/);
+assert.doesNotMatch(emi, /rpcSupabase[\s\S]{0,250}?\.rpc\(["']create_emi_plan_atomic["']/);
+
+console.log("PASS: guarded financial RPCs use the cookie-authenticated administrator client; new EMI creation has no active RPC path.");

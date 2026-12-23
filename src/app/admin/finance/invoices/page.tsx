@@ -4,7 +4,7 @@ import { Fragment, useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import {
   FileText,
-  Printer,
+  Eye,
   Download,
   Plus,
   ChevronDown,
@@ -35,7 +35,7 @@ import { InvoicePrintModal } from "@/components/admin/billing/invoice-print-moda
 import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
 import { AdminStatusBadge } from "@/components/admin/admin-status-badge";
 import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
-import { PAYMENT_METHOD_OPTIONS, paymentMethodLabel } from "@/lib/admin-controls/payment-methods";
+import { paymentMethodLabel } from "@/lib/admin-controls/payment-methods";
 import { displayLabel } from "@/lib/admin-controls/display-labels";
 import { downloadReport, type ReportFormat } from "@/lib/admin-controls/report-export";
 import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
@@ -57,14 +57,8 @@ export default function InvoicesPage() {
 
   // Filters
   const [division, setDivision] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
-  const [gstFilter, setGstFilter] = useState<"ALL" | "GST" | "NON_GST">("ALL");
-  const [statusFilter, setStatusFilter] = useState("ALL");
-  const [typeFilter, setTypeFilter] = useState("ALL");
-  const [paymentModeFilter, setPaymentModeFilter] = useState("ALL");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
-  const [minAmountRupees, setMinAmountRupees] = useState("");
-  const [maxAmountRupees, setMaxAmountRupees] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [datePreset, setDatePreset] = useState<AdminDatePreset>("ALL");
 
@@ -77,10 +71,8 @@ export default function InvoicesPage() {
   const [confirmError, setConfirmError] = useState("");
 
   const listOptions = (): InvoiceListOptions => ({
-    division, gstFilter, status: statusFilter as InvoiceListOptions["status"], invoiceType: typeFilter as InvoiceListOptions["invoiceType"], paymentMode: paymentModeFilter as InvoiceListOptions["paymentMode"],
+    division,
     dateFrom: dateFrom || undefined, dateTo: dateTo || undefined,
-    minAmountPaise: minAmountRupees ? Math.round(Number(minAmountRupees) * 100) : undefined,
-    maxAmountPaise: maxAmountRupees ? Math.round(Number(maxAmountRupees) * 100) : undefined,
     search: searchQuery || undefined, invoiceId: linkedInvoiceId || undefined,
   });
   const loadData = async () => {
@@ -121,7 +113,7 @@ export default function InvoicesPage() {
     setLoading(true);
     const timer = window.setTimeout(() => { void loadData(); }, searchQuery ? 250 : 0);
     return () => { window.clearTimeout(timer); listRequest.current += 1; };
-  }, [division, gstFilter, statusFilter, typeFilter, paymentModeFilter, dateFrom, dateTo, minAmountRupees, maxAmountRupees, searchQuery, linkedInvoiceId, page]);
+  }, [division, dateFrom, dateTo, searchQuery, linkedInvoiceId, page]);
 
   const handleExportCsv = (format: ReportFormat) => { void (async () => {
     try {
@@ -219,7 +211,7 @@ export default function InvoicesPage() {
       </div>
 
       <AdminFilterToolbar
-        hasAdditionalFilters={gstFilter !== "ALL" || typeFilter !== "ALL" || Boolean(minAmountRupees) || Boolean(maxAmountRupees) || Boolean(linkedInvoiceId)}
+        hasAdditionalFilters={Boolean(linkedInvoiceId)}
         search={searchQuery}
         onSearchChange={(value) => { if (value !== searchQuery) { listRequest.current += 1; setLoading(true); } setSearchQuery(value); setPage(1); }}
         searchPlaceholder="Search invoice, customer, code or service…"
@@ -231,21 +223,9 @@ export default function InvoicesPage() {
         onDateToChange={(value) => { setDateTo(value); setDatePreset("CUSTOM"); setPage(1); }}
         division={division}
         onDivisionChange={(value) => { setDivision(value); setPage(1); }}
-        status={statusFilter}
-        statuses={[{ value: "DRAFT", label: "Draft" }, { value: "PENDING", label: "Issued / Pending" }, { value: "PART_PAID", label: "Partly Paid" }, { value: "PAID", label: "Paid" }, { value: "OVERDUE", label: "Overdue" }, { value: "CANCELLED", label: "Cancelled" }, { value: "REFUNDED", label: "Refunded" }]}
-        onStatusChange={(value) => { setStatusFilter(value); setPage(1); }}
-        paymentMethod={paymentModeFilter}
-        paymentMethods={[...PAYMENT_METHOD_OPTIONS, { value: "CREDIT", label: "Credit" }]}
-        onPaymentMethodChange={(value) => { setPaymentModeFilter(value); setPage(1); }}
-        onClear={() => { setSearchQuery(""); setDatePreset("ALL"); setDateFrom(""); setDateTo(""); setDivision("COMBINED"); setStatusFilter("ALL"); setPaymentModeFilter("ALL"); setGstFilter("ALL"); setTypeFilter("ALL"); setMinAmountRupees(""); setMaxAmountRupees(""); setLinkedInvoiceId(""); const url = new URL(window.location.href); url.searchParams.delete("invoiceId"); window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`); setPage(1); }}
+        onClear={() => { setSearchQuery(""); setDatePreset("ALL"); setDateFrom(""); setDateTo(""); setDivision("COMBINED"); setLinkedInvoiceId(""); const url = new URL(window.location.href); url.searchParams.delete("invoiceId"); window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`); setPage(1); }}
         onExport={handleExportCsv}
-      >
-        <label className="flex items-center gap-2"><span className="sr-only">Tax regime</span><select value={gstFilter} onChange={(event) => { setGstFilter(event.target.value as "ALL" | "GST" | "NON_GST"); setPage(1); }} className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs"><option value="ALL">All Tax Regimes</option><option value="GST">GST Registered</option><option value="NON_GST">Non-GST Only</option></select></label>
-        <label><span className="sr-only">Invoice type</span><select value={typeFilter} onChange={(event) => { setTypeFilter(event.target.value); setPage(1); }} className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs"><option value="ALL">All Invoice Types</option><option value="TAX_INVOICE">Tax Invoice</option><option value="ADVANCE_INVOICE">Advance Invoice</option><option value="CREDIT">Credit</option><option value="EMI">EMI</option></select></label>
-        <input type="number" min="0" step="0.01" aria-label="Minimum invoice amount in rupees" placeholder="Minimum ₹" value={minAmountRupees} onChange={(event) => { setMinAmountRupees(event.target.value); setPage(1); }} className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs" />
-        <input type="number" min="0" step="0.01" aria-label="Maximum invoice amount in rupees" placeholder="Maximum ₹" value={maxAmountRupees} onChange={(event) => { setMaxAmountRupees(event.target.value); setPage(1); }} className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs" />
-        <button type="button" onClick={() => window.print()} className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700">Print</button>
-      </AdminFilterToolbar>
+      />
       {linkedInvoiceId && <div className="flex items-center gap-3 text-xs text-slate-600"><span>Showing the linked invoice.</span><button type="button" className="font-semibold text-[#124BFF] underline" onClick={() => { setLinkedInvoiceId(""); const url = new URL(window.location.href); url.searchParams.delete("invoiceId"); window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`); setPage(1); }}>Show all invoices</button></div>}
       {loadError && <div role="alert" className="flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800"><span>{loadError}</span><button type="button" onClick={() => void loadData()} className="font-bold underline">Retry</button></div>}
 
@@ -356,9 +336,10 @@ export default function InvoicesPage() {
                               type="button"
                               onClick={() => setPreviewInvoice(inv)}
                               className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
-                              title="Print / View Invoice"
+                              title="View invoice"
+                              aria-label={`View invoice ${inv.invoiceNumber}`}
                             >
-                              <Printer size={14} />
+                              <Eye size={14} />
                             </button>
                             {inv.status === "DRAFT" && (
                               <>
@@ -394,7 +375,7 @@ export default function InvoicesPage() {
                             >
                               <Copy size={14} />
                             </button>
-                            {(() => { const customer = customerById.get(inv.customerId); return <InvoiceShareButton compact invoiceId={inv.id} customerName={inv.customerName || customer?.companyName || "Customer"} customerPhone={customer?.phone} invoiceNumber={inv.invoiceNumber} amountPaise={inv.totalPaise} balancePaise={inv.balancePaise} status={inv.status} description={inv.items[0]?.description} issueDate={inv.issueDate} />; })()}
+                            {(() => { const customer = customerById.get(inv.customerId); return <InvoiceShareButton compact invoiceId={inv.id} customerName={inv.customerName || customer?.companyName || "Customer"} customerPhone={customer?.phone} invoiceNumber={inv.invoiceNumber} amountPaise={inv.totalPaise} subtotalPaise={inv.subtotalPaise} taxPaise={inv.totalTaxPaise} amountReceivedPaise={inv.paidPaise} paymentMethod={inv.paymentMode ? paymentMethodLabel(inv.paymentMode) : undefined} balancePaise={inv.balancePaise} status={inv.status} description={inv.items[0]?.description} issueDate={inv.issueDate} />; })()}
                             <Link href={`/admin/finance/payments?invoiceId=${encodeURIComponent(inv.id)}`} className="rounded-lg px-1.5 py-1 text-[10px] font-bold text-[#155dfc] hover:bg-blue-50">Payments</Link>
                             {inv.paidPaise === 0 && inv.status !== "CANCELLED" && (
                               <button

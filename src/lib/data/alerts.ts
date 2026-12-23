@@ -78,7 +78,6 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
     payrollSummaries,
     { data: stateRows },
     { data: settingsRow },
-    { data: emiInstRows },
     { data: agreementRows },
     { data: recExpRows },
     { data: referralRows },
@@ -91,7 +90,6 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
     getWorkerPayrollSummaries().catch(() => []),
     supabase.from("notification_states").select("alert_key, state, snoozed_until"),
     supabase.from("agency_settings").select("reminder_lead_days, overdue_escalation_days, popup_alarm_enabled, sound_alarm_enabled, snooze_duration_minutes").limit(1).maybeSingle(),
-    supabase.from("emi_instalments").select("id, emi_id, instalment_number, due_date, amount_paise, status").neq("status", "PAID"),
     supabase.from("commercial_agreements").select("id, agreement_code, name, customer_id, business_division, end_date, status").eq("status", "ACTIVE").not("end_date", "is", null),
     supabase.from("recurring_expense_schedules").select("id, category, vendor_name, business_division, amount_paise, next_occurrence_date, status").eq("status", "ACTIVE"),
     supabase.from("referral_partners").select("id, partner_code, partner_name, earned_paise, balance_paise, status").gt("balance_paise", 0).eq("status", "ACTIVE"),
@@ -294,41 +292,6 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
       link: `/admin/management/referrals?partnerId=${encodeURIComponent(partner.id)}&action=payout`,
       timestamp: todayStr,
     });
-  }
-
-  const emiRows = (emiInstRows || []) as { id: string; emi_id: string; instalment_number: number; due_date: string; amount_paise: number }[];
-  const emiPlanIds = [...new Set(emiRows.map((row) => row.emi_id))];
-  const { data: emiPlanRows, error: emiPlanError } = emiPlanIds.length
-    ? await supabase.from("emi_plans").select("id, emi_number, customer_id").in("id", emiPlanIds)
-    : { data: [], error: null };
-  if (emiPlanError) throw new Error(`Unable to load EMI reminder details: ${emiPlanError.message}`);
-  const emiPlanMap = new Map(((emiPlanRows || []) as { id: string; emi_number: string; customer_id: string }[]).map((row) => [row.id, row]));
-
-  for (const emi of emiRows) {
-    if (emi.due_date <= leadLimitStr) {
-      const isOvd = emi.due_date < todayStr;
-      const isToday = emi.due_date === todayStr;
-      const desc = `EMI Instalment #${emi.instalment_number} due ${emi.due_date}.`;
-      alerts.push({
-        id: `alert-emi-${emi.id}`,
-        category: "EMI_INSTALMENT",
-        type: isOvd ? "OVERDUE" : "UPCOMING_DUE",
-        stateTag: isOvd ? "OVERDUE" : isToday ? "DUE_TODAY" : "UPCOMING",
-        severity: isOvd || isToday ? "CRITICAL" : "WARNING",
-        customerId: emiPlanMap.get(emi.emi_id)?.customer_id,
-        reminderReference: emiPlanMap.get(emi.emi_id)?.emi_number || "EMI plan",
-        instalmentNumber: emi.instalment_number,
-        amountPaise: Number(emi.amount_paise || 0),
-        entityId: emi.emi_id,
-        href: "/admin/finance/credit-emi",
-        link: "/admin/finance/credit-emi",
-        dueDate: emi.due_date,
-        timestamp: emi.due_date,
-        title: `EMI #${emi.instalment_number} ${isOvd ? "Overdue" : isToday ? "Due Today" : "Upcoming"}`,
-        subtitle: desc,
-        description: desc,
-      });
-    }
   }
 
   for (const ag of (agreementRows || []) as { id: string; agreement_code: string; name: string; customer_id: string; business_division: "WEB_DEV" | "DIGITAL_MKT"; end_date: string }[]) {

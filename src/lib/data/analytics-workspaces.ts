@@ -7,7 +7,6 @@ import { processedRefunds } from "@/lib/admin-controls/refund-status";
 import { getFinancialOperationalMetrics } from "./dashboard-metrics";
 import { getInvoicesForExport } from "./invoices";
 import { getAdvancesForExport } from "./advances";
-import { getEmiPlans } from "./credit-emi";
 import { getClientSpends } from "./client-spend";
 import { getWorkerPayrollLedger } from "./payroll";
 import { getReferralPayouts } from "./referrals";
@@ -489,13 +488,6 @@ export interface ReceivablesWorkspaceData {
     remainingPaise: number;
     nextDueDate: string | null;
   };
-  emiSummary: {
-    activeCount: number;
-    principalPaise: number;
-    collectedInstalmentsPaise: number;
-    upcomingUnbilledPaise: number;
-    overdueUnbilledPaise: number;
-  };
   customerPriorities: Array<{
     customerId: string;
     customerName: string;
@@ -540,12 +532,11 @@ export async function getReceivablesWorkspaceData(params: {
   const day30 = addBusinessCalendarDays(today, 30);
   const day90 = addBusinessCalendarDays(today, 90);
 
-  const [allInvoices, webInvoices, digiInvoices, advances, emiPlans] = await Promise.all([
+  const [allInvoices, webInvoices, digiInvoices, advances] = await Promise.all([
     getInvoicesForExport({ division: params.division, status: "ALL" }),
     getInvoicesForExport({ division: "WEB_DEV", status: "ALL" }),
     getInvoicesForExport({ division: "DIGITAL_MKT", status: "ALL" }),
     getAdvancesForExport({ division: params.division }),
-    getEmiPlans(params.division),
   ]);
 
   const filterOpen = (list: typeof allInvoices) =>
@@ -683,10 +674,6 @@ export async function getReceivablesWorkspaceData(params: {
     .flatMap((a) => a.instalments.filter((i) => i.status !== "PAID").map((i) => i.dueDate))
     .sort()[0] || null;
 
-  const activeEmis = emiPlans.filter((p) => p.status === "ACTIVE");
-  const allEmiInst = activeEmis.flatMap((p) => p.instalments);
-  const unbilledInst = allEmiInst.filter((i) => i.status !== "PAID");
-
   const followUpPriorities = [...registerItems]
     .filter((i) => i.bucketKey !== "NOT_DUE" && i.bucketKey !== "MISSING_DUE_DATE")
     .sort((a, b) => b.daysOverdue - a.daysOverdue || b.balancePaise - a.balancePaise)
@@ -747,13 +734,6 @@ export async function getReceivablesWorkspaceData(params: {
       receivedPaise: activeAdvances.reduce((s, a) => s + a.receivedPaise, 0),
       remainingPaise: activeAdvances.reduce((s, a) => s + a.balancePaise, 0),
       nextDueDate: nextAdvDue,
-    },
-    emiSummary: {
-      activeCount: activeEmis.length,
-      principalPaise: activeEmis.reduce((s, p) => s + p.totalPrincipalPaise, 0),
-      collectedInstalmentsPaise: allEmiInst.filter((i) => i.status === "PAID").reduce((s, i) => s + i.amountPaise, 0),
-      upcomingUnbilledPaise: unbilledInst.filter((i) => i.dueDate >= today).reduce((s, i) => s + i.amountPaise, 0),
-      overdueUnbilledPaise: unbilledInst.filter((i) => i.dueDate < today).reduce((s, i) => s + i.amountPaise, 0),
     },
     customerPriorities: [...custMap.values()].sort((a, b) => b.totalOutstandingPaise - a.totalOutstandingPaise),
     followUpPriorities,

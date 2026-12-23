@@ -277,8 +277,8 @@ export function ReceivablesWorkspace({
         </div>
       </div>
 
-      {/* RC-05, RC-06, RC-12: Advance & EMI Schedule Summaries + Deduplicated Reconciliation */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+      {/* RC-05, RC-12: Advance schedule and deduplicated reconciliation */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <section className={card}>
           <h3 className="text-sm font-bold text-[#0B1F40]">Advance schedule summary</h3>
           <p className="mt-0.5 text-[11px] text-slate-500">Informational order schedule (not summed into open invoice total)</p>
@@ -287,17 +287,6 @@ export function ReceivablesWorkspace({
             <div className="flex justify-between"><span className="text-slate-600">Total order value</span><strong className="tabular-nums">{formatPaise(data.advanceSummary.totalOrderValuePaise)}</strong></div>
             <div className="flex justify-between"><span className="text-slate-600">Received so far</span><strong className="tabular-nums text-emerald-700">{formatPaise(data.advanceSummary.receivedPaise)}</strong></div>
             <div className="flex justify-between"><span className="text-slate-600">Remaining balance</span><strong className="tabular-nums text-amber-700">{formatPaise(data.advanceSummary.remainingPaise)}</strong></div>
-          </div>
-        </section>
-
-        <section className={card}>
-          <h3 className="text-sm font-bold text-[#0B1F40]">EMI schedule summary</h3>
-          <p className="mt-0.5 text-[11px] text-slate-500">Unbilled future instalments only; invoiced instalments sit in open invoices</p>
-          <div className="mt-3 space-y-1.5 text-xs">
-            <div className="flex justify-between"><span className="text-slate-600">Active EMI plans</span><strong>{data.emiSummary.activeCount}</strong></div>
-            <div className="flex justify-between"><span className="text-slate-600">Collected instalments</span><strong className="tabular-nums text-emerald-700">{formatPaise(data.emiSummary.collectedInstalmentsPaise)}</strong></div>
-            <div className="flex justify-between"><span className="text-slate-600">Upcoming unbilled</span><strong className="tabular-nums text-[#155dfc]">{formatPaise(data.emiSummary.upcomingUnbilledPaise)}</strong></div>
-            <div className="flex justify-between"><span className="text-slate-600">Overdue unbilled</span><strong className="tabular-nums text-rose-700">{formatPaise(data.emiSummary.overdueUnbilledPaise)}</strong></div>
           </div>
         </section>
 

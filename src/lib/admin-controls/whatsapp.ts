@@ -8,6 +8,10 @@ export function invoiceWhatsAppMessage(input: {
   customerName: string;
   invoiceNumber: string;
   amountPaise: number;
+  subtotalPaise?: number;
+  taxPaise?: number;
+  amountReceivedPaise?: number;
+  paymentMethod?: string;
   balancePaise: number;
   status: string;
   shareUrl: string;
@@ -15,28 +19,17 @@ export function invoiceWhatsAppMessage(input: {
   issueDate?: string;
 }) {
   const service = input.description?.trim() || "the services provided";
-  if (input.status.toUpperCase() === "PAID" || input.balancePaise <= 0) {
-    return [
-      `Dear ${input.customerName},`, "", "Greetings from *Cenexa Systems*.", "", "\u{2705} *Payment received*",
-      `Invoice: ${input.invoiceNumber}`, `Invoice total: ${formatRupees(input.amountPaise)}`,
-      "Payment status: Paid", "", "\u{1F4C4} View or download your invoice:", input.shareUrl,
-      "Thank you for your continued trust. Please contact us if you need any assistance. \u{1F91D}", "", "Kind regards,", "*Cenexa Systems*",
-    ].join("\n");
-  }
-  if (input.balancePaise < input.amountPaise) {
-    return [
-      `Dear ${input.customerName},`, "", "Greetings from *Cenexa Systems*.", "", "\u{1F4B3} *Payment update*",
-      `Invoice: ${input.invoiceNumber}`, `Invoice total: ${formatRupees(input.amountPaise)}`,
-      `Payment received: ${formatRupees(input.amountPaise - input.balancePaise)}`,
-      `Balance remaining: ${formatRupees(input.balancePaise)}`, "", "\u{1F4C4} View or download your invoice:", input.shareUrl,
-      "Thank you for your payment. Kindly let us know if you would like any clarification. \u{1F64F}", "", "Kind regards,", "*Cenexa Systems*",
-    ].join("\n");
-  }
   return [
-    `Dear ${input.customerName},`, "", "Greetings from *Cenexa Systems*.", "", "\u{1F4C4} *Invoice details*",
-    `Invoice: ${input.invoiceNumber}`, ...(input.issueDate ? [`Invoice date: ${input.issueDate}`] : []), `Service: ${service}`, `Total amount: ${formatRupees(input.amountPaise)}`,
-    "", "View or download your invoice securely using this link:", input.shareUrl,
-    "Kindly review it at your convenience. If you have any questions, we will be pleased to assist.", "", "Thank you for your trust in Cenexa Systems. \u{1F91D}", "", "Kind regards,", "*Cenexa Systems*",
+    `Dear ${input.customerName},`, "", "Greetings from *Cenexa Systems*. \u{1F44B}", "", "\u{1F9FE} *Invoice details*",
+    `Invoice: ${input.invoiceNumber}`, ...(input.issueDate ? [`Invoice date: ${input.issueDate}`] : []), `Service: ${service}`,
+    ...(input.subtotalPaise !== undefined ? [`Subtotal: ${formatRupees(input.subtotalPaise)}`] : []),
+    ...(input.taxPaise ? [`Applicable GST: ${formatRupees(input.taxPaise)}`] : []),
+    `Grand total: ${formatRupees(input.amountPaise)}`,
+    ...(input.amountReceivedPaise ? [`Amount received: ${formatRupees(input.amountReceivedPaise)}`] : []),
+    ...(input.amountReceivedPaise && input.paymentMethod ? [`Payment method: ${input.paymentMethod}`] : []),
+    `Outstanding balance: ${formatRupees(input.balancePaise)}`,
+    "", "\u{1F517} View or download your secure invoice:", input.shareUrl,
+    "Please reply if you have any questions. Thank you for choosing Cenexa Systems! \u{1F91D}",
   ].join("\n");
 }
 

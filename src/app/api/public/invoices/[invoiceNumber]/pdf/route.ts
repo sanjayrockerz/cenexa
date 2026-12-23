@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPublicInvoice } from "@/lib/data/public-invoices";
 import { generateInvoicePdf } from "@/lib/pdf/invoice-pdf";
-import { generateInvoicePdf as generateLegacyInvoicePdf } from "@/lib/pdf/invoice-pdf-legacy";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchCompanyLogoBytes } from "@/lib/pdf/logo-helper";
 import { readFile } from "node:fs/promises";
@@ -47,10 +46,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       projectReference: projectRef.data ? `${projectRef.data.code} · ${projectRef.data.name}` : undefined,
       agreementReference: agreementRef.data?.agreement_code ? String(agreementRef.data.agreement_code) : undefined,
     };
-    const formatVersion = String(snapshot?.documentFormatVersion || "");
-    const pdfBytes = formatVersion === "CENEXA_A4_RECTANGULAR_V1"
-      ? await generateInvoicePdf(invoiceInput, logoBytes)
-      : await generateLegacyInvoicePdf(invoiceInput, logoBytes);
+    const pdfBytes = await generateInvoicePdf(invoiceInput, logoBytes);
     const disposition = request.nextUrl.searchParams.get("download") === "1" ? "attachment" : "inline";
 
     return new NextResponse(Buffer.from(pdfBytes), {

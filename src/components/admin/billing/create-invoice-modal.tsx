@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { X, Plus, Trash2, Check, AlertCircle } from "lucide-react";
-import { CustomerEntity, ServiceEntity, InvoiceItemEntity, SplitPaymentDetail, AdvanceOrderEntity, formatPaise, rupeesToPaise } from "@/types/admin";
+import { CustomerEntity, ServiceEntity, InvoiceItemEntity, AdvanceOrderEntity, formatPaise, rupeesToPaise } from "@/types/admin";
 import { CreateInvoiceInput } from "@/lib/data/invoices";
 import { NumericInput } from "@/components/ui/numeric-input";
 import { AdminDialog } from "@/components/admin/admin-dialog";
@@ -30,7 +30,7 @@ export function CreateInvoiceModal({
   const [advanceAppliedRupees, setAdvanceAppliedRupees] = useState(0);
   const creationKey = useRef<string | null>(null);
   const [businessDivision, setBusinessDivision] = useState<"WEB_DEV" | "DIGITAL_MKT">("WEB_DEV");
-  const [invoiceType, setInvoiceType] = useState<"TAX_INVOICE" | "ADVANCE_INVOICE" | "CREDIT" | "EMI">("TAX_INVOICE");
+  const [invoiceType, setInvoiceType] = useState<"TAX_INVOICE" | "ADVANCE_INVOICE" | "CREDIT">("TAX_INVOICE");
 
   const [issueDate, setIssueDate] = useState(new Date().toISOString().split("T")[0]);
   const [dueDate, setDueDate] = useState(() => {
@@ -62,7 +62,7 @@ export function CreateInvoiceModal({
 
   const [gstEnabled, setGstEnabled] = useState(true);
   const [gstType, setGstType] = useState<"INTRA_STATE" | "INTER_STATE">("INTRA_STATE");
-  const [gstRatePercent, setGstRatePercent] = useState(18);
+  const [gstRatePercent] = useState(18);
 
   const [paymentMode, setPaymentMode] = useState<
     NewPaymentMethod | "CREDIT" | "SPLIT"
@@ -258,7 +258,7 @@ export function CreateInvoiceModal({
               <select
                 value={invoiceType}
                 onChange={(e) => {
-                  const val = e.target.value as CreateInvoiceInput["invoiceType"];
+                  const val = e.target.value as "TAX_INVOICE" | "ADVANCE_INVOICE" | "CREDIT";
                   setInvoiceType(val);
                   if (val === "CREDIT") setPaymentMode("CREDIT");
                 }}
@@ -267,7 +267,6 @@ export function CreateInvoiceModal({
                 <option value="TAX_INVOICE">Tax Invoice (Final GST/Non-GST)</option>
                 <option value="ADVANCE_INVOICE">Advance Invoice (Deposit Ahead)</option>
                 <option value="CREDIT">Credit (Part-payments over time)</option>
-                <option value="EMI">EMI (Monthly scheduled installments)</option>
               </select>
             </div>
 

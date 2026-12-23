@@ -7,6 +7,7 @@ import { recordAudit } from "./audit";
 import { addBusinessCalendarDays, getBusinessDateString, toBusinessTimestampBounds } from "@/lib/admin-controls/date-range";
 import { getInvoiceRpcUnavailableMessage } from "@/lib/admin-controls/invoice-rpc-errors";
 import { createInvoiceShareUrl } from "@/lib/security/invoice-share";
+import { calculateInvoiceAmounts } from "@/lib/admin-controls/invoice-calculations";
 
 const invoiceItemSchema = z
   .object({
@@ -441,6 +442,10 @@ export async function getInvoiceShareUrl(invoiceId: string): Promise<string> {
 
 export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceEntity> {
   const parsed = createInvoiceSchema.parse(input);
+  if (parsed.invoiceType === "EMI") throw new Error("Creating new EMI invoices has been retired.");
+  if (parsed.paymentSchedule?.arrangement === "INSTALMENTS" || (parsed.paymentSchedule?.instalments.length || 0) > 0) {
+    throw new Error("New EMI instalment schedules have been retired. Use the invoice due date and record actual payments normally.");
+  }
   const { supabase, rpcSupabase, session } = await requireAdminRpcSession();
 
   const [{ data: customer }, { data: agency }] = await Promise.all([
@@ -490,56 +495,14 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceE
     gstin: cusRow.gstin ? String(cusRow.gstin) : "",
   };
 
-  const computedItems = parsed.items.map((item) => {
-    const grossPaise = Math.round(item.ratePaise * item.quantity);
-    let lineDisc = 0;
-    if (item.discountType === "FLAT_RUPEE" && item.discountValue) {
-      lineDisc = Math.round(item.discountValue * 100);
-    } else if (item.discountType === "PERCENTAGE" && item.discountValue) {
-      if (item.discountValue > 100) {
-        throw new Error(`Line percentage discount cannot exceed 100% for "${item.description}".`);
-      }
-      lineDisc = Math.round((grossPaise * item.discountValue) / 100);
-    }
-    if (lineDisc > grossPaise) {
-      throw new Error(`Line discount exceeds gross amount for "${item.description}".`);
-    }
-    return {
-      ...item,
-      discountPaise: lineDisc,
-      amountPaise: grossPaise - lineDisc,
-    };
-  });
-  const subtotalPaise = computedItems.reduce((sum, i) => sum + i.amountPaise, 0);
-
-  let discountPaise = 0;
-  if (parsed.discountType === "FLAT_RUPEE" && parsed.discountValue) {
-    discountPaise = Math.round(parsed.discountValue * 100);
-  } else if (parsed.discountType === "PERCENTAGE" && parsed.discountValue) {
-    discountPaise = Math.round((subtotalPaise * parsed.discountValue) / 100);
-  }
-  discountPaise = Math.min(discountPaise, subtotalPaise);
-
-  const taxablePaise = subtotalPaise - discountPaise;
-
-  let cgstPaise = 0;
-  let sgstPaise = 0;
-  let igstPaise = 0;
-  let totalTaxPaise = 0;
-
-  if (parsed.gstEnabled) {
-    const rate = parsed.gstRatePercent ?? 18;
-    totalTaxPaise = Math.round((taxablePaise * rate) / 100);
-    if (parsed.gstType === "INTER_STATE") {
-      igstPaise = totalTaxPaise;
-    } else {
-      cgstPaise = Math.floor(totalTaxPaise / 2);
-      sgstPaise = totalTaxPaise - cgstPaise;
-    }
-  }
-
-  const totalPaise = taxablePaise + totalTaxPaise;
-
+  const { computedItems, subtotalPaise, discountPaise, cgstPaise, sgstPaise, igstPaise, totalTaxPaise, totalPaise } = calculateInvoiceAmounts(
+    parsed.items,
+    parsed.discountType || "NONE",
+    parsed.discountValue ?? 0,
+    parsed.gstEnabled,
+    parsed.gstType || "INTRA_STATE",
+    parsed.gstRatePercent ?? 18,
+  );
   const paymentSchedule = parsed.paymentSchedule;
   if (paymentSchedule) {
     if (parsed.isDraft) throw new Error("Payment schedules are created only when the invoice is issued.");
@@ -693,53 +656,14 @@ export async function updateDraftInvoice(
     throw new Error("Issued invoices cannot be edited directly; cancel and reissue instead.");
   }
 
-  const computedItems = parsed.items.map((item) => {
-    const grossPaise = Math.round(item.ratePaise * item.quantity);
-    let lineDisc = 0;
-    if (item.discountType === "FLAT_RUPEE" && item.discountValue) {
-      lineDisc = Math.round(item.discountValue * 100);
-    } else if (item.discountType === "PERCENTAGE" && item.discountValue) {
-      if (item.discountValue > 100) {
-        throw new Error(`Line percentage discount cannot exceed 100% for "${item.description}".`);
-      }
-      lineDisc = Math.round((grossPaise * item.discountValue) / 100);
-    }
-    if (lineDisc > grossPaise) {
-      throw new Error(`Line discount exceeds gross amount for "${item.description}".`);
-    }
-    return {
-      ...item,
-      discountPaise: lineDisc,
-      amountPaise: grossPaise - lineDisc,
-    };
-  });
-  const subtotalPaise = computedItems.reduce((sum, i) => sum + i.amountPaise, 0);
-
-  let discountPaise = 0;
-  if (parsed.discountType === "FLAT_RUPEE" && parsed.discountValue) {
-    discountPaise = Math.round(parsed.discountValue * 100);
-  } else if (parsed.discountType === "PERCENTAGE" && parsed.discountValue) {
-    discountPaise = Math.round((subtotalPaise * parsed.discountValue) / 100);
-  }
-  discountPaise = Math.min(discountPaise, subtotalPaise);
-
-  const taxablePaise = subtotalPaise - discountPaise;
-  let cgstPaise = 0;
-  let sgstPaise = 0;
-  let igstPaise = 0;
-  let totalTaxPaise = 0;
-  if (parsed.gstEnabled) {
-    const rate = parsed.gstRatePercent ?? 18;
-    totalTaxPaise = Math.round((taxablePaise * rate) / 100);
-    if (parsed.gstType === "INTER_STATE") {
-      igstPaise = totalTaxPaise;
-    } else {
-      cgstPaise = Math.floor(totalTaxPaise / 2);
-      sgstPaise = totalTaxPaise - cgstPaise;
-    }
-  }
-  const totalPaise = taxablePaise + totalTaxPaise;
-
+  const { computedItems, subtotalPaise, discountPaise, cgstPaise, sgstPaise, igstPaise, totalTaxPaise, totalPaise } = calculateInvoiceAmounts(
+    parsed.items,
+    parsed.discountType || "NONE",
+    parsed.discountValue ?? 0,
+    parsed.gstEnabled,
+    parsed.gstType || "INTRA_STATE",
+    parsed.gstRatePercent ?? 18,
+  );
   const { error: updErr } = await supabase
     .from("invoices")
     .update({

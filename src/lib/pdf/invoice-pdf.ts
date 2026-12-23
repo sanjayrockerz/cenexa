@@ -13,11 +13,9 @@ type InvoicePdfInput = InvoiceEntity & {
 const PAGE_W = 595.28;
 const PAGE_H = 841.89;
 const OUTER = 28;
-const BLUE = rgb(18 / 255, 75 / 255, 255 / 255);
 const NAVY = rgb(23 / 255, 33 / 255, 43 / 255);
 const GREY = rgb(99 / 255, 109 / 255, 121 / 255);
 const RULE = rgb(167 / 255, 176 / 255, 190 / 255);
-const PALE_BLUE = rgb(229 / 255, 237 / 255, 255 / 255);
 const WHITE = rgb(1, 1, 1);
 
 function textValue(value: unknown): string {
@@ -93,7 +91,7 @@ export async function generateInvoicePdf(raw: InvoicePdfInput, logoBytes?: Uint8
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   const logo = await pdf.embedPng(logoBytes);
-  const logoScale = Math.min(142 / logo.width, 42 / logo.height);
+  const logoScale = Math.min(150 / logo.width, 48 / logo.height);
   const logoWidth = logo.width * logoScale;
   const logoHeight = logo.height * logoScale;
 
@@ -107,11 +105,11 @@ export async function generateInvoicePdf(raw: InvoicePdfInput, logoBytes?: Uint8
   const gstin = textValue(customer.gstin || invoice.customerGstin);
   const supply = stateNameFromGstin(gstin);
   const isDraft = invoice.status === "DRAFT";
-  const title = isDraft ? "DRAFT INVOICE" : invoice.invoiceType === "ADVANCE_INVOICE" ? "ADVANCE DOCUMENT" : invoice.gstEnabled ? "TAX INVOICE" : "INVOICE";
+  const title = invoice.invoiceType === "ADVANCE_INVOICE" ? "ADVANCE INVOICE" : isDraft ? "DRAFT TAX INVOICE" : "TAX INVOICE";
   const x = OUTER;
   const width = PAGE_W - OUTER * 2;
   const right = x + width;
-  const companyW = 294;
+  const companyW = 310;
   const metaW = width - companyW;
   const col = [26, 282, 85, 42, 90];
   const tableBottom = 150;
@@ -133,7 +131,7 @@ export async function generateInvoicePdf(raw: InvoicePdfInput, logoBytes?: Uint8
     rect(page, x + 7, top, width - 14, titleH, WHITE);
     const label = continued ? `${title} - CONTINUED` : title;
     const titleSize = 12;
-    page.drawText(label, { x: x + 7 + (width - 14 - bold.widthOfTextAtSize(label, titleSize)) / 2, y: top - 18, size: titleSize, font: bold, color: BLUE });
+    page.drawText(label, { x: x + 7 + (width - 14 - bold.widthOfTextAtSize(label, titleSize)) / 2, y: top - 18, size: titleSize, font: bold, color: NAVY });
     page.drawText("ORIGINAL FOR RECIPIENT", { x: right - 115, y: top - 17, size: 6.8, font: regular, color: GREY });
     const blockTop = top - titleH;
     const headerH = continued ? 54 : 116;
@@ -190,7 +188,7 @@ export async function generateInvoicePdf(raw: InvoicePdfInput, logoBytes?: Uint8
     const headerHeight = 23;
     const tx = x + 7;
     const tableW = width - 14;
-    rect(page, tx, tableTop, tableW, headerHeight, PALE_BLUE);
+    rect(page, tx, tableTop, tableW, headerHeight, WHITE);
     const labels = ["#", "Service Description", "Rate", "Qty", "Amount"];
     let cx = tx;
     labels.forEach((label, i) => {
@@ -250,6 +248,11 @@ export async function generateInvoicePdf(raw: InvoicePdfInput, logoBytes?: Uint8
     }
   }
   totalRows.push(["Total", money(invoice.totalPaise), true]);
+  const paid = Math.max(0, Number(invoice.paidPaise || 0));
+  const advanceApplied = Math.max(0, Number(invoice.advanceAppliedPaise || 0));
+  if (advanceApplied > 0) totalRows.push(["Advance applied", money(advanceApplied)]);
+  totalRows.push(["Amount received", money(paid)]);
+  totalRows.push(["Outstanding", money(Math.max(0, Number(invoice.balancePaise || 0))), true]);
   const bankLines = [
     textValue(company.bankAccountHolder) ? `Account Name: ${textValue(company.bankAccountHolder)}` : "",
     textValue(company.bankName) ? `Bank: ${textValue(company.bankName)}` : "",
@@ -259,7 +262,7 @@ export async function generateInvoicePdf(raw: InvoicePdfInput, logoBytes?: Uint8
   ].filter(Boolean);
   const detailsHeight = (111 + (bankLines.length > 0 ? 81 : 0)) + totalRows.length * 14;
   if (table.y - detailsHeight < 75) { page = pdf.addPage([PAGE_W, PAGE_H]); pages.push(page); drawOuter(page); table = drawTop(page, true); serviceTableStartY = table.y; }
-  const minServiceBodyHeight = 170;
+  const minServiceBodyHeight = 150;
   const currentServiceBodyHeight = serviceTableStartY - table.y;
   if (currentServiceBodyHeight < minServiceBodyHeight && table.y - minServiceBodyHeight > detailsHeight + 75) {
     const emptyHeight = minServiceBodyHeight - currentServiceBodyHeight;
@@ -283,7 +286,7 @@ export async function generateInvoicePdf(raw: InvoicePdfInput, logoBytes?: Uint8
     const size = isTotal ? 9.5 : 7.4;
     page.drawText(label, { x: summaryX + 5, y: sy - size, size, font, color: isTotal ? NAVY : GREY });
     const amountWidth = font.widthOfTextAtSize(value, size);
-    page.drawText(value, { x: table.tableX + table.tableW - amountWidth - 7, y: sy - size, size, font, color: isTotal ? BLUE : NAVY });
+    page.drawText(value, { x: table.tableX + table.tableW - amountWidth - 7, y: sy - size, size, font, color: NAVY });
     sy -= isTotal ? 18 : 14;
   });
   y = totalTop - sumHeight;
@@ -313,10 +316,9 @@ export async function generateInvoicePdf(raw: InvoicePdfInput, logoBytes?: Uint8
   rect(page, bankX, y, payW, paymentH, WHITE);
   rect(page, bankX + payW, y, table.tableW - payW, paymentH, WHITE);
   page.drawText("Payment Details", { x: bankX + 8, y: y - 15, size: 7.8, font: bold, color: NAVY });
-  const paid = Math.max(0, Number(invoice.paidPaise || 0));
   const paymentStatus = invoice.balancePaise <= 0 ? "Fully paid" : paid > 0 ? "Partially paid" : "Unpaid";
   page.drawText(`Status: ${paymentStatus}`, { x: bankX + 8, y: y - 29, size: 7.2, font: regular, color: NAVY });
-  page.drawText(`Amount received: ${money(paid)}`, { x: bankX + 8, y: y - 42, size: 7.2, font: regular, color: NAVY });
+  if (invoice.paymentMode) page.drawText(`Method: ${textValue(invoice.paymentMode)}`, { x: bankX + 8, y: y - 42, size: 7.2, font: regular, color: NAVY });
   page.drawText("Terms and Conditions", { x: bankX + payW + 8, y: y - 15, size: 7.8, font: bold, color: NAVY });
   const terms = textValue(invoice.termsAndConditions || invoice.paymentTerms || invoice.notes);
   if (terms) {
