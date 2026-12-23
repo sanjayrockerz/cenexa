@@ -4,7 +4,6 @@ import type { ReferralPartnerEntity } from "@/types/admin";
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
 import { aggregateReferralMonthlyActivity, type ReferralMonthlySummary } from "@/lib/admin-controls/referral-monthly";
-import { generateNextCode } from "./code-seq";
 import { z } from "zod";
 import { toBusinessTimestampBounds } from "@/lib/admin-controls/date-range";
 
@@ -177,75 +176,9 @@ export async function createReferralPartner(input: {
   earnedPaise?: number;
   idempotencyKey?: string;
 }): Promise<ExtendedReferralPartnerEntity> {
-  const { supabase } = await requireAdminSession();
-  if (!input.partnerName.trim()) throw new Error("Referral partner name is required.");
-  if (!input.referredCustomerId) {
-    throw new Error("Select the existing referred customer so eligible receipts can be attributed.");
-  }
-  if (!Number.isFinite(input.commissionValue) || input.commissionValue <= 0) {
-    throw new Error("Commission value must be greater than zero.");
-  }
-  if (input.commissionType === "PERCENTAGE" && input.commissionValue > 100) {
-    throw new Error("Percentage commission cannot exceed 100%.");
-  }
-  if (input.policyType === "CAPPED" && (!input.capPaise || input.capPaise <= 0)) {
-    throw new Error("A positive cap is required for capped commission policies.");
-  }
-  if (input.idempotencyKey) {
-    const { data: existing } = await supabase.from("referral_partners").select("id")
-      .eq("idempotency_key", input.idempotencyKey).maybeSingle();
-    if (existing) {
-      const list = await getReferralPartners();
-      const replay = list.find((partner) => partner.id === String((existing as { id: string }).id));
-      if (replay) return replay;
-      throw new Error("Referral partner was saved, but could not be reloaded. Refresh before retrying.");
-    }
-  }
-  const partnerCode = await generateNextCode(supabase, "referral_partners", "partner_code", "REF-");
-  const initialEarned = input.earnedPaise ?? 0;
-
-  const { data, error } = await supabase
-    .from("referral_partners")
-    .insert({
-      partner_code: partnerCode,
-      partner_name: input.partnerName.trim(),
-      contact_phone: input.contactPhone?.trim() || null,
-      contact_email: input.contactEmail?.trim() || null,
-      referrer_customer_id: input.referrerCustomerId || null,
-      referred_customer_id: input.referredCustomerId || null,
-      referred_customer_name: input.referredCustomerName?.trim() || "Customer",
-      commission_type: input.commissionType,
-      commission_value: input.commissionValue,
-      policy_type: input.policyType || "FIRST_ORDER",
-      cap_paise: input.capPaise ?? null,
-      effective_from: input.effectiveFrom || null,
-      effective_to: input.effectiveTo || null,
-      earned_paise: initialEarned,
-      paid_paise: 0,
-      balance_paise: initialEarned,
-      status: "ACTIVE",
-      idempotency_key: input.idempotencyKey || null,
-    } as never)
-    .select("*")
-    .single();
-
-  if (error || !data) {
-    if (error?.code === "23505" && input.idempotencyKey) {
-      const { data: existing } = await supabase.from("referral_partners").select("id")
-        .eq("idempotency_key", input.idempotencyKey).maybeSingle();
-      if (existing) {
-        const list = await getReferralPartners();
-        const replay = list.find((partner) => partner.id === String((existing as { id: string }).id));
-        if (replay) return replay;
-      }
-    }
-    throw new Error(error?.message || "Failed to create referral partner.");
-  }
-
-  const id = String((data as { id: string }).id);
-  await recordAudit({ action: "CREATE_REFERRAL_PARTNER", entityType: "REFERRAL", entityId: id });
-  const list = await getReferralPartners();
-  return list.find((p) => p.id === id)!;
+  await requireAdminSession();
+  void input;
+  throw new Error("New referral arrangements are retired. Select Referral as the customer's acquisition source instead.");
 }
 
 export async function getReferralCommissionEvents(options?: { dateFrom?: string; dateTo?: string }): Promise<ReferralCommissionEvent[]> {

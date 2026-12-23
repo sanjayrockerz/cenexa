@@ -1,4 +1,4 @@
-export type AdminDatePreset = "ALL" | "TODAY" | "THIS_WEEK" | "THIS_MONTH" | "THIS_QUARTER" | "THIS_YEAR" | "CUSTOM";
+export type AdminDatePreset = "ALL" | "TODAY" | "THIS_WEEK" | "THIS_MONTH" | "LAST_MONTH" | "LAST_3_MONTHS" | "LAST_6_MONTHS" | "THIS_QUARTER" | "THIS_YEAR" | "CUSTOM";
 
 export interface AdminDateRange {
   from?: string;
@@ -55,6 +55,16 @@ export function normalizeAdminDateRange(
     const [year, month] = today.split("-").map(Number);
     const monthEnd = new Date(Date.UTC(year, month, 0));
     return { from: `${today.slice(0, 7)}-01`, to: dateKey({ year: monthEnd.getUTCFullYear(), month: monthEnd.getUTCMonth() + 1, day: monthEnd.getUTCDate() }) };
+  }
+  if (preset === "LAST_MONTH" || preset === "LAST_3_MONTHS" || preset === "LAST_6_MONTHS") {
+    const [year, month] = today.split("-").map(Number);
+    if (preset === "LAST_MONTH") {
+      const start = new Date(Date.UTC(year, month - 2, 1));
+      const end = new Date(Date.UTC(year, month - 1, 0));
+      return { from: dateKey({ year: start.getUTCFullYear(), month: start.getUTCMonth() + 1, day: 1 }), to: dateKey({ year: end.getUTCFullYear(), month: end.getUTCMonth() + 1, day: end.getUTCDate() }) };
+    }
+    const start = new Date(Date.UTC(year, month - (preset === "LAST_3_MONTHS" ? 3 : 6), 1));
+    return { from: dateKey({ year: start.getUTCFullYear(), month: start.getUTCMonth() + 1, day: 1 }), to: today };
   }
 
   if (preset === "THIS_QUARTER") {

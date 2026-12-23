@@ -98,6 +98,14 @@
 .admin-form-field { min-width: 0; }
 .admin-form-field > label { display: block; margin-bottom: 6px; }
 .admin-form-field :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) { width: 100%; border-radius: 9px; }
+.admin-field--compact { width: 88px !important; max-width: 100%; }
+.admin-field--small { width: 120px !important; max-width: 100%; }
+.admin-field--medium { width: 200px !important; max-width: 100%; }
+.admin-field--large { width: min(320px, 100%) !important; max-width: 100%; }
+.admin-field--flexible { width: auto !important; min-width: 0; flex: 1 1 240px; }
+.admin-field--full { width: 100% !important; }
+.admin-field--numeric { text-align: right; font-variant-numeric: tabular-nums; }
+.admin-root input[inputmode="numeric"] { width: 96px; max-width: 100%; text-align: right; font-variant-numeric: tabular-nums; }
 
 @media (min-width: 768px) { .admin-canvas--module { padding: var(--space-6); } }
 @media (max-width: 1023px) { .admin-module-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -114,6 +122,8 @@
   .admin-dialog__panel { max-height: calc(100dvh - 16px); border-radius: 14px; }
   .admin-dialog__header, .admin-dialog__footer, .admin-dialog__body { padding: var(--space-4); }
   .admin-form-span { grid-column: auto; }
+  .admin-form-field :is(.admin-field--compact, .admin-field--small, .admin-field--medium, .admin-field--large) { width: 100% !important; }
+  .admin-root input[inputmode="numeric"] { width: min(100%, 180px); }
   .admin-dialog__body .grid-cols-2, .admin-dialog__body .grid-cols-3 { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) {

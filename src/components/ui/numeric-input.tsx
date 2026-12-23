@@ -6,6 +6,7 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "value" | "onC
   value: number;
   onValueChange: (value: number) => void;
   integerOnly?: boolean;
+  fieldSize?: "compact" | "small" | "medium" | "large" | "flexible" | "full";
 };
 
 export function normalizeNumericDraft(raw: string, integerOnly = false): string | null {
@@ -15,9 +16,10 @@ export function normalizeNumericDraft(raw: string, integerOnly = false): string 
 }
 
 /** Keeps an editable text buffer so clearing a controlled number never writes 0 back per keystroke. */
-export function NumericInput({ value, onValueChange, integerOnly = false, ...props }: Props) {
+export function NumericInput({ value, onValueChange, integerOnly = false, fieldSize, className, ...props }: Props) {
   const [draft, setDraft] = useState(String(value ?? ""));
   const [focused, setFocused] = useState(false);
+  const resolvedFieldSize = fieldSize || (integerOnly ? "compact" : "medium");
 
   useEffect(() => {
     if (!focused) setDraft(String(value ?? ""));
@@ -26,6 +28,7 @@ export function NumericInput({ value, onValueChange, integerOnly = false, ...pro
   return (
     <input
       {...props}
+      className={`admin-field--${resolvedFieldSize} admin-field--numeric ${className || ""}`.trim()}
       type="text"
       inputMode={integerOnly ? "numeric" : "decimal"}
       value={draft}

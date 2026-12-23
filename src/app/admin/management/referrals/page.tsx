@@ -4,19 +4,17 @@ import { AdminDialog } from "@/components/admin/admin-dialog";
 
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
-import { formatPaise, rupeesToPaise, ReferralPartnerEntity, CustomerEntity } from "@/types/admin";
+import { formatPaise, rupeesToPaise, ReferralPartnerEntity } from "@/types/admin";
 import {
   getReferralPartners,
   getReferralPartnerPage,
   getReferralPartnersForExport,
-  createReferralPartner,
   recordReferralPayout,
   getReferralMonthlySummary,
 } from "@/lib/data/referrals";
 import type { ReferralMonthlySummary } from "@/lib/admin-controls/referral-monthly";
-import { getCustomers } from "@/lib/data/customers";
 import { NumericInput } from "@/components/ui/numeric-input";
-import { Plus, X, HandCoins, Users, TrendingUp, Wallet, Clock3 } from "lucide-react";
+import { X, HandCoins, Users, TrendingUp, Wallet, Clock3 } from "lucide-react";
 import { orderPaymentMethods } from "@/lib/admin-controls/payment-methods";
 import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
 import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
@@ -80,7 +78,6 @@ export default function ReferralsPage() {
   const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState("");
   const listRequest = useRef(0);
-  const [customers, setCustomers] = useState<CustomerEntity[]>([]);
   const [loading, setLoading] = useState(true);
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [summaryError, setSummaryError] = useState("");
@@ -109,19 +106,6 @@ export default function ReferralsPage() {
   useEffect(() => { const timer = window.setTimeout(() => setDebouncedQuery(query), 300); return () => window.clearTimeout(timer); }, [query]);
   useEffect(() => { void fetchPartnerPage(); return () => { listRequest.current += 1; }; }, [fetchPartnerPage]);
 
-  // Add Partner Modal
-  const [isAddPartnerOpen, setIsAddPartnerOpen] = useState(false);
-  const [partnerName, setPartnerName] = useState("");
-  const [partnerPhone, setPartnerPhone] = useState("");
-  const [partnerEmail, setPartnerEmail] = useState("");
-  const [referrerCustomerId, setReferrerCustomerId] = useState("");
-  const [referredClient, setReferredClient] = useState("");
-  const [referredCustomerId, setReferredCustomerId] = useState("");
-  const [commissionType, setCommissionType] = useState<"PERCENTAGE" | "FLAT">("PERCENTAGE");
-  const [commissionVal, setCommissionVal] = useState(10);
-  const [policyType, setPolicyType] = useState<"FIRST_ORDER" | "RECURRING" | "CAPPED">("FIRST_ORDER");
-  const [capRupees, setCapRupees] = useState(50000);
-
   // Record Payout Modal
   const [isPayoutOpen, setIsPayoutOpen] = useState(false);
   const [selectedPartnerId, setSelectedPartnerId] = useState("");
@@ -131,9 +115,6 @@ export default function ReferralsPage() {
   const payoutRequestKey = useRef<string | null>(null);
   const pendingPayout = useRef<Parameters<typeof recordReferralPayout> | null>(null);
   const [payoutRequestStarted, setPayoutRequestStarted] = useState(false);
-  const partnerRequestKey = useRef<string | null>(null);
-  const pendingPartner = useRef<Parameters<typeof createReferralPartner>[0] | null>(null);
-  const [partnerRequestStarted, setPartnerRequestStarted] = useState(false);
 
   const loadMonthlyActivity = useCallback(async () => {
     setSummaryLoading(true);
@@ -151,12 +132,8 @@ export default function ReferralsPage() {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [data, customerResult] = await Promise.all([
-        withTimeout(getReferralPartners(), "Referral partners"),
-        withTimeout(getCustomers({ status: "ACTIVE", limit: 100 }), "Customer list"),
-      ]);
+      const data = await withTimeout(getReferralPartners(), "Legacy referral liabilities");
       setPartners(data);
-      setCustomers(customerResult.customers);
       setActionError(null);
       void loadMonthlyActivity();
       return data;
@@ -183,61 +160,6 @@ export default function ReferralsPage() {
       setActionError(error instanceof Error ? error.message : "Could not load referral payout details.");
     });
   }, [loadData]);
-
-  const handleCreatePartner = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (saving) return;
-    setSaving(true);
-    setActionError(null);
-    try {
-      const payload: Parameters<typeof createReferralPartner>[0] = pendingPartner.current || {
-        partnerName,
-        contactPhone: partnerPhone,
-        contactEmail: partnerEmail,
-        referrerCustomerId: referrerCustomerId || undefined,
-        referredCustomerId: referredCustomerId || undefined,
-        referredCustomerName: referredClient,
-        commissionType,
-        commissionValue: commissionVal,
-        policyType,
-        capPaise: policyType === "CAPPED" ? rupeesToPaise(capRupees) : undefined,
-        idempotencyKey: partnerRequestKey.current || (partnerRequestKey.current = crypto.randomUUID()),
-      };
-      pendingPartner.current = payload;
-      setPartnerRequestStarted(true);
-      const created = await createReferralPartner(payload);
-      partnerRequestKey.current = null;
-      pendingPartner.current = null;
-      setPartnerRequestStarted(false);
-      setPartners((current) => [created, ...current]);
-      void fetchPartnerPage();
-      setIsAddPartnerOpen(false);
-      setPartnerName("");
-      setPartnerPhone("");
-      setPartnerEmail("");
-      setReferrerCustomerId("");
-      setReferredClient("");
-      setReferredCustomerId("");
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Could not save referral partner.");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const startSeparatePartner = () => {
-    if (saving || !window.confirm("Check referral partners and audit history first. The previous request may already have been recorded. Start a separate partner anyway?")) return;
-    pendingPartner.current = null;
-    partnerRequestKey.current = null;
-    setPartnerRequestStarted(false);
-    setPartnerName("");
-    setPartnerPhone("");
-    setPartnerEmail("");
-    setReferredClient("");
-    setReferredCustomerId("");
-    setReferrerCustomerId("");
-    setActionError(null);
-  };
 
   const handleRecordPayout = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -291,12 +213,11 @@ export default function ReferralsPage() {
 
   return (
     <AdminModulePage
-      title="Referrals"
-      description="Manage partners, commissions and payouts."
+      title="Legacy Referral Liabilities"
+      description="Review preserved referral balances and record settlement of existing obligations."
       badge="MANAGEMENT / REFERRALS"
       headerActions={<>
-        <button type="button" onClick={() => setIsPayoutOpen(true)} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"><HandCoins size={14} className="text-emerald-600" />Record Payout</button>
-        <button type="button" onClick={() => setIsAddPartnerOpen(true)} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#124BFF] px-3 font-bold text-xs text-white hover:bg-blue-700"><Plus size={14} />Add Partner</button>
+        <button type="button" disabled={totalBalancePaise <= 0} onClick={() => setIsPayoutOpen(true)} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"><HandCoins size={14} className="text-emerald-600" />Settle Legacy Balance</button>
       </>}
       stats={[
         { label: "Active Partners", value: loading ? "—" : String(partners.filter((partner) => partner.status === "ACTIVE").length), tone: "blue" as const, icon: <Users size={18} /> },
@@ -357,13 +278,7 @@ export default function ReferralsPage() {
                     <td colSpan={9} className="py-10 text-center space-y-3">
                       <p className="text-slate-500">{listError ? "Referral partners could not be loaded." : "No referral partners match the current filters."}</p>
                       <div>
-                        <button
-                          type="button"
-                          onClick={() => setIsAddPartnerOpen(true)}
-                          className="px-4 py-2 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-sm"
-                        >
-                          + Register First Partner
-                        </button>
+                        <p className="text-xs text-slate-500">Existing referral obligation records are preserved here. No new partner arrangements are created.</p>
                       </div>
                     </td>
                   </tr>
@@ -431,175 +346,6 @@ export default function ReferralsPage() {
         </div>
         <div className="flex items-center justify-between text-xs text-slate-600"><span>{listLoading || listError || searchPending ? "Loading partners" : `${total} matching partners · Page ${page} of ${totalPages}`}</span><div className="flex gap-2"><button type="button" disabled={page <= 1 || listLoading || searchPending} onClick={() => setPage((current) => current - 1)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 disabled:opacity-40">Previous</button><button type="button" disabled={page >= totalPages || listLoading || searchPending} onClick={() => setPage((current) => current + 1)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 disabled:opacity-40">Next</button></div></div>
       </div>
-
-      {/* Add Partner Modal */}
-      {isAddPartnerOpen && (
-        <AdminDialog open onClose={() => { if (!saving) setIsAddPartnerOpen(false); }} size="large" label="Add referral partner">
-            <div className="admin-dialog__header">
-              <h3 className="font-bold text-base text-[#0B1F40]">Add Referral Partner</h3>
-              <button
-                type="button"
-                onClick={() => setIsAddPartnerOpen(false)}
-                disabled={saving}
-                aria-label="Close referral partner form"
-                className="grid h-9 w-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreatePartner} className="admin-dialog__form">
-              <div className="admin-dialog__body space-y-3.5 text-xs">
-              {actionError && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-rose-700">{actionError}</p>}
-              {partnerRequestStarted && <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">The previous request may have completed. Its details are locked; retry the same request or check partners and audit history before starting another.<button type="button" disabled={saving} onClick={startSeparatePartner} className="ml-2 font-bold underline">Start a separate partner</button></div>}
-              <fieldset disabled={partnerRequestStarted} className="space-y-3.5">
-              <div>
-                <label className="block text-slate-600 font-semibold mb-1">Partner Full Name *</label>
-                <input
-                  type="text"
-                  required
-                  value={partnerName}
-                  onChange={(e) => setPartnerName(e.target.value)}
-                  placeholder="e.g. Arun Kumar (ABC Tech)"
-                  className="w-full h-9 rounded-lg border border-slate-200 px-3"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-600 font-semibold mb-1">Phone Number</label>
-                  <input
-                    type="tel"
-                    value={partnerPhone}
-                    onChange={(e) => setPartnerPhone(e.target.value)}
-                    placeholder="+91 98450 00000"
-                    className="w-full h-9 rounded-lg border border-slate-200 px-3 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-slate-600 font-semibold mb-1">Email Address</label>
-                  <input
-                    type="email"
-                    value={partnerEmail}
-                    onChange={(e) => setPartnerEmail(e.target.value)}
-                    placeholder="partner@agency.com"
-                    className="w-full h-9 rounded-lg border border-slate-200 px-3"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-slate-600 font-semibold mb-1">Referred Client / Business *</label>
-                <select
-                  required
-                  value={referredCustomerId}
-                  onChange={(e) => {
-                    const customer = customers.find((item) => item.id === e.target.value);
-                    setReferredCustomerId(e.target.value);
-                    setReferredClient(customer?.companyName || "");
-                  }}
-                  className="w-full h-9 rounded-lg border border-slate-200 px-3 bg-white"
-                >
-                  <option value="">Select an existing customer</option>
-                  {customers.map((customer) => (
-                    <option key={customer.id} value={customer.id}>
-                      {customer.code} — {customer.companyName}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-slate-600 font-semibold mb-1">Referrer customer relationship (optional)</label>
-                <select
-                  value={referrerCustomerId}
-                  onChange={(e) => setReferrerCustomerId(e.target.value)}
-                  className="w-full h-9 rounded-lg border border-slate-200 px-3 bg-white"
-                >
-                  <option value="">External referrer / no customer account</option>
-                  {customers.map((customer) => (
-                    <option key={customer.id} value={customer.id}>
-                      {customer.code} — {customer.companyName}
-                    </option>
-                  ))}
-                </select>
-                <p className="mt-1 text-[10px] text-slate-400">External people remain valid partners; this only links an existing customer when applicable.</p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-600 font-semibold mb-1">Commission Policy</label>
-                  <select
-                    value={policyType}
-                    onChange={(e) => setPolicyType(e.target.value as "FIRST_ORDER" | "RECURRING" | "CAPPED")}
-                    className="w-full h-9 rounded-lg border border-slate-200 px-2.5 bg-white"
-                  >
-                    <option value="FIRST_ORDER">First order</option>
-                    <option value="RECURRING">Recurring receipts</option>
-                    <option value="CAPPED">Recurring with cap</option>
-                  </select>
-                </div>
-                {policyType === "CAPPED" && (
-                  <div>
-                    <label className="block text-slate-600 font-semibold mb-1">Commission Cap (₹)</label>
-                    <NumericInput
-                      min={1}
-                      value={capRupees}
-                      onValueChange={setCapRupees}
-                      className="w-full h-9 rounded-lg border border-slate-200 px-3 text-right"
-                    />
-                  </div>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-600 font-semibold mb-1">Commission Type</label>
-                  <select
-                    value={commissionType}
-                    onChange={(e) => setCommissionType(e.target.value as "PERCENTAGE" | "FLAT")}
-                    className="w-full h-9 rounded-lg border border-slate-200 px-2.5 bg-white"
-                  >
-                    <option value="PERCENTAGE">Percentage (%)</option>
-                    <option value="FLAT">Flat Rupee (₹)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-slate-600 font-semibold mb-1">
-                    {commissionType === "PERCENTAGE" ? "Percentage Rate (%)" : "Flat Amount (₹)"}
-                  </label>
-                  <NumericInput
-                    min={1}
-                    max={commissionType === "PERCENTAGE" ? 100 : undefined}
-                    value={commissionVal}
-                    onValueChange={setCommissionVal}
-                    className="w-full h-9 rounded-lg border border-slate-200 px-3 text-right"
-                  />
-                </div>
-              </div>
-
-              </fieldset>
-              </div>
-              <div className="admin-dialog__footer">
-                <button
-                  type="button"
-                  onClick={() => setIsAddPartnerOpen(false)}
-                  disabled={saving}
-                  className="px-4 py-2 rounded-lg border border-slate-200 text-slate-600 font-semibold hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="px-5 py-2 rounded-lg bg-[#124BFF] hover:bg-blue-700 text-white font-bold shadow-2xs"
-                >
-                  {saving ? "Saving…" : partnerRequestStarted ? "Retry saving" : "Save Partner"}
-                </button>
-              </div>
-            </form>
-        </AdminDialog>
-      )}
 
       {/* Record Payout Modal */}
       {isPayoutOpen && (

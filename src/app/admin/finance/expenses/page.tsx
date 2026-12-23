@@ -458,6 +458,7 @@ export default function ExpensesPage() {
                   <div>
                     <label className="block font-semibold text-blue-900 mb-1">Web Dev Share (%)</label>
                     <NumericInput
+                      fieldSize="compact"
                       min={0}
                       max={100}
                       value={webDevPercent}
@@ -471,6 +472,7 @@ export default function ExpensesPage() {
                   <div>
                     <label className="block font-semibold text-blue-900 mb-1">Digital Mkt Share (%)</label>
                     <NumericInput
+                      fieldSize="compact"
                       min={0}
                       max={100}
                       value={digitalMktPercent}

@@ -542,6 +542,7 @@ export function CreateInvoiceModal({
                     {discountType === "FLAT_RUPEE" ? "Discount in ₹:" : "Discount in %:"}
                   </span>
                   <NumericInput
+                    fieldSize={discountType === "PERCENTAGE" ? "compact" : "medium"}
                     min={0}
                     max={discountType === "PERCENTAGE" ? 100 : undefined}
                     value={discountValue}

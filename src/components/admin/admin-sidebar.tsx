@@ -70,6 +70,7 @@ const NAV_SECTIONS: NavSection[] = [
       { label: "Expenses", href: "/admin/finance/expenses", icon: Receipt },
       { label: "Payroll Ledger", href: "/admin/finance/payroll", icon: UserCheck },
       { label: "Analytics & Reports", href: "/admin/finance/reports", icon: BarChart3 },
+      { label: "Customer Acquisition", href: "/admin/finance/reports/acquisition", icon: BarChart3 },
     ],
   },
   {
@@ -77,7 +78,7 @@ const NAV_SECTIONS: NavSection[] = [
     items: [
       { label: "Workers & Payroll", href: "/admin/management/workers", icon: UserCheck },
       { label: "Ownership", href: "/admin/management/ownership", icon: UserCheck },
-      { label: "Referrals", href: "/admin/management/referrals", icon: Share2 },
+      { label: "Legacy Referral Liabilities", href: "/admin/management/referrals", icon: Share2 },
       { label: "Internships", href: "/admin/management/internships", icon: GraduationCap },
     ],
   },

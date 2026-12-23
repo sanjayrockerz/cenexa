@@ -654,8 +654,8 @@ export default function NewInvoiceWorkspacePage() {
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">Services</h3>
             </div>
 
-            <div className="border border-slate-200/90 rounded-xl overflow-hidden">
-              <table className="w-full text-xs text-left">
+            <div className="overflow-x-auto rounded-xl border border-slate-200/90">
+              <table className="w-full min-w-[620px] text-xs text-left">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold">
                   <tr>
                     <th className="py-2.5 px-3">Service description</th>
@@ -686,7 +686,8 @@ export default function NewInvoiceWorkspacePage() {
                           integerOnly
                           value={item.quantity}
                           onValueChange={(value) => handleItemChange(item.id, "quantity", value)}
-                          className="w-full h-8 px-2 text-center rounded-lg border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-[#124BFF]"
+                          aria-label={`Quantity for ${item.description || "service item"}`}
+                          className="admin-field--compact h-10 px-2 text-right rounded-lg border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-[#124BFF]"
                         />
                       </td>
                       <td className="p-2">
@@ -694,7 +695,8 @@ export default function NewInvoiceWorkspacePage() {
                           min="0"
                           value={item.rate}
                           onValueChange={(value) => handleItemChange(item.id, "rate", value)}
-                          className="w-full h-8 px-2 rounded-lg border border-slate-200 text-xs text-slate-800 font-mono text-right focus:outline-none focus:border-[#124BFF]"
+                          aria-label={`Rate for ${item.description || "service item"}`}
+                          className="admin-field--medium h-10 px-2 rounded-lg border border-slate-200 text-xs text-slate-800 font-mono text-right focus:outline-none focus:border-[#124BFF]"
                         />
                       </td>
                       <td className="p-2 text-right font-mono font-bold text-slate-800">
@@ -751,7 +753,7 @@ export default function NewInvoiceWorkspacePage() {
                     value={discountValue}
                     onValueChange={setDiscountValue}
                     placeholder="Value"
-                    className="w-20 h-8 px-2 rounded-lg border border-slate-200 text-xs text-right font-mono"
+                    className="admin-field--small h-10 px-2 rounded-lg border border-slate-200 text-xs text-right font-mono"
                   />
                 )}
                 <span className="font-mono font-bold text-slate-800 w-24 shrink-0 text-right">
@@ -780,7 +782,7 @@ export default function NewInvoiceWorkspacePage() {
                     value={gstRatePercent}
                     onValueChange={setGstRatePercent}
                     aria-label="GST rate percent"
-                    className="w-16 h-8 px-2 rounded-lg border border-slate-200 text-xs text-right font-mono"
+                    className="admin-field--compact h-10 px-2 rounded-lg border border-slate-200 text-xs text-right font-mono"
                   />
                 )}
                 <span className="font-mono font-bold text-slate-800 w-24 shrink-0 text-right">
@@ -938,7 +940,7 @@ export default function NewInvoiceWorkspacePage() {
             </button>
           </div>
           {!hasConfiguredBankDetails && (
-            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-4 text-amber-900">Sample bank values are shown in this unissued preview only. Invoice issuance remains available. Customer documents use saved company details and omit bank details until the owner configures them.</p>
+            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-4 text-amber-900">Payment details are omitted from this preview until configured in Company Profile.</p>
           )}
 
           {/* High-Fidelity A4 Document Card */}

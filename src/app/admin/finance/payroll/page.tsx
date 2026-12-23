@@ -615,6 +615,7 @@ export default function PayrollPage() {
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Inc %</label>
                   <NumericInput
+                    fieldSize="compact"
                     min={0}
                     max={100}
                     step="0.5"

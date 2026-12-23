@@ -82,6 +82,7 @@ export async function getCustomers(options?: {
   search?: string;
   query?: string;
   division?: "WEB_DEV" | "DIGITAL_MKT" | "ALL" | "COMBINED";
+  acquisitionSource?: string;
   status?: "ACTIVE" | "INACTIVE" | "ARCHIVED" | "ALL";
   sortField?: string;
   sortOrder?: "asc" | "desc";
@@ -118,6 +119,9 @@ export async function getCustomers(options?: {
 
   if (options?.status && options.status !== "ALL") {
     query = query.eq("status", options.status);
+  }
+  if (options?.acquisitionSource && options.acquisitionSource !== "ALL") {
+    query = query.eq("acquisition_source", options.acquisitionSource);
   }
   if (divisionCustomerIds) query = query.in("id", divisionCustomerIds);
   const dateBounds = toBusinessTimestampBounds({ from: options?.dateFrom, to: options?.dateTo });
@@ -186,6 +190,7 @@ export async function getCustomersForExport(options: {
   query?: string;
   division?: "WEB_DEV" | "DIGITAL_MKT" | "COMBINED";
   status?: "ACTIVE" | "INACTIVE" | "ARCHIVED" | "ALL";
+  acquisitionSource?: string;
   dateFrom?: string;
   dateTo?: string;
 }): Promise<CustomerEntity[]> {
@@ -271,46 +276,8 @@ export async function createCustomer(
 
   const primaryDivision = parsed.data.businessDivisions[0];
 
-  if (parsed.data.acquisitionSource === "REFERRAL") {
-    const rpcClient = supabase as unknown as {
-      rpc: (functionName: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
-    };
-    const { data: customerId, error: referralError } = await rpcClient.rpc("create_customer_with_referral_atomic", {
-      p_company_name: parsed.data.companyName,
-      p_contact_person: parsed.data.contactPerson,
-      p_phone: parsed.data.phone,
-      p_email: parsed.data.email || null,
-      p_billing_address: parsed.data.billingAddress,
-      p_gstin: parsed.data.gstin || null,
-      p_business_divisions: parsed.data.businessDivisions,
-      p_notes: parsed.data.notes || null,
-      p_acquisition_source: parsed.data.acquisitionSource,
-      p_referrer_customer_id: parsed.data.referrerCustomerId || null,
-      p_existing_partner_id: parsed.data.referralPartnerId || null,
-      p_partner_name: parsed.data.referralPartnerName || null,
-      p_partner_phone: parsed.data.referralPartnerPhone || null,
-      p_partner_email: parsed.data.referralPartnerEmail || null,
-      p_commission_type: parsed.data.commissionType || "PERCENTAGE",
-      p_commission_value: parsed.data.commissionValue || 0,
-      p_policy_type: parsed.data.commissionPolicy || "FIRST_ORDER",
-      p_cap_paise: parsed.data.commissionCapPaise || null,
-      p_effective_from: parsed.data.referralEffectiveFrom || null,
-      p_effective_to: parsed.data.referralEffectiveTo || null,
-    });
-    if (referralError || !customerId) {
-      return { success: false, error: referralError?.message || "Failed to create customer and referral relationship." };
-    }
-    const created = await getCustomerById(String(customerId));
-    if (!created) return { success: false, error: "Customer was created but could not be loaded." };
-    await recordAudit({
-      action: "CREATE_CUSTOMER",
-      entityType: "CUSTOMER",
-      entityId: created.id,
-      metadata: { code: created.code, companyName: parsed.data.companyName, referral: true },
-    });
-    return { success: true, customer: created };
-  }
-
+  // Referral is attribution only for new customers. Existing referral ledgers are
+  // retained for historical liabilities and are no longer created from onboarding.
   const { data, error } = await supabase
     .from("customers")
     .insert({
@@ -352,7 +319,7 @@ export async function createCustomer(
     action: "CREATE_CUSTOMER",
     entityType: "CUSTOMER",
     entityId: customerId,
-    metadata: { code: String((data as { code: string }).code), companyName: parsed.data.companyName },
+    metadata: { code: String((data as { code: string }).code), companyName: parsed.data.companyName, acquisitionSource: parsed.data.acquisitionSource },
   });
 
   return {
