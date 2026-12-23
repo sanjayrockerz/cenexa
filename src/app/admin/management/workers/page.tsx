@@ -628,6 +628,7 @@ export default function WorkersPage() {
                   <div>
                     <label className="block text-slate-600 mb-0.5 text-[11px]">Incentive %</label>
                     <NumericInput
+                      fieldSize="compact"
                       min={0}
                       max={100}
                       value={incentivePercent}

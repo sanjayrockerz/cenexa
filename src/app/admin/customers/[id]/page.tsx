@@ -3,8 +3,6 @@
 import { useState, useEffect } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { AdminDialog } from "@/components/admin/admin-dialog";
-import { ConfirmActionDialog } from "@/components/admin/confirm-action-dialog";
 import {
   CustomerEntity,
   ProjectEntity,
@@ -12,41 +10,31 @@ import {
   PaymentEntity,
   AdvanceOrderEntity,
   RefundEntity,
-  CommercialAgreementEntity,
-  CalendarEventEntity,
   formatPaise,
 } from "@/types/admin";
-import { archiveCustomer, updateCustomer } from "@/lib/data/customers";
 import { getCustomerOwnershipBundle } from "@/lib/data/customer-ownership";
 import { getAdvanceOrders } from "@/lib/data/advances";
-import { getAgreements, getCustomerResponsibilityHistory } from "@/lib/data/agreements";
+import { getCustomerResponsibilityHistory } from "@/lib/data/agreements";
 import { getEmiPlans } from "@/lib/data/credit-emi";
 import type { ExtendedExpenseEntity } from "@/lib/data/expenses";
-import { getCalendarEvents } from "@/lib/data/calendar";
 import type { ExtendedReferralPartnerEntity } from "@/lib/data/referrals";
 import { getWorkerPayrollLedger } from "@/lib/data/payroll";
-import { getAuditLogs } from "@/lib/data/audit";
 import { customerCodeLabel, displayLabel, divisionLabel, paymentMethodLabel } from "@/lib/admin-controls/display-labels";
 import {
   ArrowLeft,
   AlertCircle,
   Download,
-  ChevronDown,
-  Pencil,
-  X,
 } from "lucide-react";
 
 type TabKey =
   | "OVERVIEW"
   | "PROJECTS"
-  | "AGREEMENTS"
   | "INVOICES"
   | "PAYMENTS"
   | "ADVANCES"
   | "REFUNDS"
   | "EXPENSES"
-  | "MEETINGS"
-  | "ACTIVITY";
+
 
 
 export default function CustomerDetailPage() {
@@ -58,36 +46,18 @@ export default function CustomerDetailPage() {
   const [invoices, setInvoices] = useState<InvoiceEntity[]>([]);
   const [payments, setPayments] = useState<PaymentEntity[]>([]);
   const [advances, setAdvances] = useState<AdvanceOrderEntity[]>([]);
-  const [agreements, setAgreements] = useState<CommercialAgreementEntity[]>([]);
   const [emiPlans, setEmiPlans] = useState<Awaited<ReturnType<typeof getEmiPlans>>>([]);
   const [refunds, setRefunds] = useState<RefundEntity[]>([]);
   const [expenses, setExpenses] = useState<ExtendedExpenseEntity[]>([]);
-  const [meetings, setMeetings] = useState<CalendarEventEntity[]>([]);
   const [referrals, setReferrals] = useState<ExtendedReferralPartnerEntity[]>([]);
   const [projectPayroll, setProjectPayroll] = useState<Awaited<ReturnType<typeof getWorkerPayrollLedger>>>([]);
   const [ownershipHistory, setOwnershipHistory] = useState<Record<string, unknown>[]>([]);
-  const [auditLogs, setAuditLogs] = useState<Array<Record<string, unknown>>>([]);
+  const [advancesLoaded, setAdvancesLoaded] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>("OVERVIEW");
-  const [showMoreActions, setShowMoreActions] = useState(false);
   const [loading, setLoading] = useState(true);
   const [historyLoading, setHistoryLoading] = useState(true);
-  const [tabLoading, setTabLoading] = useState(false);
-  const [loadedTabs, setLoadedTabs] = useState<Record<string, boolean>>({});
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [unavailable, setUnavailable] = useState<string[]>([]);
-  const [editCustomerOpen, setEditCustomerOpen] = useState(false);
-  const [editCustomerSaving, setEditCustomerSaving] = useState(false);
-  const [editCustomerError, setEditCustomerError] = useState<string | null>(null);
-  const [editCompanyName, setEditCompanyName] = useState("");
-  const [editContact, setEditContact] = useState("");
-  const [editPhone, setEditPhone] = useState("");
-  const [editEmail, setEditEmail] = useState("");
-  const [editAddress, setEditAddress] = useState("");
-  const [editGstin, setEditGstin] = useState("");
-  const [editNotes, setEditNotes] = useState("");
-  const [archiveOpen, setArchiveOpen] = useState(false);
-  const [archiveSaving, setArchiveSaving] = useState(false);
-  const [archiveError, setArchiveError] = useState("");
+  const activeCustomerId = customer?.id;
 
   useEffect(() => {
     let active = true;
@@ -97,7 +67,6 @@ export default function CustomerDetailPage() {
       setCustomer(null);
       setHistoryLoading(true);
       setLoadError(null);
-      setUnavailable([]);
       try {
         const bundle = await getCustomerOwnershipBundle(customerId);
         if (!active) return;
@@ -116,7 +85,6 @@ export default function CustomerDetailPage() {
         setExpenses(exps);
         setReferrals(refPartners);
         setProjectPayroll(payrollRows);
-        setLoadedTabs({ OVERVIEW: true, PROJECTS: true, INVOICES: true, PAYMENTS: true, EXPENSES: true, REFUNDS: true });
       } catch (error) {
         if (active) setLoadError(error instanceof Error ? error.message : "Customer details could not be loaded.");
       } finally {
@@ -128,34 +96,28 @@ export default function CustomerDetailPage() {
   }, [customerId]);
 
   useEffect(() => {
-    if (!customer || loadedTabs[activeTab] || !["ADVANCES", "AGREEMENTS", "MEETINGS", "ACTIVITY"].includes(activeTab)) return;
+    if (!activeCustomerId) return;
     let active = true;
-    setTabLoading(true);
-    const load = async () => {
-      try {
-        if (activeTab === "ADVANCES") {
-          const [advs, emis] = await Promise.all([getAdvanceOrders(undefined, customer.id), getEmiPlans("COMBINED", customer.id)]);
-          if (active) { setAdvances(advs.filter((item) => item.customerId === customer.id)); setEmiPlans(emis.filter((item) => item.customerId === customer.id)); }
-        } else if (activeTab === "AGREEMENTS") {
-          const result = await getAgreements({ customerId: customer.id });
-          if (active) setAgreements(result.filter((item) => item.customerId === customer.id));
-        } else if (activeTab === "MEETINGS") {
-          const result = await getCalendarEvents(customer.id);
-          if (active) setMeetings(result.filter((item) => item.customerId === customer.id));
-        } else if (activeTab === "ACTIVITY") {
-          const [ownership, logs] = await Promise.all([getCustomerResponsibilityHistory(customer.id), getAuditLogs(100, customer.id)]);
-          if (active) { setOwnershipHistory(ownership as Record<string, unknown>[]); setAuditLogs(logs as Array<Record<string, unknown>>); }
-        }
-        if (active) setLoadedTabs((current) => ({ ...current, [activeTab]: true }));
-      } catch {
-        if (active) setUnavailable((current) => current.includes(activeTab.toLowerCase()) ? current : [...current, activeTab.toLowerCase()]);
-      } finally {
-        if (active) setTabLoading(false);
-      }
-    };
-    void load();
+    void getCustomerResponsibilityHistory(activeCustomerId).then((rows) => {
+      if (active) setOwnershipHistory(rows as Record<string, unknown>[]);
+    }).catch(() => {
+      if (active) setOwnershipHistory([]);
+    });
     return () => { active = false; };
-  }, [customer, activeTab, loadedTabs]);
+  }, [activeCustomerId]);
+
+  useEffect(() => {
+    if (!activeCustomerId || activeTab !== "ADVANCES" || advancesLoaded) return;
+    let active = true;
+    Promise.all([getAdvanceOrders(undefined, activeCustomerId), getEmiPlans("COMBINED", activeCustomerId)])
+      .then(([orders, plans]) => {
+        if (!active) return;
+        setAdvances(orders.filter((item) => item.customerId === activeCustomerId));
+        setEmiPlans(plans.filter((item) => item.customerId === activeCustomerId));
+        setAdvancesLoaded(true);
+      }).catch(() => { if (active) setAdvancesLoaded(true); });
+    return () => { active = false; };
+  }, [activeCustomerId, activeTab, advancesLoaded]);
 
   if (loading) {
     return (
@@ -192,11 +154,7 @@ export default function CustomerDetailPage() {
     );
   }
 
-  const customerAuditHistory = auditLogs.filter(
-    (log) =>
-      String(log.entity_id || "") === customer.id ||
-      (log.metadata && (log.metadata as Record<string, string>).code === customer.code)
-  );
+
   const grossCollectionsPaise = payments.reduce((sum, payment) => sum + payment.amountPaise, 0);
   const bankCollectionsPaise = payments
     .filter((payment) => ["BANK_TRANSFER", "UPI", "UPI_QR"].includes(payment.paymentMode))
@@ -204,6 +162,10 @@ export default function CustomerDetailPage() {
   const cashCollectionsPaise = payments
     .filter((payment) => payment.paymentMode === "CASH")
     .reduce((sum, payment) => sum + payment.amountPaise, 0);
+  const otherCollectionsPaise = Math.max(0, grossCollectionsPaise - bankCollectionsPaise - cashCollectionsPaise);
+  const bankPercent = grossCollectionsPaise ? Math.round(bankCollectionsPaise / grossCollectionsPaise * 100) : 0;
+  const cashPercent = grossCollectionsPaise ? Math.round(cashCollectionsPaise / grossCollectionsPaise * 100) : 0;
+  const otherPercent = grossCollectionsPaise ? Math.max(0, 100 - bankPercent - cashPercent) : 0;
   const processedRefunds = refunds.filter((refund) => refund.status === "PROCESSED");
   const issuedInvoices = invoices.filter((invoice) => invoice.status !== "CANCELLED" && invoice.status !== "DRAFT");
   const refundOutflowsPaise = processedRefunds.filter((refund) => refund.refundMode !== "CREDIT_NOTE").reduce((sum, refund) => sum + refund.refundAmountPaise, 0);
@@ -214,70 +176,6 @@ export default function CustomerDetailPage() {
   const outstandingPaise = invoices
     .filter((invoice) => invoice.status !== "CANCELLED" && invoice.status !== "DRAFT")
     .reduce((sum, invoice) => sum + invoice.balancePaise, 0);
-  const activeTabUnavailable = (activeTab === "AGREEMENTS" && unavailable.includes("agreements")) ||
-    (activeTab === "ADVANCES" && (unavailable.includes("advances") || unavailable.includes("emi"))) ||
-    (activeTab === "MEETINGS" && unavailable.includes("meetings")) ||
-    (activeTab === "ACTIVITY" && unavailable.includes("activity"));
-
-  const openCustomerEdit = () => {
-    setEditCompanyName(customer.companyName);
-    setEditContact(customer.contactPerson);
-    setEditPhone(customer.phone);
-    setEditEmail(customer.email || "");
-    setEditAddress(customer.billingAddress || "");
-    setEditGstin(customer.gstin || "");
-    setEditNotes(customer.notes || "");
-    setEditCustomerError(null);
-    setEditCustomerOpen(true);
-  };
-
-  const saveCustomerEdit = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (editCustomerSaving) return;
-    setEditCustomerSaving(true);
-    setEditCustomerError(null);
-    try {
-      const result = await updateCustomer(customer.id, {
-        companyName: editCompanyName,
-        contactPerson: editContact,
-        phone: editPhone,
-        email: editEmail,
-        billingAddress: editAddress,
-        gstin: editGstin,
-        notes: editNotes,
-      });
-      if (!result.success || !result.customer) {
-        setEditCustomerError(result.error || "Customer details could not be saved.");
-        return;
-      }
-      setCustomer(result.customer);
-      setEditCustomerOpen(false);
-    } catch (error) {
-      setEditCustomerError(error instanceof Error ? error.message : "Customer details could not be saved.");
-    } finally {
-      setEditCustomerSaving(false);
-    }
-  };
-
-  const handleArchiveCustomer = async (reason?: string) => {
-    if (archiveSaving) return;
-    setArchiveSaving(true);
-    setArchiveError("");
-    try {
-      const result = await archiveCustomer(customer.id, reason || "");
-      if (!result.success) {
-        setArchiveError(result.error || "Customer could not be archived.");
-        return;
-      }
-      setCustomer((current) => current ? { ...current, status: "ARCHIVED" } : current);
-      setArchiveOpen(false);
-      setShowMoreActions(false);
-    } catch (error) {
-      setArchiveError(error instanceof Error ? error.message : "Customer could not be archived.");
-    } finally {
-      setArchiveSaving(false);
-    }
-  };
 
   return (
       <div className="min-w-0 space-y-4 bg-[#f7f8fc] px-3 py-4 text-[#101b3d] sm:px-5 sm:py-5 lg:px-6">
@@ -333,22 +231,8 @@ export default function CustomerDetailPage() {
               {divisionLabel(d)}
             </span>
           ))}
+          <span className="admin-status-badge" data-tone="info">Source · {displayLabel(customer.acquisitionSource || "Unknown")}</span>
         </div>
-      </div>
-
-      {/* Customer 360 Quick Actions (Section 4) */}
-      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-        <button type="button" onClick={openCustomerEdit} className="inline-flex items-center gap-1.5 rounded-[9px] border border-[#dbe2f0] bg-white px-3 py-2 font-bold text-[#273453] hover:bg-[#f5f8ff]"><Pencil size={13} /> Edit Customer</button>
-        <Link href={`/admin/finance/invoices/new?customerId=${customer.id}`} className="rounded-[9px] bg-[#155dfc] px-3 py-2 font-bold text-white shadow-sm hover:bg-blue-700">
-          + Create Invoice
-        </Link>
-        <Link href={`/admin/finance/payments?customerId=${customer.id}`} className="rounded-[9px] border border-[#dbe2f0] bg-white px-3 py-2 font-bold text-[#273453] hover:bg-[#f5f8ff]">
-          Record Payment
-        </Link>
-        <Link href={`/admin/projects?customerId=${customer.id}`} className="rounded-[9px] border border-[#dbe2f0] bg-white px-3 py-2 font-bold text-[#273453] hover:bg-[#f5f8ff]">
-          + Create Project
-        </Link>
-        <div className="relative"><button type="button" onClick={() => setShowMoreActions((open) => !open)} className="inline-flex items-center gap-1.5 rounded-[9px] border border-[#dbe2f0] bg-white px-3 py-2 font-bold text-[#273453] hover:bg-[#f5f8ff]">More Actions <ChevronDown size={13} /></button>{showMoreActions && <div className="absolute left-0 top-full z-20 mt-2 w-56 rounded-[10px] border border-[#dbe2f0] bg-white p-1.5 shadow-xl"><Link onClick={() => setShowMoreActions(false)} href={`/admin/finance/refunds?customerId=${customer.id}`} className="block rounded-lg px-3 py-2 text-xs font-semibold hover:bg-[#f5f8ff]">View refunds</Link><Link onClick={() => setShowMoreActions(false)} href={`/admin/finance/credit-emi?customerId=${customer.id}`} className="block rounded-lg px-3 py-2 text-xs font-semibold hover:bg-[#f5f8ff]">View EMI schedules</Link>{customer.status === "ACTIVE" && <button type="button" onClick={() => { setArchiveError(""); setArchiveOpen(true); setShowMoreActions(false); }} className="block w-full rounded-lg px-3 py-2 text-left text-xs font-semibold text-rose-700 hover:bg-rose-50">Archive customer</button>}</div>}</div>
       </div>
 
       {historyLoading ? <p role="status" className="rounded-xl bg-white p-5 text-sm text-slate-600">Loading customer activity and financial summary…</p> : loadError ? <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">Customer activity could not be loaded. {loadError} <button type="button" onClick={() => window.location.reload()} className="ml-2 font-bold underline">Retry</button></div> : <>
@@ -371,25 +255,21 @@ export default function CustomerDetailPage() {
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-4" aria-label="Customer payment breakdown">
-        <h2 className="text-sm font-bold text-[#0B1F40]">Payment Breakdown</h2>
-        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2.5"><span className="text-sm font-medium text-slate-700">Bank Transfer / UPI</span><strong className="text-base tabular-nums text-[#102447]">{formatPaise(bankCollectionsPaise)}</strong></div>
-          <div className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2.5"><span className="text-sm font-medium text-slate-700">Cash</span><strong className="text-base tabular-nums text-[#102447]">{formatPaise(cashCollectionsPaise)}</strong></div>
-        </div>
-        <div aria-label="Payment method collection proportions" className="mt-3 flex h-2.5 overflow-hidden rounded-full bg-slate-200"><span className="bg-[#2864ed]" style={{ width: `${grossCollectionsPaise ? bankCollectionsPaise / grossCollectionsPaise * 100 : 0}%` }} /><span className="bg-[#19a35b]" style={{ width: `${grossCollectionsPaise ? cashCollectionsPaise / grossCollectionsPaise * 100 : 0}%` }} /></div>
+        <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-base font-bold text-[#0B1F40]">Payment Breakdown</h2><p className="mt-1 text-xs text-slate-500">Customer collections by payment method</p></div><div className="text-right"><span className="block text-xs text-slate-500">Total received</span><strong className="text-xl font-bold tabular-nums text-[#0B1F40]">{formatPaise(grossCollectionsPaise)}</strong></div></div>
+        {grossCollectionsPaise === 0 ? <p className="mt-4 rounded-lg bg-[#EAF1FF] px-4 py-5 text-sm text-[#475569]">No payments have been recorded for this customer yet.</p> : <div className="mt-5 grid items-center gap-5 sm:grid-cols-[150px_minmax(0,1fr)]">
+          <div className="mx-auto grid size-36 place-items-center rounded-full" role="img" aria-label={`Payment distribution: ${bankPercent}% bank transfer or UPI, ${cashPercent}% cash, ${otherPercent}% other`} style={{ background: `conic-gradient(#124BFF 0 ${bankPercent}%, #16A34A ${bankPercent}% ${bankPercent + cashPercent}%, #7868E6 ${bankPercent + cashPercent}% 100%)` }}><div className="grid size-24 place-content-center rounded-full bg-white text-center"><strong className="text-lg tabular-nums">{formatPaise(grossCollectionsPaise)}</strong><span className="text-[10px] text-slate-500">Collected</span></div></div>
+          <div className="space-y-3">{[["Bank Transfer / UPI", bankCollectionsPaise, bankPercent, "#124BFF"], ["Cash", cashCollectionsPaise, cashPercent, "#16A34A"], ["Other methods", otherCollectionsPaise, otherPercent, "#7868E6"]].filter(([, amount]) => Number(amount) > 0).map(([label, amount, percent, color]) => <div key={String(label)}><div className="flex items-center justify-between gap-3 text-sm"><span className="flex items-center gap-2 font-semibold text-slate-700"><span className="size-2.5 rounded-full" style={{ backgroundColor: String(color) }} />{String(label)}</span><span className="text-right"><strong className="tabular-nums">{formatPaise(Number(amount))}</strong><span className="ml-2 text-slate-500">{String(percent)}%</span></span></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full" style={{ width: `${Number(percent)}%`, backgroundColor: String(color) }} /></div></div>)}</div>
+        </div>}
       </section>
       <div className="flex items-center gap-1 border-b border-slate-200 overflow-x-auto text-[11px] font-semibold pb-px">
         {[
           { key: "OVERVIEW", label: "Overview" },
-          { key: "PROJECTS", label: `Projects (${projects.length})` },
-          { key: "AGREEMENTS", label: unavailable.includes("agreements") ? "Service Terms History (unavailable)" : `Service Terms History (${agreements.length})` },
-          { key: "INVOICES", label: `Invoices (${invoices.length})` },
-          { key: "PAYMENTS", label: `Payments (${payments.length})` },
-          { key: "ADVANCES", label: unavailable.includes("advances") || unavailable.includes("emi") ? "Advances & EMI (unavailable)" : `Advances & EMI (${advances.length + emiPlans.length})` },
-          { key: "REFUNDS", label: `Refunds (${refunds.length})` },
-          { key: "EXPENSES", label: `Expenses (${expenses.length})` },
-          { key: "MEETINGS", label: unavailable.includes("meetings") ? "Meetings (unavailable)" : `Meetings (${meetings.length})` },
-          { key: "ACTIVITY", label: unavailable.includes("activity") ? "Activity (unavailable)" : `Activity (${customerAuditHistory.length})` },
+          { key: "PROJECTS", label: "Projects (" + projects.length + ")" },
+          { key: "INVOICES", label: "Invoices (" + invoices.length + ")" },
+          { key: "PAYMENTS", label: "Payments (" + payments.length + ")" },
+          { key: "ADVANCES", label: "Advances & EMI (" + (advances.length + emiPlans.length) + ")" },
+          { key: "REFUNDS", label: "Refunds (" + refunds.length + ")" },
+          { key: "EXPENSES", label: "Expenses (" + expenses.length + ")" },
         ].map((tab) => (
           <button
             key={tab.key}
@@ -407,9 +287,7 @@ export default function CustomerDetailPage() {
       </div>
 
       {/* Tab Panels */}
-      {tabLoading && <p role="status" className="rounded-lg bg-white px-4 py-3 text-xs font-medium text-slate-600">Loading this customer’s records…</p>}
-      {activeTabUnavailable && <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">This section could not be loaded. <button type="button" className="font-semibold underline" onClick={() => window.location.reload()}>Retry</button></div>}
-      <div className="space-y-4" hidden={activeTabUnavailable}>
+      <div className="space-y-4">
         {/* Tab 1: Overview */}
         {activeTab === "OVERVIEW" && (
           <div className="space-y-4">
@@ -441,10 +319,6 @@ export default function CustomerDetailPage() {
                   <div>
                     <span className="text-slate-400 block text-[11px]">Acquisition Source</span>
                     <span className="font-semibold text-slate-800">{displayLabel(customer.acquisitionSource)}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-400 block text-[11px]">Referral Relationship</span>
-                    <span className="font-semibold text-slate-800">{referrals[0]?.partnerName || "None"}</span>
                   </div>
                 </div>
               </div>
@@ -663,48 +537,6 @@ export default function CustomerDetailPage() {
           </div>
         )}
 
-        {/* Historical terms stay visible for records and billing traceability; no new terms are created here. */}
-        {activeTab === "AGREEMENTS" && (
-          <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
-            <div>
-              <h3 className="font-bold text-sm text-[#0B1F40]">Historical service terms and billing schedules</h3>
-              <p className="mt-1 text-xs text-slate-500">Existing records remain available for financial history. New billing is configured from services, projects and invoices.</p>
-            </div>
-            {agreements.length === 0 ? (
-              <p className="text-xs text-slate-400 text-center py-6">No historical service terms are linked to this customer.</p>
-            ) : (
-              agreements.map((ag) => (
-                <div key={ag.id} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <span className="font-mono font-bold text-[#124BFF] mr-2">{ag.agreementCode}</span>
-                      <span className="font-bold text-slate-900">{ag.name}</span>
-                    </div>
-                    <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-bold">{ag.status} · {ag.arrangementType}</span>
-                  </div>
-                  <div className="text-[11px] text-slate-500 flex flex-wrap gap-3">
-                    <span>Type: {ag.arrangementType}</span>
-                    <span>Division: {ag.businessDivision}</span>
-                    <span>Start: {ag.startDate}</span>
-                    {ag.endDate && <span>End: {ag.endDate}</span>}
-                  </div>
-                  <a href={`/api/admin/agreements/${ag.id}/pdf`} className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#124BFF] hover:underline">
-                    <Download size={12} /> Download saved document
-                  </a>
-                  <div className="space-y-1 pt-1">
-                    {ag.components.map((c) => (
-                      <div key={c.id} className="flex justify-between text-[11px] text-slate-700">
-                        <span>{c.description} ({c.frequency} · {c.billingTrigger})</span>
-                        <span className="font-mono font-semibold">{formatPaise(c.amountPaise * c.quantity)}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        )}
-
         {/* Tab: Refunds & Credit Notes */}
         {activeTab === "REFUNDS" && (
           <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-2 text-xs">
@@ -748,70 +580,10 @@ export default function CustomerDetailPage() {
           </div>
         )}
 
-        {/* Tab 7: Meetings & Shoots */}
-        {activeTab === "MEETINGS" && (
-          <div className="p-5 bg-white rounded-xl border border-slate-200 space-y-3 text-xs">
-            <h3 className="font-bold uppercase tracking-wider text-[#0B1F40]">Scheduled Meetings &amp; Marketing Shoots ({meetings.length})</h3>
-            {meetings.length === 0 ? (
-              <p className="text-slate-400 py-4 text-center">No meetings or shoots scheduled for this customer.</p>
-            ) : (
-              meetings.map((m) => (
-                <div key={m.id} className="p-3 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-between">
-                  <div>
-                    <p className="font-bold text-slate-800">{m.title} ({m.eventType})</p>
-                    <p className="text-[11px] text-slate-500">{m.eventDate} {m.eventTime || ""} · {m.assignedWorkerName || "Unassigned"}</p>
-                  </div>
-                  <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-bold">{m.status}</span>
-                </div>
-              ))
-            )}
-          </div>
-        )}
 
-        {/* Tab 8: Activity Audit History */}
-        {activeTab === "ACTIVITY" && (
-          <div className="p-5 bg-white rounded-xl border border-slate-200 space-y-3">
-            <h3 className="font-bold text-xs uppercase tracking-wider text-[#0B1F40]">
-              Audit Log Timeline for {customer.companyName}
-            </h3>
-            {customerAuditHistory.length === 0 ? (
-              <p className="text-xs text-slate-400 py-4">No audit events recorded for this customer yet.</p>
-            ) : (
-              <div className="space-y-3">
-                {customerAuditHistory.map((log) => (
-                  <div key={String(log.id)} className="p-3 rounded-lg border border-slate-100 bg-slate-50/50 flex items-start justify-between text-xs">
-                    <div>
-                      <p className="font-bold text-slate-800">{String(log.action)}</p>
-                      <p className="text-[11px] text-slate-400">Actor: {String(log.actor_email || "")}</p>
-                    </div>
-                    <span className="text-[10px] text-slate-400">{new Date(String(log.created_at)).toLocaleString()}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
       </div>
       </>}
-      {editCustomerOpen && <AdminDialog open onClose={() => { if (!editCustomerSaving) setEditCustomerOpen(false); }} size="large" label="Edit customer">
-        <form onSubmit={saveCustomerEdit} className="admin-dialog__form">
-          <header className="admin-dialog__header"><div><h2 className="text-lg font-bold text-[#0B1F40]">Edit Customer</h2><p className="mt-1 text-xs text-slate-500">{customerCodeLabel(customer.code)} · {customer.companyName}</p></div><button type="button" aria-label="Close edit customer" disabled={editCustomerSaving} onClick={() => setEditCustomerOpen(false)} className="grid h-9 w-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100"><X size={18} /></button></header>
-          <div className="admin-dialog__body space-y-5">
-            <section className="admin-form-section"><h3 className="admin-form-section__title">Customer and contact information</h3><div className="admin-form-grid">
-              <div className="admin-form-field"><label htmlFor="edit-customer-company">Company name *</label><input id="edit-customer-company" required minLength={2} maxLength={160} value={editCompanyName} onChange={(event) => setEditCompanyName(event.target.value)} /></div>
-              <div className="admin-form-field"><label htmlFor="edit-customer-contact">Contact person *</label><input id="edit-customer-contact" required value={editContact} onChange={(event) => setEditContact(event.target.value)} /></div>
-              <div className="admin-form-field"><label htmlFor="edit-customer-phone">Phone number *</label><input id="edit-customer-phone" required type="tel" value={editPhone} onChange={(event) => setEditPhone(event.target.value)} /></div>
-              <div className="admin-form-field"><label htmlFor="edit-customer-email">Email <span className="font-normal text-slate-500">(optional)</span></label><input id="edit-customer-email" type="email" value={editEmail} onChange={(event) => setEditEmail(event.target.value)} /></div>
-              <div className="admin-form-field admin-form-span"><label htmlFor="edit-customer-address">Billing address</label><textarea id="edit-customer-address" rows={3} value={editAddress} onChange={(event) => setEditAddress(event.target.value)} className="w-full rounded-lg border border-slate-200 p-3 text-sm" /></div>
-              <div className="admin-form-field"><label htmlFor="edit-customer-gstin">GSTIN <span className="font-normal text-slate-500">(optional)</span></label><input id="edit-customer-gstin" value={editGstin} onChange={(event) => setEditGstin(event.target.value)} /></div>
-              <div className="admin-form-field admin-form-span"><label htmlFor="edit-customer-notes">Notes <span className="font-normal text-slate-500">(optional)</span></label><textarea id="edit-customer-notes" rows={3} value={editNotes} onChange={(event) => setEditNotes(event.target.value)} className="w-full rounded-lg border border-slate-200 p-3 text-sm" /></div>
-            </div></section>
-            {editCustomerError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-xs font-semibold text-rose-800">{editCustomerError}</p>}
-          </div>
-          <footer className="admin-dialog__footer"><button type="button" disabled={editCustomerSaving} onClick={() => setEditCustomerOpen(false)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700">Cancel</button><button type="submit" disabled={editCustomerSaving || !editCompanyName.trim() || !editContact.trim() || !editPhone.trim()} className="rounded-lg bg-[#155dfc] px-5 py-2 text-sm font-bold text-white disabled:opacity-50">{editCustomerSaving ? "Saving…" : "Save Changes"}</button></footer>
-        </form>
-      </AdminDialog>}
-      <ConfirmActionDialog open={archiveOpen} action="Archive" recordName={customer.companyName} reference={customerCodeLabel(customer.code)} consequence="This hides the customer from active selection while preserving their invoices, payments, projects, and audit history." busy={archiveSaving} error={archiveError} onCancel={() => { if (!archiveSaving) setArchiveOpen(false); }} onConfirm={handleArchiveCustomer} />
+
     </div>
   );
 }

@@ -1469,6 +1469,9 @@ isOneToOne: false
 "create_invoice_with_payment_schedule_atomic":
 { Args: { "p_actor_id": string,"p_idempotency_key": string,"p_invoice": Json,"p_items": Json,"p_schedule": Json }; Returns: Json
                            },
+"get_customer_acquisition_analytics":
+{ Args: { "p_division"?: string,"p_from"?: string | null,"p_to"?: string | null }; Returns: Json
+                           },
 "issue_draft_invoice_atomic":
 { Args: { "p_actor_id": string,"p_invoice_id": string }; Returns: Json
                            },
