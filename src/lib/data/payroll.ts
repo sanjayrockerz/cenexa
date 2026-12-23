@@ -42,6 +42,7 @@ export interface WorkerPayrollEntryEntity {
   workerId: string;
   workerName: string;
   workerStatus: string;
+  workerEngagementType?: "FULL_TIME" | "CONTRACT";
   projectId?: string;
   projectName?: string;
   businessDivision: "WEB_DEV" | "DIGITAL_MKT" | "SHARED";
@@ -334,15 +335,15 @@ export async function getWorkerPayrollLedger(options?: {
   const projectIds = [...new Set(rows.flatMap((row) => row.project_id ? [String(row.project_id)] : []))];
   const chunks = (ids: string[]) => Array.from({ length: Math.ceil(ids.length / 200) }, (_, index) => ids.slice(index * 200, index * 200 + 200));
   const [workerResults, projectResults] = await Promise.all([
-    Promise.all(chunks(workerIds).map((ids) => supabase.from("workers").select("id, full_name, status").in("id", ids))),
+    Promise.all(chunks(workerIds).map((ids) => supabase.from("workers").select("id, full_name, status, engagement_type").in("id", ids))),
     Promise.all(chunks(projectIds).map((ids) => supabase.from("projects").select("id, name").in("id", ids))),
   ]);
   if (workerResults.some((result) => result.error) || projectResults.some((result) => result.error)) throw new Error("Failed to load payroll worker or project details.");
   const wrkRows = workerResults.flatMap((result) => result.data || []);
   const prjRows = projectResults.flatMap((result) => result.data || []);
 
-  const wrkMap = new Map<string, { full_name: string; status: string }>();
-  for (const w of (wrkRows || []) as { id: string; full_name: string; status: string }[]) {
+  const wrkMap = new Map<string, { full_name: string; status: string; engagement_type: string }>();
+  for (const w of (wrkRows || []) as { id: string; full_name: string; status: string; engagement_type: string }[]) {
     wrkMap.set(w.id, w);
   }
   const prjMap = new Map<string, string>(
@@ -357,6 +358,7 @@ export async function getWorkerPayrollLedger(options?: {
       workerId: String(r.worker_id),
       workerName: w?.full_name || "Unknown Worker",
       workerStatus: w?.status || "Unknown",
+      workerEngagementType: w?.engagement_type === "CONTRACT" ? "CONTRACT" : "FULL_TIME",
       projectId: r.project_id ? String(r.project_id) : undefined,
       projectName: r.project_id ? prjMap.get(String(r.project_id)) : undefined,
       businessDivision: String(r.business_division) as WorkerPayrollEntryEntity["businessDivision"],

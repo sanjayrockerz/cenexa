@@ -58,6 +58,7 @@
 .admin-dashboard-metric[data-tone="mint"] { --stat-ink: var(--admin-green); --stat-surface: var(--admin-green-soft); }
 .admin-dashboard-metric[data-tone="peach"] { --stat-ink: var(--admin-orange); --stat-surface: var(--admin-orange-soft); }
 .admin-dashboard-metric[data-tone="lavender"] { --stat-ink: var(--admin-purple); --stat-surface: var(--admin-purple-soft); }
+.admin-dashboard-metric[data-tone="rose"] { --stat-ink: #be123c; --stat-surface: #fce7ef; }
 .admin-dashboard-metric__label { margin-top: var(--space-3); color: var(--admin-muted); font-size: 14px; font-weight: 600; }
 .admin-dashboard-metric__value { margin-top: var(--space-1); font-size: 28px; line-height: 1.2; font-weight: 700; font-variant-numeric: tabular-nums; }
 .admin-dashboard-metric__note, .admin-dashboard-panel__heading p { margin-top: var(--space-1); color: var(--admin-muted); font-size: 13px; }
