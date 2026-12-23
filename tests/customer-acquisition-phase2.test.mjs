@@ -41,11 +41,12 @@ test("acquisition period helper returns inclusive calendar ranges", () => {
 test("acquisition analytics is aggregated server-side and admin-gated", () => {
   const migration = source("../supabase/migrations/20261223121000_customer_acquisition_analytics.sql");
   const reader = source("../src/lib/data/customer-acquisition.ts");
+  assert.match(reader, /requireAdminRpcSession/);
   assert.match(migration, /security invoker/i);
   assert.match(migration, /public\.is_active_admin\(\)/);
   assert.match(migration, /count\(distinct co\.id\)/i);
   assert.match(migration, /'UNATTRIBUTED'/);
-  assert.match(reader, /supabase\.rpc\("get_customer_acquisition_analytics"/);
+  assert.match(reader, /rpcSupabase\.rpc\("get_customer_acquisition_analytics"/);
 });
 
 test("existing referral balances remain readable and payable while new arrangements close", () => {
