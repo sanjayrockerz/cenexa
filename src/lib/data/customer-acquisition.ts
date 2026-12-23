@@ -1,6 +1,6 @@
 "use server";
 
-import { requireAdminSession } from "@/lib/auth/require-admin";
+import { requireAdminRpcSession } from "@/lib/auth/require-admin";
 
 export interface CustomerAcquisitionChannel {
   source: string;
@@ -27,8 +27,8 @@ export async function getCustomerAcquisitionAnalytics(input: {
   dateFrom?: string;
   dateTo?: string;
 }): Promise<CustomerAcquisitionAnalytics> {
-  const { supabase } = await requireAdminSession();
-  const { data, error } = await supabase.rpc("get_customer_acquisition_analytics", {
+  const { rpcSupabase } = await requireAdminRpcSession();
+  const { data, error } = await rpcSupabase.rpc("get_customer_acquisition_analytics", {
     p_division: input.division,
     p_from: input.dateFrom || null,
     p_to: input.dateTo || null,
