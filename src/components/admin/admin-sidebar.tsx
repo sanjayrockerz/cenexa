@@ -6,7 +6,6 @@ import {
   LayoutDashboard,
   Users,
   FolderGit2,
-  MessageSquare,
   ReceiptText,
   CreditCard,
   Clock,
@@ -56,7 +55,6 @@ const NAV_SECTIONS: NavSection[] = [
       { label: "Dashboard", href: "/admin", icon: LayoutDashboard },
       { label: "Customers", href: "/admin/customers", icon: Users },
       { label: "Projects", href: "/admin/projects", icon: FolderGit2 },
-      { label: "Inquiries", href: "/admin/inquiries", icon: MessageSquare, badge: "3" },
     ],
   },
   {

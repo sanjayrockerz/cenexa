@@ -17,8 +17,7 @@ import { ProjectShowcaseCard } from "@/components/portfolio/project-showcase-car
 import { InstagramReelsSection } from "./landing/instagram-reels";
 import { ConsultationCta, PageHero, SectionHeading, ServiceFeatureGrid, TrustNote } from "./site-primitives";
 import { CorporatePage } from "./corporate-page";
-import { getWebsitePublicSettings } from "@/lib/data/website-content";
-import { buildWhatsAppUrl, configuredWhatsAppNumber, SERVICE_WHATSAPP_MESSAGES } from "@/lib/whatsapp";
+import { buildWhatsAppUrl, DEFAULT_WHATSAPP_NUMBER, SERVICE_WHATSAPP_MESSAGES } from "@/lib/whatsapp";
 
 type ShowcaseGroup = {
   eyebrow: string;
@@ -94,8 +93,7 @@ export async function ServicePage({ slug }: { slug: ServiceSlug }) {
   const serviceMeta = services.find((item) => item.slug === slug);
   const showcaseGroups = serviceShowcases[slug] ?? [];
   const relatedServices = services.filter((item) => item.slug !== slug);
-  const settings = await getWebsitePublicSettings();
-  const whatsappUrl = buildWhatsAppUrl(SERVICE_WHATSAPP_MESSAGES[slug], configuredWhatsAppNumber(settings.whatsappCountryCode, settings.whatsappNumber));
+  const whatsappUrl = buildWhatsAppUrl(SERVICE_WHATSAPP_MESSAGES[slug], DEFAULT_WHATSAPP_NUMBER);
   return (
     <CorporatePage>
       <PageHero

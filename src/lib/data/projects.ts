@@ -384,7 +384,7 @@ export async function createProject(
     metadata: { name: parsed.data.name, agreedValuePaise },
   });
 
-  return { success: true };
+  return { success: true, project: (await getProjectById(String(projectId))) || undefined };
 }
 
 export async function updateProjectStatus(

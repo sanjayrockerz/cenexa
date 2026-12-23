@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
-import { AlertTriangle, Info, CheckCircle2, Calendar, Clock, ExternalLink, Check, RefreshCw } from "lucide-react";
+import { AlertTriangle, Info, CheckCircle2, Clock, ExternalLink, Check, RefreshCw } from "lucide-react";
 import { getSystemAlerts, updateNotificationState, SystemAlert } from "@/lib/data/alerts";
 import { PaymentFollowupsPanel } from "@/components/admin/notifications/followups-panel";
 import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
@@ -82,7 +82,7 @@ export default function NotificationsPage() {
   return (
     <AdminModulePage
       title="Notification center & alarms"
-      description="Review available payment reminders, renewal alerts, and public inquiries."
+      description="Review payment reminders, renewal alerts, and internship applications."
       badge="SYSTEM / NOTIFICATIONS"
       primaryActionLabel="Refresh Alarms"
       onPrimaryAction={loadData}
@@ -128,7 +128,7 @@ export default function NotificationsPage() {
                     ? "border-red-200 bg-red-50/40"
                     : alt.type === "UPCOMING_DUE"
                     ? "border-amber-200 bg-amber-50/40"
-                    : alt.type === "INQUIRY"
+                    : alt.type === "APPLICATION"
                     ? "border-blue-200 bg-blue-50/40"
                     : "border-emerald-200 bg-emerald-50/40"
                 }`}
@@ -140,14 +140,14 @@ export default function NotificationsPage() {
                         ? "bg-red-100 text-red-600"
                         : alt.type === "UPCOMING_DUE"
                         ? "bg-amber-100 text-amber-700"
-                        : alt.type === "INQUIRY"
+                        : alt.type === "APPLICATION"
                         ? "bg-blue-100 text-[#124BFF]"
                         : "bg-emerald-100 text-emerald-600"
                     }`}
                   >
                     {alt.type === "OVERDUE" && <AlertTriangle size={17} />}
                     {alt.type === "UPCOMING_DUE" && <Clock size={17} />}
-                    {alt.type === "INQUIRY" && <Info size={17} />}
+                    {alt.type === "APPLICATION" && <Info size={17} />}
                   </div>
 
                   <div className="space-y-1">

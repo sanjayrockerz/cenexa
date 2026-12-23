@@ -6,7 +6,7 @@ import { ConsultationCta } from "@/components/site-primitives";
 import { CareerApplicationExperience } from "@/components/public/career-application-experience";
 import { getWebsitePublicSettings } from "@/lib/data/website-content";
 import { COMPANY_PUBLIC_EMAIL } from "@/lib/company-contact";
-import { buildWhatsAppUrl, configuredWhatsAppNumber } from "@/lib/whatsapp";
+import { buildWhatsAppUrl, DEFAULT_WHATSAPP_NUMBER } from "@/lib/whatsapp";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +19,7 @@ export default async function CareersPage() {
   const settings = await getWebsitePublicSettings();
   const companyEmail = settings.officialContactEmail || COMPANY_PUBLIC_EMAIL;
   const jobFormUrl = settings.careersJobFormUrl;
-  const whatsappNumber = configuredWhatsAppNumber(settings.whatsappCountryCode, settings.whatsappNumber);
+  const whatsappNumber = DEFAULT_WHATSAPP_NUMBER;
   const whatsappUrl = buildWhatsAppUrl(
     "Hello Cenexa Systems, I would like to ask about internship opportunities. Please share the available domains and application details.",
     whatsappNumber,
