@@ -13,6 +13,7 @@ require.extensions['.ts'] = (mod, filename) => {
 };
 const originalRequire = Module.prototype.require;
 Module.prototype.require = function (request) {
+  if (request === '@/lib/whatsapp') return originalRequire.call(this, path.resolve('src/lib/whatsapp.ts'));
   if (request === '@/lib/utils/currency') return originalRequire.call(this, path.resolve('src/lib/utils/currency.ts'));
   return originalRequire.call(this, request);
 };

@@ -11,7 +11,6 @@ import { getExpensesForExport } from "./expenses";
 import { getExpenses } from "./expenses";
 import { getRefundsForExport } from "./refunds";
 import { getRefunds } from "./refunds";
-import { getInquiries } from "./inquiries";
 import { getCalendarEvents } from "./calendar";
 import { getLeads } from "./leads";
 import { getAuditLogs } from "./audit";
@@ -289,7 +288,6 @@ export async function getDashboardOverviewData(
   const [
     financialMetrics,
     masterMetrics,
-    inquiries,
     events,
     leads,
     auditLogs,
@@ -298,7 +296,6 @@ export async function getDashboardOverviewData(
   ] = await Promise.all([
     getFinancialOperationalMetrics(division, dateRange),
     getMasterDataOperationalMetrics(division),
-    getInquiries(),
     getCalendarEvents(),
     getLeads("ALL", division === "COMBINED" ? "ALL" : division),
     getAuditLogs(10),
@@ -404,7 +401,6 @@ export async function getDashboardOverviewData(
       emis: emiBreakdown,
     },
     recentTransactions: payments.slice(0, 10),
-    recentInquiries: inquiries.slice(0, 5),
     upcomingEvents: events.slice(0, 5),
     leadFunnel: stageCounts,
     workers: workers.slice(0, 8),

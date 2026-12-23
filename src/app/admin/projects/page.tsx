@@ -9,6 +9,7 @@ import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
 import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
 import { downloadReport } from "@/lib/admin-controls/report-export";
 import { NumericInput } from "@/components/ui/numeric-input";
+import { ProjectAgreementField, uploadProjectAgreement } from "@/components/admin/project-agreement-field";
 import { ProjectEntity, formatPaise, CustomerEntity, ServiceEntity, WorkerEntity } from "@/types/admin";
 import {
   getProjects,
@@ -23,21 +24,11 @@ import { getWorkers } from "@/lib/data/workers";
 import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
 import {
   FolderGit2,
-  Plus,
-  LayoutGrid,
-  List,
   CheckCircle2,
   Clock,
   AlertCircle,
-  Eye,
-  Calendar,
   X,
-  Users,
-  ChevronRight,
-  TrendingUp,
   MoreHorizontal,
-  CalendarDays,
-  UserRound,
   LoaderCircle,
 } from "lucide-react";
 
@@ -45,7 +36,6 @@ export default function ProjectsPage() {
   const [projects, setProjects] = useState<ProjectEntity[]>([]);
   const [projectsLoading, setProjectsLoading] = useState(true);
   const [statusError, setStatusError] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<"TABLE" | "KANBAN">("TABLE");
   const [query, setQuery] = useState("");
   const [divisionFilter, setDivisionFilter] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "PLANNED" | "IN_PROGRESS" | "ON_HOLD" | "COMPLETED">("ALL");
@@ -67,11 +57,11 @@ export default function ProjectsPage() {
 
   // Create Form State
   const [projectName, setProjectName] = useState("");
+  const [agreementFile, setAgreementFile] = useState<File | null>(null);
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
   const [businessDivision, setBusinessDivision] = useState<"WEB_DEV" | "DIGITAL_MKT">("WEB_DEV");
   const [description, setDescription] = useState("");
   const [selectedServiceId, setSelectedServiceId] = useState("");
-  const [serviceQuantity, setServiceQuantity] = useState(1);
   const [serviceRateRupees, setServiceRateRupees] = useState(50000);
   const [serviceTimeline, setServiceTimeline] = useState<"ONE_TIME" | "WEEKLY" | "MONTHLY" | "YEARLY">("ONE_TIME");
   const [selectedWorkerId, setSelectedWorkerId] = useState("");
@@ -79,30 +69,11 @@ export default function ProjectsPage() {
   const [expectedCompletionDate, setExpectedCompletionDate] = useState(
     new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString().split("T")[0]
   );
-  const [durationDays, setDurationDays] = useState("60");
   const changeProjectStart = (value: string) => {
     setStartDate(value);
-    const days = Number(durationDays);
-    if (value && Number.isInteger(days) && days > 0) {
-      const start = new Date(`${value}T00:00:00Z`);
-      start.setUTCDate(start.getUTCDate() + days);
-      setExpectedCompletionDate(start.toISOString().slice(0, 10));
-    }
-  };
-  const changeProjectDuration = (value: string) => {
-    setDurationDays(value);
-    const days = Number(value);
-    if (startDate && Number.isInteger(days) && days > 0) {
-      const start = new Date(`${startDate}T00:00:00Z`);
-      start.setUTCDate(start.getUTCDate() + days);
-      setExpectedCompletionDate(start.toISOString().slice(0, 10));
-    }
   };
   const changeProjectTarget = (value: string) => {
     setExpectedCompletionDate(value);
-    if (!startDate || !value) return;
-    const delta = (Date.parse(`${value}T00:00:00Z`) - Date.parse(`${startDate}T00:00:00Z`)) / 86400000;
-    setDurationDays(Number.isInteger(delta) && delta >= 0 ? String(delta) : "");
   };
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
@@ -162,8 +133,8 @@ export default function ProjectsPage() {
           setSelectedServiceId(sList[0].id);
           setServiceRateRupees(sList[0].defaultPricePaise / 100);
           setServiceTimeline(sList[0].defaultTimeline);
+          setBusinessDivision(sList[0].businessDivision);
         }
-        if (wList.length > 0 && !selectedWorkerId) setSelectedWorkerId(wList[0].id);
         setLookupsLoaded(true);
       } catch (error) {
         if (active) setStatusError(error instanceof Error ? `Project form data unavailable: ${error.message}` : "Project form data could not be loaded.");
@@ -186,6 +157,7 @@ export default function ProjectsPage() {
   const openCreateModal = () => {
     setProjectName("");
     setDescription("");
+    setAgreementFile(null);
     setFormError(null);
     setFormSuccess(null);
     creationKey.current = null;
@@ -218,7 +190,7 @@ export default function ProjectsPage() {
           serviceId: srv.id,
           serviceName: srv.name,
           agreedRateRupees: Number(serviceRateRupees),
-          quantity: Number(serviceQuantity),
+          quantity: 1,
           billingTimeline: serviceTimeline,
         },
       ],
@@ -241,6 +213,10 @@ export default function ProjectsPage() {
         if (!res.success) {
           setFormError(res.error || "Failed to create project.");
         } else {
+          if (agreementFile && res.project?.id) {
+            try { await uploadProjectAgreement(res.project.id, agreementFile); }
+            catch (uploadError) { setFormError(uploadError instanceof Error ? `Project created, but the agreement upload failed: ${uploadError.message}` : "Project created, but the agreement upload failed."); }
+          }
           setFormSuccess("Project created successfully. It is now available in the project list.");
           await fetchProjects();
           setTimeout(() => setModalOpen(false), 700);
@@ -277,13 +253,6 @@ export default function ProjectsPage() {
     ];
   }, [projects, projectsLoading, statusError]);
 
-  const kanbanColumns: Array<{ status: ProjectEntity["status"]; label: string; color: string }> = [
-    { status: "PLANNED", label: "Planned", color: "bg-slate-100 text-slate-700" },
-    { status: "IN_PROGRESS", label: "In Progress", color: "bg-blue-100 text-blue-800" },
-    { status: "ON_HOLD", label: "On Hold", color: "bg-amber-100 text-amber-800" },
-    { status: "COMPLETED", label: "Completed", color: "bg-emerald-100 text-emerald-800" },
-  ];
-
   return (
     <AdminModulePage
       title="Projects"
@@ -306,42 +275,16 @@ export default function ProjectsPage() {
           onStatusChange={(value) => setStatusFilter(value as typeof statusFilter)}
           onClear={() => { setQuery(""); setDivisionFilter("COMBINED"); setStatusFilter("ALL"); setDatePreset("ALL"); setDateFrom(""); setDateTo(""); }}
           onExport={async (format) => { try { const range = normalizeAdminDateRange(datePreset, new Date(), { from: dateFrom, to: dateTo }); const matches = await getProjectsForExport({ query, division: divisionFilter, status: statusFilter, dateFrom: range.from, dateTo: range.to }); await downloadReport("cenexa-projects.csv", [["Project code", "Project", "Customer", "Division", "Services", "Assigned team", "Status", "Start date", "Target date", "Agreed value (₹)"], ...matches.map((project) => [project.code, project.name, project.customerName, project.division === "WEB_DEV" ? "Web Development" : "Digital Marketing", project.services, project.workers, project.status.replaceAll("_", " "), project.startDate, project.targetDate, project.agreedValuePaise / 100])], format); } catch (error) { setStatusError(error instanceof Error ? error.message : "Export failed."); } }}
-        >
-          <div className="flex items-center justify-end">
-            <div className="inline-flex p-0.5 bg-slate-100 rounded-lg border border-slate-200 text-xs">
-              <button
-                type="button"
-                onClick={() => setViewMode("TABLE")}
-                className={`p-1.5 rounded flex items-center gap-1 font-semibold ${
-                  viewMode === "TABLE" ? "bg-white text-[#124BFF] shadow-2xs" : "text-slate-500"
-                }`}
-                title="Table View"
-              >
-                <List size={14} /> Table
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode("KANBAN")}
-                className={`p-1.5 rounded flex items-center gap-1 font-semibold ${
-                  viewMode === "KANBAN" ? "bg-white text-[#124BFF] shadow-2xs" : "text-slate-500"
-                }`}
-                title="Kanban Board View"
-              >
-                <LayoutGrid size={14} /> Kanban
-              </button>
-            </div>
-          </div>
-        </AdminFilterToolbar>
+        />
 
-        {/* View Mode 1: Table View */}
-        {viewMode === "TABLE" && (
           <div className="overflow-x-auto rounded-[12px] border border-[#e0e5f0] bg-white shadow-[0_6px_16px_rgba(38,56,104,.035)]">
-            <table className="w-full min-w-[860px] text-left text-[12px]">
+            <table className="w-full min-w-[980px] text-left text-[12px]">
               <thead>
                 <tr className="border-b border-[#e7ebf3] bg-[#f6f8fd] text-[12px] font-bold text-[#273453]">
-                  <th className="px-4 py-3">Project</th>
+                  <th className="px-4 py-3">Customer / Project</th>
+                  <th className="px-3 py-3 text-right">Value</th>
                   <th className="px-3 py-3">Assigned to</th>
-                  <th className="px-3 py-3">Due date</th>
+                  <th className="px-3 py-3">Start / End date</th>
                   <th className="px-3 py-3">Status</th>
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
@@ -349,7 +292,7 @@ export default function ProjectsPage() {
               <tbody className="divide-y divide-slate-100">
                 {projects.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="space-y-3 py-12 text-center">
+                    <td colSpan={6} className="space-y-3 py-12 text-center">
                       <p role={statusError ? "alert" : projectsLoading ? "status" : undefined} className="text-[#526182]">{projectsLoading ? "Loading projects…" : statusError ? "Projects could not be loaded." : query || divisionFilter !== "COMBINED" || statusFilter !== "ALL" ? "No projects match your filters." : "No projects yet."}</p>
                       <div>
                         {!projectsLoading && <button
@@ -370,10 +313,11 @@ export default function ProjectsPage() {
                       onClick={() => window.location.href = `/admin/projects/${p.id}`}
                     >
                       <td className="px-4 py-3">
-                        <div className="flex items-center gap-2.5"><span className="grid h-8 w-8 place-items-center rounded-[9px] bg-[#e7f0ff] text-[#155dfc]"><FolderGit2 size={16} /></span><span><span className="block font-bold text-[#172243]">{p.name}</span><span className="block text-[11px] text-[#667594]">{p.code} · {p.customerName}</span></span></div>
+                        <div className="flex items-center gap-2.5"><span className="grid h-8 w-8 place-items-center rounded-[9px] bg-[#e7f0ff] text-[#155dfc]"><FolderGit2 size={16} /></span><span><span className="block font-bold text-[#172243]">{p.customerName}</span><span className="block text-[11px] text-[#667594]">{p.code} ? {p.name}</span></span></div>
                       </td>
+                      <td className="px-3 py-3 text-right font-semibold tabular-nums text-[#172243]">{formatPaise(p.agreedValuePaise)}</td>
                       <td className="px-3 py-3"><div className="flex items-center gap-2 text-[#273453]"><span className="grid h-7 w-7 place-items-center rounded-full bg-[#e7edff] text-[10px] font-bold text-[#155dfc]">{p.assignedWorkers[0]?.workerName?.slice(0, 1).toUpperCase() || "—"}</span>{p.assignedWorkers[0]?.workerName || "Unassigned"}</div></td>
-                      <td className="px-3 py-3 text-[#526182]"><span className="inline-flex items-center gap-1.5"><CalendarDays size={14} />{new Date(p.expectedCompletionDate).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</span></td>
+                      <td className="px-3 py-3 text-[#526182]"><span className="block">{new Date(p.startDate).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</span><span className="block text-[11px] text-slate-500">to {new Date(p.expectedCompletionDate).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</span></td>
                       <td className="px-3 py-3">
                         <select
                           value={p.status}
@@ -395,56 +339,6 @@ export default function ProjectsPage() {
               </tbody>
             </table>
           </div>
-        )}
-
-        {/* View Mode 2: Kanban Board View */}
-        {viewMode === "KANBAN" && (
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-start">
-            {kanbanColumns.map((col) => {
-              const colProjects = projects.filter((p) => p.status === col.status);
-              return (
-                <div key={col.status} className="bg-slate-100/70 rounded-xl p-3 border border-slate-200/80 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className={`text-xs font-bold px-2 py-0.5 rounded-md ${col.color}`}>
-                      {col.label}
-                    </span>
-                    <span className="text-xs font-semibold text-slate-500">{colProjects.length}</span>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    {colProjects.length === 0 ? (
-                      <div className="p-4 text-center text-xs text-slate-400 bg-white/60 rounded-lg border border-dashed border-slate-200">
-                        No projects in this stage
-                      </div>
-                    ) : (
-                      colProjects.map((p) => (
-                        <div
-                          key={p.id}
-                          onClick={() => window.location.href = `/admin/projects/${p.id}`}
-                          className="p-3 bg-white rounded-lg border border-slate-200 shadow-2xs hover:shadow-xs transition-shadow cursor-pointer space-y-2"
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="font-mono text-[10px] font-bold text-[#124BFF]">{p.code}</span>
-                            <span className="text-[10px] font-semibold text-slate-400">{p.expectedCompletionDate}</span>
-                          </div>
-                          <p className="font-bold text-xs text-slate-900 leading-snug">{p.name}</p>
-                          <p className="text-[11px] text-slate-500 font-medium">{p.customerName}</p>
-
-                          <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
-                            <span className="font-bold text-[#0B1F40] tabular-nums">{formatPaise(p.agreedValuePaise)}</span>
-                            <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
-                              {p.businessDivision === "WEB_DEV" ? "Web" : "Mkt"}
-                            </span>
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
       </div>
 
       {/* Create Project Modal */}
@@ -467,7 +361,7 @@ export default function ProjectsPage() {
             </div>
 
             <form onSubmit={handleCreateProject} className="admin-dialog__form">
-              <div className="admin-dialog__body space-y-3.5 text-xs">
+              <div className="admin-dialog__body space-y-4 text-sm">
             {formError && (
               <div role="alert" className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-center gap-2">
                 <AlertCircle size={15} className="flex-shrink-0" />
@@ -483,25 +377,13 @@ export default function ProjectsPage() {
             )}
 
 
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Project Name *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. ABC Tech Internal Portal"
-                  value={projectName}
-                  onChange={(e) => setProjectName(e.target.value)}
-                  className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-[#124BFF]"
-                />
-              </div>
-
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Linked Client *</label>
                   <select
                     value={selectedCustomerId}
                     onChange={(e) => setSelectedCustomerId(e.target.value)}
-                    className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none"
+                    className="w-full h-11 px-3 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#124BFF]/20"
                   >
                     {customers.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -510,32 +392,24 @@ export default function ProjectsPage() {
                     ))}
                   </select>
                 </div>
-
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Business Division *</label>
-                  <select
-                    value={businessDivision}
-                    onChange={(e) => setBusinessDivision(e.target.value as "WEB_DEV" | "DIGITAL_MKT")}
-                    className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none"
-                  >
-                    <option value="WEB_DEV">Web Development</option>
-                    <option value="DIGITAL_MKT">Digital Marketing</option>
-                  </select>
+                  <label htmlFor="project-name" className="block font-semibold text-slate-700 mb-1">Project name *</label>
+                  <input id="project-name" type="text" required placeholder="e.g. E-commerce website" value={projectName} onChange={(e) => setProjectName(e.target.value)} className="w-full h-11 px-3 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#124BFF]/20" />
                 </div>
+
               </div>
 
-              {/* Service Assignment & Snapshot Rate */}
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5">
-                <span className="font-bold text-slate-800 text-[11px] block uppercase tracking-wider">
-                  Service &amp; agreed rate
-                </span>
+              {/* This service reference preserves the division and billing relationship. */}
+              <div className="space-y-2.5">
+                <span className="font-semibold text-slate-700 text-xs block">Project financial allocation</span>
                 <div className="grid grid-cols-3 gap-2">
                   <div className="sm:col-span-2">
-                    <label className="block text-slate-600 mb-0.5 text-[11px]">Select service</label>
+                    <label className="block text-slate-600 mb-1 text-xs">Billing service</label>
                     <select
                       value={selectedServiceId}
                       onChange={(e) => handleServiceSelectChange(e.target.value)}
-                      className="w-full h-8 px-2 rounded border border-slate-200 bg-white text-xs focus:outline-none"
+                      required
+                      className="w-full h-11 px-3 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#124BFF]/20"
                     >
                       {availableServices.map((s) => (
                         <option key={s.id} value={s.id}>
@@ -545,30 +419,27 @@ export default function ProjectsPage() {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-slate-600 mb-0.5 text-[11px]">Agreed Rate (₹)</label>
+                    <label className="block text-slate-600 mb-1 text-xs">Total project value (INR)</label>
                     <NumericInput
                       required
                       min={0}
                       value={serviceRateRupees}
                       onValueChange={setServiceRateRupees}
-                      className="w-full h-8 px-2 rounded border border-slate-200 bg-white text-xs font-bold tabular-nums text-[#0B1F40]"
+                      className="w-full h-11 px-3 rounded-xl border border-slate-200 bg-white text-sm font-semibold tabular-nums text-[#0B1F40]"
                     />
                   </div>
-                </div>
-                <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1">
-                  <span>Quantity: 1</span>
-                  <span>Agreed project value: <strong className="text-[#124BFF] font-bold">₹{Number(serviceRateRupees).toLocaleString("en-IN")}</strong></span>
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Lead Assigned Worker</label>
+                  <label className="block font-semibold text-slate-700 mb-1">Assigned developer</label>
                   <select
                     value={selectedWorkerId}
                     onChange={(e) => setSelectedWorkerId(e.target.value)}
-                    className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none"
+                    className="w-full h-11 px-3 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#124BFF]/20"
                   >
+                    <option value="">Unassigned</option>
                     {availableWorkers.map((w) => (
                       <option key={w.id} value={w.id}>
                         {w.fullName} ({w.designation})
@@ -578,34 +449,36 @@ export default function ProjectsPage() {
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Project Start Date *</label>
-                  <input type="date" required value={startDate} onChange={(e) => changeProjectStart(e.target.value)} className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs" />
+                  <label className="block font-semibold text-slate-700 mb-1">Start date *</label>
+                  <input type="date" required value={startDate} onChange={(e) => changeProjectStart(e.target.value)} className="w-full h-11 px-3 rounded-xl border border-slate-200 bg-white text-sm" />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Duration (calendar days)</label>
-                  <NumericInput integerOnly min={1} value={Number(durationDays) || 0} onValueChange={(value) => changeProjectDuration(String(value))} className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs" />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block font-semibold text-slate-700 mb-1">Target Completion Date</label>
+                  <label className="block font-semibold text-slate-700 mb-1">End date *</label>
                   <input
                     type="date"
                     required
+                    min={startDate || undefined}
                     value={expectedCompletionDate}
                     onChange={(e) => changeProjectTarget(e.target.value)}
-                    className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none"
+                    className="w-full h-11 px-3 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#124BFF]/20"
                   />
                 </div>
               </div>
 
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Project Scope Description</label>
+              <div className="admin-form-field">
+                <label className="text-xs font-semibold text-slate-700">Agreement attachment</label>
+                <ProjectAgreementField onFileChange={setAgreementFile} />
+              </div>
+
+              <div className="admin-form-field">
+                <label className="block font-semibold text-slate-700 mb-1">Remarks *</label>
                 <textarea
                   rows={2}
                   required
-                  placeholder="Key milestones, tech components, and release expectations..."
+                  placeholder="Project requirements, notes or special instructions..."
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  className="w-full p-2.5 rounded-lg border border-slate-200 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-[#124BFF]"
+                  className="w-full p-3 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#124BFF]/20"
                 />
               </div>
 

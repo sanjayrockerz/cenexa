@@ -1,11 +1,9 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Loader2, AlertCircle } from "lucide-react";
-import { useWhatsAppNumber } from "./use-whatsapp-number";
-import { buildConsultationWhatsAppMessage, buildWhatsAppUrl, formatSubmissionTimeIST } from "@/lib/whatsapp";
-import { SubmissionSuccessDialog } from "@/components/public/submission-success-dialog";
+import { ArrowRight, AlertCircle, MessageCircle } from "lucide-react";
+import { buildProjectEnquiryWhatsAppMessage, createWhatsAppUrl, DEFAULT_WHATSAPP_NUMBER } from "@/lib/whatsapp";
 
 const SERVICES_LIST = [
   "Website Development",
@@ -45,41 +43,30 @@ const COUNTRIES = [
   "Other",
 ];
 
-const BUDGET_RANGES = [
-  "To be discussed",
-  "Under $5,000",
-  "$5,000 – $15,000",
-  "$15,000 – $50,000",
-  "$50,000+",
-];
-
 export function ConsultationForm() {
-  const whatsappNumber = useWhatsAppNumber();
   const [fullName, setFullName] = useState("");
   const [businessName, setBusinessName] = useState("");
   const [email, setEmail] = useState("");
   const [countryCode, setCountryCode] = useState("+91");
   const [phone, setPhone] = useState("");
   const [country, setCountry] = useState("India");
-  const [budget, setBudget] = useState("");
   const [selectedServices, setSelectedServices] = useState<string[]>(["Website Development"]);
   const [message, setMessage] = useState("");
   const [consent, setConsent] = useState(false);
 
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [savedInquiry, setSavedInquiry] = useState<{ reference: string; name: string; company?: string; email: string; service: string; requirements: string; createdAt: string } | null>(null);
-  const submissionId = useRef("");
-  const submittingRef = useRef(false);
+  const [whatsAppUrl, setWhatsAppUrl] = useState("");
+  const [whatsAppNotice, setWhatsAppNotice] = useState("");
 
   const toggleService = (srv: string) => {
     setSelectedServices((prev) => prev.includes(srv) ? prev.filter((s) => s !== srv) : [...prev, srv]);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (submittingRef.current) return;
     setError(null);
+    setWhatsAppNotice("");
+    setWhatsAppUrl("");
 
     // Strict validation
     if (!fullName.trim()) {
@@ -118,65 +105,24 @@ export function ConsultationForm() {
       return;
     }
 
-    submittingRef.current = true;
-    setLoading(true);
-
-    const fullPhoneNumber = `${countryCode} ${cleanPhone}`;
-    if (!submissionId.current) submissionId.current = crypto.randomUUID();
-
-    try {
-      // Backend persistence integration
-      const response = await fetch("/api/inquiries", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          submissionId: submissionId.current,
-          fullName: fullName.trim(),
-          businessName: businessName.trim() || undefined,
-          email: email.trim(),
-          phone: fullPhoneNumber,
-          country,
-          budget: budget || undefined,
-          services: selectedServices,
-          message: message.trim(),
-          consent: true,
-        }),
-      });
-      const result = await response.json();
-      if (!response.ok || !result.success || !result.inquiry?.reference || !result.inquiry?.createdAt) throw new Error(result.error || "Unable to save inquiry.");
-      const inquiry = result.inquiry;
-      const savedServices = Array.isArray(inquiry.services) ? inquiry.services.join(", ") : selectedServices.join(", ");
-      setSavedInquiry({
-        reference: inquiry.reference,
-        name: inquiry.name,
-        company: inquiry.businessName,
-        email: inquiry.email,
-        service: savedServices,
-        requirements: inquiry.message || message.trim(),
-        createdAt: inquiry.createdAt,
-      });
-      submissionId.current = crypto.randomUUID();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to save inquiry.");
-      submittingRef.current = false;
-      setLoading(false);
+    const whatsappMessage = buildProjectEnquiryWhatsAppMessage({
+      name: fullName,
+      company: businessName,
+      phone: `${countryCode} ${cleanPhone}`,
+      email,
+      service: selectedServices.join(", "),
+      location: country,
+      requirements: message,
+    });
+    const link = createWhatsAppUrl(DEFAULT_WHATSAPP_NUMBER, whatsappMessage);
+    if (!link) {
+      setError("WhatsApp could not be opened with these details. Please check the form and try again.");
       return;
     }
-
-    submittingRef.current = false;
-    setLoading(false);
+    setWhatsAppUrl(link);
+    window.open(link, "_blank", "noopener,noreferrer");
+    setWhatsAppNotice("Your WhatsApp message is ready. Review it and choose Send there. Your details were not saved as an inquiry.");
   };
-
-  const successMessage = savedInquiry ? buildConsultationWhatsAppMessage({
-    name: savedInquiry.name,
-    company: savedInquiry.company,
-    email: savedInquiry.email,
-    service: savedInquiry.service,
-    reference: savedInquiry.reference,
-    submittedAt: formatSubmissionTimeIST(savedInquiry.createdAt),
-    requirements: savedInquiry.requirements,
-  }) : "";
-  const whatsappUrl = savedInquiry ? buildWhatsAppUrl(successMessage, whatsappNumber) : undefined;
 
   return (
     <>
@@ -294,25 +240,6 @@ export function ConsultationForm() {
               ))}
             </select>
           </div>
-
-          {/* Budget Range */}
-          <div className="space-y-1.5">
-            <label className="block text-xs font-semibold text-slate-700">
-              Budget range
-            </label>
-            <select
-              value={budget}
-              onChange={(e) => setBudget(e.target.value)}
-              className="w-full h-11 px-3.5 rounded-xl border border-slate-200 text-xs text-slate-800 bg-white focus:outline-none focus:border-[#124BFF] focus:ring-2 focus:ring-[#124BFF]/20 transition-all cursor-pointer"
-            >
-              <option value="">Select budget</option>
-              {BUDGET_RANGES.map((b) => (
-                <option key={b} value={b}>
-                  {b}
-                </option>
-              ))}
-            </select>
-          </div>
         </div>
 
         {/* Service Selection Cards */}
@@ -388,29 +315,16 @@ export function ConsultationForm() {
           </label>
         </div>
 
+        {whatsAppNotice && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-900">{whatsAppNotice} {whatsAppUrl && <a className="ml-1 font-bold underline" href={whatsAppUrl} target="_blank" rel="noopener noreferrer">Open WhatsApp</a>}</p>}
+        <p className="text-[11px] text-slate-500">Your project details will be shared with Cenexa through WhatsApp after you review and send the message.</p>
         {/* Submit Button */}
         <div className="pt-2">
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full h-12 rounded-xl bg-[#124BFF] hover:bg-[#073fd4] text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer disabled:opacity-60"
-          >
-            {loading ? (
-              <>
-                <Loader2 size={16} className="animate-spin" />
-                <span>Preparing WhatsApp Inquiry...</span>
-              </>
-            ) : (
-              <>
-                <span>Submit Consultation Request</span>
-                <ArrowRight size={15} />
-              </>
-            )}
+          <button type="submit" className="w-full h-12 rounded-xl bg-[#124BFF] hover:bg-[#073fd4] text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#124BFF]">
+            <MessageCircle size={16} /> Continue on WhatsApp <ArrowRight size={15} />
           </button>
         </div>
       </form>
     </div>
-    <SubmissionSuccessDialog open={Boolean(savedInquiry)} title="You're one step closer! 🚀" description="Your consultation request has been saved. Our team can now review your requirements and get back to you." reference={savedInquiry?.reference || ""} detail={savedInquiry?.service} whatsappUrl={whatsappUrl} onClose={() => setSavedInquiry(null)} />
     </>
   );
 }

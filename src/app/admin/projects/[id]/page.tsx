@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { AdminDialog } from "@/components/admin/admin-dialog";
+import { ProjectAgreementField } from "@/components/admin/project-agreement-field";
 import { ProjectEntity, WorkerEntity, formatPaise } from "@/types/admin";
 import {
   getProjectById,
@@ -661,6 +662,7 @@ export default function ProjectDetailPage() {
               <div className="admin-form-field"><label htmlFor="edit-project-target">Target date *</label><input id="edit-project-target" type="date" required min={editStartDate || undefined} value={editTargetDate} onChange={(event) => setEditTargetDate(event.target.value)} /></div>
               <div className="admin-form-field admin-form-span"><label htmlFor="edit-project-description">Scope and deliverables</label><textarea id="edit-project-description" rows={4} maxLength={5000} value={editDescription} onChange={(event) => setEditDescription(event.target.value)} className="w-full rounded-lg border border-slate-200 p-3 text-sm" /></div>
               <div className="admin-form-field admin-form-span"><label htmlFor="edit-project-notes">Internal notes <span className="font-normal text-slate-500">(optional)</span></label><textarea id="edit-project-notes" rows={3} maxLength={3000} value={editNotes} onChange={(event) => setEditNotes(event.target.value)} className="w-full rounded-lg border border-slate-200 p-3 text-sm" /></div>
+              <div className="admin-form-field admin-form-span"><label className="mb-1 block text-xs font-semibold">Agreement attachment</label><ProjectAgreementField projectId={project.id} /></div>
             </div></section>
             <p className="rounded-lg bg-blue-50 p-3 text-xs leading-5 text-blue-900">Existing service price snapshots and delivery milestones are preserved. Use the project timeline controls to edit milestones.</p>
             {editError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-xs font-semibold text-rose-800">{editError}</p>}

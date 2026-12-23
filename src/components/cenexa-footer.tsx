@@ -5,8 +5,7 @@ import Link from "next/link";
 import { MessageCircle } from "lucide-react";
 import { services } from "@/data/site";
 import { Logo } from "./ui";
-import { useWhatsAppNumber } from "./use-whatsapp-number";
-import { buildWhatsAppUrl, GENERAL_PUBLIC_WHATSAPP_MESSAGE } from "@/lib/whatsapp";
+import { buildWhatsAppUrl, DEFAULT_WHATSAPP_NUMBER, GENERAL_PUBLIC_WHATSAPP_MESSAGE } from "@/lib/whatsapp";
 import { COMPANY_PUBLIC_EMAIL } from "@/lib/company-contact";
 import { getPublicSettings } from "@/lib/public-settings-client";
 
@@ -62,7 +61,6 @@ const BASE_SOCIAL_LINKS = [
 ];
 
 export function CenexaFooter() {
-  const whatsappNumber = useWhatsAppNumber();
   const [instagramVisible, setInstagramVisible] = useState(true);
 
   useEffect(() => {
@@ -79,7 +77,7 @@ export function CenexaFooter() {
     (item) => item.name !== "Instagram" || instagramVisible
   );
 
-  const whatsappUrl = buildWhatsAppUrl(GENERAL_PUBLIC_WHATSAPP_MESSAGE, whatsappNumber);
+  const whatsappUrl = buildWhatsAppUrl(GENERAL_PUBLIC_WHATSAPP_MESSAGE, DEFAULT_WHATSAPP_NUMBER);
 
   return (
     <footer className="corporate-footer bg-[#071529] text-slate-300 border-t border-slate-800/80" data-reference-section="09">

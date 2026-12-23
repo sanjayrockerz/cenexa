@@ -85,6 +85,7 @@
 .admin-dialog { --admin-dialog-max: 800px; width: min(var(--admin-dialog-max), calc(100vw - 32px)); max-width: none; max-height: min(90dvh, 940px); margin: auto; padding: 0; overflow: visible; border: 0; border-radius: 16px; background: transparent; color: var(--admin-ink); }
 .admin-dialog--small { --admin-dialog-max: 560px; }
 .admin-dialog--large { --admin-dialog-max: 1020px; }
+.admin-dialog[aria-label="Create project"] { --admin-dialog-max: 880px; }
 .admin-dialog::backdrop { background: rgb(14 25 43 / 48%); }
 .admin-dialog__panel { display: flex; width: 100%; max-height: min(90dvh, 940px); flex-direction: column; overflow: hidden; border: 1px solid var(--admin-line); border-radius: 16px; background: white; box-shadow: 0 24px 64px rgb(20 39 67 / 20%); }
 .admin-dialog__header, .admin-dialog__footer { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-4) var(--space-6); background: white; }

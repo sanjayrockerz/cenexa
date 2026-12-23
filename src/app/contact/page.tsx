@@ -3,7 +3,7 @@ import { Mail, Phone, MessageSquare, MapPin, Building2 } from "lucide-react";
 import { CorporatePage } from "@/components/corporate-page";
 import { ConsultationForm } from "@/components/consultation-form";
 import { getWebsitePublicSettings } from "@/lib/data/website-content";
-import { buildWhatsAppUrl, configuredWhatsAppNumber, GENERAL_PUBLIC_WHATSAPP_MESSAGE } from "@/lib/whatsapp";
+import { buildWhatsAppUrl, DEFAULT_WHATSAPP_NUMBER, GENERAL_PUBLIC_WHATSAPP_MESSAGE } from "@/lib/whatsapp";
 import { COMPANY_PUBLIC_EMAIL } from "@/lib/company-contact";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 export default async function ContactPage() {
   const settings = await getWebsitePublicSettings();
   const companyEmail = settings.officialContactEmail || COMPANY_PUBLIC_EMAIL;
-  const whatsappUrl = buildWhatsAppUrl(GENERAL_PUBLIC_WHATSAPP_MESSAGE, configuredWhatsAppNumber(settings.whatsappCountryCode, settings.whatsappNumber));
+  const whatsappUrl = buildWhatsAppUrl(GENERAL_PUBLIC_WHATSAPP_MESSAGE, DEFAULT_WHATSAPP_NUMBER);
 
   return (
     <CorporatePage>

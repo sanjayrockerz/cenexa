@@ -3,7 +3,6 @@
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { getInvoices } from "./invoices";
 import { getAdvanceOrders } from "./advances";
-import { getInquiries } from "./inquiries";
 import { getCalendarEvents } from "./calendar";
 import { getInternshipApplications } from "./internships";
 import { getWorkerPayrollSummaries } from "./payroll";
@@ -22,8 +21,8 @@ export interface SystemAlert {
     | "REFERRAL_PAYABLE"
     | "LEAD_FOLLOWUP"
     | "CUSTOMER_FOLLOWUP"
-    | "NEW_INQUIRY";
-  type: "OVERDUE" | "UPCOMING_DUE" | "INQUIRY";
+    | "NEW_APPLICATION";
+  type: "OVERDUE" | "UPCOMING_DUE" | "APPLICATION";
   stateTag: "OVERDUE" | "DUE_TODAY" | "UPCOMING" | "INFO";
   severity: "CRITICAL" | "WARNING" | "INFO";
   businessDivision?: "WEB_DEV" | "DIGITAL_MKT" | "SHARED" | "COMBINED";
@@ -64,7 +63,7 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
   overdueCount: number;
   upcomingDueCount: number;
   upcomingCount: number;
-  unreadInquiriesCount: number;
+  unreadApplicationsCount: number;
   totalActionRequired: number;
   totalActiveCount: number;
   notificationPrefs: NotificationPrefs;
@@ -74,7 +73,6 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
   const [
     invoices,
     advances,
-    inquiries,
     meetings,
     applications,
     payrollSummaries,
@@ -88,7 +86,6 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
   ] = await Promise.all([
     getInvoices(),
     getAdvanceOrders(),
-    getInquiries(),
     getCalendarEvents().catch(() => []),
     getInternshipApplications().catch(() => []),
     getWorkerPayrollSummaries().catch(() => []),
@@ -215,26 +212,6 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
     }
   }
 
-  for (const inq of inquiries) {
-    if (inq.status === "NEW") {
-      const desc = `${inq.services.join(", ") || "Consultation"} (${inq.phone})`;
-      alerts.push({
-        id: `alert-inq-${inq.id}`,
-        category: "NEW_INQUIRY",
-        type: "INQUIRY",
-        stateTag: "INFO",
-        severity: "INFO",
-        title: `New Inquiry: ${inq.name}`,
-        subtitle: desc,
-        description: desc,
-        entityId: inq.id,
-        href: "/admin/inquiries",
-        link: "/admin/inquiries",
-        timestamp: inq.createdAt,
-      });
-    }
-  }
-
   for (const mtg of meetings) {
     if ((mtg.status === "PLANNED" || mtg.status === "RESCHEDULED") && mtg.eventDate >= todayStr && mtg.eventDate <= leadLimitStr) {
       const desc = `${mtg.eventType} with ${mtg.customerName} on ${mtg.eventDate} at ${mtg.eventTime}`;
@@ -261,8 +238,8 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
       const desc = `${app.roleApplied} (${app.email})`;
       alerts.push({
         id: `alert-app-${app.id}`,
-        category: "NEW_INQUIRY",
-        type: "INQUIRY",
+        category: "NEW_APPLICATION",
+        type: "APPLICATION",
         stateTag: "INFO",
         severity: "INFO",
         title: `New Application: ${app.fullName}`,
@@ -456,8 +433,8 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
   });
   const activeOverdue = matchingAlerts.filter((a) => a.type === "OVERDUE").length;
   const activeUpcoming = matchingAlerts.filter((a) => a.type === "UPCOMING_DUE").length;
-  const activeInquiries = matchingAlerts.filter((a) => a.type === "INQUIRY").length;
-  const totalActionRequired = activeOverdue + activeUpcoming + activeInquiries;
+  const activeApplications = matchingAlerts.filter((a) => a.type === "APPLICATION").length;
+  const totalActionRequired = activeOverdue + activeUpcoming + activeApplications;
 
   return {
     alerts: enrichedPageAlerts,
@@ -465,7 +442,7 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
     overdueCount: activeOverdue,
     upcomingDueCount: activeUpcoming,
     upcomingCount: activeUpcoming,
-    unreadInquiriesCount: activeInquiries,
+    unreadApplicationsCount: activeApplications,
     totalActionRequired,
     totalActiveCount: totalActionRequired,
     notificationPrefs,
