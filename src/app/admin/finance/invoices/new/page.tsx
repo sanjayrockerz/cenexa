@@ -26,7 +26,6 @@ import { DynamicCustomFields } from "@/components/admin/custom-fields/dynamic-cu
 import { NumericInput } from "@/components/ui/numeric-input";
 import { numberToIndianRupeesWords, formatIndianRupees } from "@/lib/utils/currency";
 import { InvoiceShareButton } from "@/components/admin/billing/invoice-share-button";
-import { buildWhatsAppUrl, invoiceWhatsAppMessage } from "@/lib/admin-controls/whatsapp";
 import { addCalendarMonths, buildInvoiceInstalmentSchedule, validateInvoiceInstalmentSchedule, type InvoiceInstalmentDraft } from "@/lib/admin-controls/invoice-payment-schedule";
 import { addBusinessCalendarDays, getBusinessDateString } from "@/lib/admin-controls/date-range";
 
