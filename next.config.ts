@@ -18,6 +18,10 @@ const nextConfig: NextConfig = {
       "./public/images/cenexa-symbol.png",
       "./public/images/cenexa-horizontal.png",
     ],
+    "/api/admin/advances/[id]/pdf": [
+      "./public/fonts/**/*",
+      "./public/images/cenexa-symbol.png",
+    ],
     "/api/public/invoices/[invoiceNumber]/pdf": [
       "./public/fonts/**/*",
       "./public/images/cenexa-symbol.png",

@@ -86,6 +86,8 @@
 .admin-dialog { --admin-dialog-max: 800px; width: min(var(--admin-dialog-max), calc(100vw - 32px)); max-width: none; max-height: min(90dvh, 940px); margin: auto; padding: 0; overflow: visible; border: 0; border-radius: 16px; background: transparent; color: var(--admin-ink); }
 .admin-dialog--small { --admin-dialog-max: 560px; }
 .admin-dialog--large { --admin-dialog-max: 1020px; }
+.admin-dialog[aria-label="Record payment"], .admin-dialog[aria-label="Edit payment"] { --admin-dialog-max: 760px; }
+.admin-dialog[aria-label="Record business expense"], .admin-dialog[aria-label="Edit expense"] { --admin-dialog-max: 800px; }
 .admin-dialog[aria-label="Create project"] { --admin-dialog-max: 880px; }
 .admin-dialog::backdrop { background: rgb(14 25 43 / 48%); }
 .admin-dialog__panel { display: flex; width: 100%; max-height: min(90dvh, 940px); flex-direction: column; overflow: hidden; border: 1px solid var(--admin-line); border-radius: 16px; background: white; box-shadow: 0 24px 64px rgb(20 39 67 / 20%); }

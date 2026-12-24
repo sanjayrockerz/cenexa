@@ -59,6 +59,7 @@ const createInvoiceSchema = z.object({
   confirmSplitPayments: z.boolean().optional().default(false),
   advanceAppliedPaise: z.number().int().nonnegative().optional(),
   advanceId: z.string().uuid().optional(),
+  reconcileProjectPayments: z.boolean().optional(),
   paymentSchedule: z.object({
     arrangement: z.enum(["FULL", "PARTIAL", "INSTALMENTS"]),
     advanceAmountPaise: z.number().int().nonnegative().default(0),
@@ -537,6 +538,10 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceE
   const advanceApplied = parsed.advanceAppliedPaise || 0;
   if (advanceApplied > totalPaise) throw new Error("Advance allocation cannot exceed the invoice total.");
   if (advanceApplied > 0 && !parsed.advanceId) throw new Error("Select the actual advance order used for this invoice allocation.");
+  if (parsed.reconcileProjectPayments && (!parsed.projectId || parsed.isDraft || parsed.invoiceType !== "TAX_INVOICE" || advanceApplied > 0 || parsed.advanceId || paymentSchedule || parsed.splitDetails?.length)) {
+    throw new Error("A final project invoice needs an issued standard invoice with a project and no new cash or duplicate advance allocation.");
+  }
+  if (parsed.reconcileProjectPayments && parsed.gstEnabled) throw new Error("The final project invoice must be issued without GST.");
 
   const idempotencyKey = parsed.idempotencyKey || crypto.randomUUID();
   const invoicePayload = {
@@ -609,7 +614,7 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceE
       p_actor_id: session.profile.id,
       p_idempotency_key: idempotencyKey,
     } as never)
-    : await rpcSupabase.rpc("create_invoice_with_issued_number_atomic", {
+    : await rpcSupabase.rpc(parsed.reconcileProjectPayments ? "create_project_reconciled_invoice_atomic" : "create_invoice_with_issued_number_atomic", {
     p_invoice: invoicePayload,
     p_items: invoiceItems,
     p_splits: paymentSplits,

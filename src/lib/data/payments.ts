@@ -20,6 +20,54 @@ const recordPaymentSchema = z.object({
 
 export type RecordPaymentInput = z.infer<typeof recordPaymentSchema>;
 
+const projectPaymentSchema = z.object({
+  projectId: z.string().uuid(), customerId: z.string().uuid(), invoiceId: z.string().uuid().optional(),
+  paymentType: z.enum(["ADVANCE", "SETTLEMENT"]), amountPaise: z.number().int().positive(),
+  paymentMode: z.enum(["CASH", "BANK_TRANSFER"]), paymentDate: z.iso.date(),
+  referenceNote: z.string().max(500).optional(), idempotencyKey: z.string().min(8).max(120),
+});
+export type ProjectPaymentInput = z.input<typeof projectPaymentSchema>;
+
+export async function recordProjectPayment(input: ProjectPaymentInput): Promise<string> {
+  const parsed = projectPaymentSchema.parse(input);
+  const { rpcSupabase } = await requireAdminRpcSession();
+  const { data, error } = await rpcSupabase.rpc("record_project_payment_atomic", {
+    p_project_id: parsed.projectId, p_customer_id: parsed.customerId, p_invoice_id: parsed.invoiceId || null,
+    p_payment_type: parsed.paymentType, p_amount_paise: parsed.amountPaise, p_payment_mode: parsed.paymentMode,
+    p_payment_date: parsed.paymentDate, p_reference_note: parsed.referenceNote || null,
+    p_idempotency_key: parsed.idempotencyKey,
+  } as never);
+  if (error || !data) throw new Error(error?.message || "Could not record project payment.");
+  return String(data);
+}
+
+const editPaymentSchema = z.object({
+  paymentId: z.string().uuid(), amountPaise: z.number().int().positive(),
+  paymentMode: z.enum(["CASH", "BANK_TRANSFER"]), paymentDate: z.iso.date(),
+  referenceNote: z.string().max(500).optional(), reason: z.string().trim().min(12),
+});
+export type EditPaymentInput = z.input<typeof editPaymentSchema>;
+export async function editPayment(input: EditPaymentInput): Promise<void> {
+  const parsed = editPaymentSchema.parse(input);
+  const { rpcSupabase } = await requireAdminRpcSession();
+  const { error } = await rpcSupabase.rpc("edit_payment_atomic", {
+    p_payment_id: parsed.paymentId, p_amount_paise: parsed.amountPaise,
+    p_payment_mode: parsed.paymentMode, p_payment_date: parsed.paymentDate,
+    p_reference_note: parsed.referenceNote || null, p_reason: parsed.reason,
+  } as never);
+  if (error) throw new Error(error.message);
+}
+
+export async function cancelPayment(paymentId: string, reason: string): Promise<void> {
+  const id = z.string().uuid().parse(paymentId);
+  const explanation = z.string().trim().min(12).max(500).parse(reason);
+  const { rpcSupabase } = await requireAdminRpcSession();
+  const { error } = await rpcSupabase.rpc("reverse_payment_atomic", {
+    p_payment_id: id, p_reason: explanation,
+  } as never);
+  if (error) throw new Error(error.message);
+}
+
 const invoiceSchedulePaymentSchema = z.object({
   scheduleType: z.enum(["ADVANCE", "EMI"]),
   parentId: z.string().uuid(),
@@ -153,14 +201,14 @@ async function mapPaymentRows(supabase: Awaited<ReturnType<typeof requireAdminSe
   const invoiceIds = [...new Set(paymentRows.map((row) => row.invoice_id ? String(row.invoice_id) : "").filter(Boolean))];
   const [{ data: cusRows, error: customerError }, { data: invRows, error: invoiceError }, { data: advanceLinks, error: advanceLinkError }] = await Promise.all([
     customerIds.length ? supabase.from("customers").select("id, company_name, code, phone").in("id", customerIds) : Promise.resolve({ data: [], error: null }),
-    invoiceIds.length ? supabase.from("invoices").select("id, invoice_number").in("id", invoiceIds) : Promise.resolve({ data: [], error: null }),
+    invoiceIds.length ? supabase.from("invoices").select("id, invoice_number, project_id").in("id", invoiceIds) : Promise.resolve({ data: [], error: null }),
     paymentIds.length ? supabase.from("advance_instalments").select("payment_id, advance_id").in("payment_id", paymentIds) : Promise.resolve({ data: [], error: null }),
   ]);
   if (customerError || invoiceError) throw new Error("Failed to load payment customer or invoice details.");
   if (advanceLinkError) throw new Error(`Failed to load advance receipt links: ${advanceLinkError.message}`);
   const advanceIds = [...new Set((advanceLinks || []).map((row) => String(row.advance_id)))];
   const { data: advances, error: advancesError } = advanceIds.length
-    ? await supabase.from("advance_orders").select("id, advance_number").in("id", advanceIds)
+    ? await supabase.from("advance_orders").select("id, advance_number, project_id").in("id", advanceIds)
     : { data: [], error: null };
   if (advancesError) throw new Error(`Failed to load advance receipt references: ${advancesError.message}`);
 
@@ -170,8 +218,14 @@ async function mapPaymentRows(supabase: Awaited<ReturnType<typeof requireAdminSe
   const invMap = new Map<string, string>(
     ((invRows || []) as { id: string; invoice_number: string }[]).map((i) => [i.id, i.invoice_number])
   );
+  const invoiceProjectMap = new Map(((invRows || []) as { id: string; project_id?: string }[]).map((row) => [row.id, row.project_id]));
+  const advanceProjectMap = new Map(((advances || []) as { id: string; project_id?: string }[]).map((row) => [row.id, row.project_id]));
   const advanceMap = new Map<string, string>(((advances || []) as { id: string; advance_number: string }[]).map((row) => [row.id, row.advance_number]));
   const advanceByPayment = new Map<string, string>(((advanceLinks || []) as { payment_id: string; advance_id: string }[]).map((row) => [row.payment_id, row.advance_id]));
+  const projectIds = [...new Set(paymentRows.map((row) => row.project_id ? String(row.project_id) : row.invoice_id ? invoiceProjectMap.get(String(row.invoice_id)) : advanceByPayment.get(String(row.id)) ? advanceProjectMap.get(advanceByPayment.get(String(row.id))!) : undefined).filter((id): id is string => Boolean(id)))];
+  const { data: projectRows, error: projectsError } = projectIds.length ? await supabase.from("projects").select("id, name").in("id", projectIds) : { data: [], error: null };
+  if (projectsError) throw new Error("Failed to load payment projects.");
+  const projectMap = new Map((projectRows || []).map((row) => [String(row.id), String(row.name)]));
 
   return paymentRows.map((r) => ({
     id: String(r.id),
@@ -180,6 +234,9 @@ async function mapPaymentRows(supabase: Awaited<ReturnType<typeof requireAdminSe
     invoiceNumber: r.invoice_id ? invMap.get(String(r.invoice_id)) : undefined,
     advanceId: advanceByPayment.get(String(r.id)),
     advanceNumber: advanceByPayment.get(String(r.id)) ? advanceMap.get(advanceByPayment.get(String(r.id))!) : undefined,
+    projectId: r.project_id ? String(r.project_id) : r.invoice_id ? invoiceProjectMap.get(String(r.invoice_id)) : advanceByPayment.get(String(r.id)) ? advanceProjectMap.get(advanceByPayment.get(String(r.id))!) : undefined,
+    projectName: projectMap.get(r.project_id ? String(r.project_id) : r.invoice_id ? invoiceProjectMap.get(String(r.invoice_id)) || "" : advanceByPayment.get(String(r.id)) ? advanceProjectMap.get(advanceByPayment.get(String(r.id))!) || "" : ""),
+    projectPaymentType: r.project_payment_type === "ADVANCE" || r.project_payment_type === "SETTLEMENT" ? r.project_payment_type : undefined,
     customerId: String(r.customer_id),
     customerName: cusMap.get(String(r.customer_id))?.company_name || "Unknown Customer",
     customerCode: cusMap.get(String(r.customer_id))?.code,

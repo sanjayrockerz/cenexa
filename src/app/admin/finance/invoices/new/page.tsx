@@ -26,6 +26,7 @@ import { NumericInput } from "@/components/ui/numeric-input";
 import { formatIndianRupees } from "@/lib/utils/currency";
 import { InvoiceShareButton } from "@/components/admin/billing/invoice-share-button";
 import { addBusinessCalendarDays, getBusinessDateString } from "@/lib/admin-controls/date-range";
+import { getProjectPaymentContext } from "@/lib/data/project-payment-context";
 
 function formatDocumentDate(value: string) {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
@@ -55,13 +56,8 @@ export default function NewInvoiceWorkspacePage() {
   const [dueDate, setDueDate] = useState(() => {
     return addBusinessCalendarDays(getBusinessDateString(), 30);
   });
-  const [paymentArrangement, setPaymentArrangement] = useState<"FULL" | "PARTIAL">("FULL");
-  const [expectedAdvance, setExpectedAdvance] = useState(0);
-  const [advanceDueDate, setAdvanceDueDate] = useState(() => getBusinessDateString());
-  const [advanceReceived, setAdvanceReceived] = useState(false);
-  const [advancePaymentMode, setAdvancePaymentMode] = useState<"BANK_TRANSFER" | "CASH">("BANK_TRANSFER");
-  const [advancePaymentDate, setAdvancePaymentDate] = useState(() => getBusinessDateString());
-  const [advancePaymentReference, setAdvancePaymentReference] = useState("");
+  const [projectSummary, setProjectSummary] = useState<{ value: number; received: number; remaining: number; priorInvoiced: number; invoiceOutstanding: number } | null>(null);
+  const [reconcileProjectPayments, setReconcileProjectPayments] = useState(true);
 
   // Line items (fresh empty row — no hardcoded demo items)
   const [items, setItems] = useState<
@@ -145,9 +141,7 @@ export default function NewInvoiceWorkspacePage() {
             }
           }
         } else {
-          if (initialInvoiceType === "ADVANCE_INVOICE") {
-            setInvoiceType("ADVANCE_INVOICE");
-          }
+
           if (initialCustomerId) {
             setSelectedCustomerId(initialCustomerId);
           } else if (cusRes.customers.length > 0) {
@@ -223,19 +217,17 @@ export default function NewInvoiceWorkspacePage() {
   }
 
   const invoiceTotal = subtotal + gstAmount;
-  const invoiceTotalPaise = Math.round(invoiceTotal * 100);
-  const expectedAdvancePaise = Math.round(expectedAdvance * 100);
+  const finalInvoiceCandidate = Boolean(projectSummary && projectSummary.value > 0 && projectSummary.remaining === 0 && projectSummary.invoiceOutstanding === 0 && projectSummary.priorInvoiced < projectSummary.value && !draftId);
+  const uninvoicedProjectValue = projectSummary ? projectSummary.value - projectSummary.priorInvoiced : 0;
+  useEffect(() => { if (finalInvoiceCandidate) setGstMode("NONE"); }, [finalInvoiceCandidate]);
   useEffect(() => {
-    setAdvanceDueDate((current) => current < issueDate ? issueDate : current);
-  }, [issueDate]);
-
-  // Advance invoices carry their own advance request.  // Advance invoices carry their own advance request. The generic payment
-  // arrangement state is reserved for ordinary tax invoices.
-  useEffect(() => {
-    if (invoiceType === "ADVANCE_INVOICE") {
-      setPaymentArrangement("FULL");
-    }
-  }, [invoiceType]);
+    if (!selectedProjectId) { setProjectSummary(null); return; }
+    let active = true;
+    getProjectPaymentContext(selectedProjectId).then(({ project, reconciliation }) => {
+      if (active) setProjectSummary({ value: project.agreedValuePaise, received: reconciliation.receivedPaise, remaining: reconciliation.remainingProjectPaise, priorInvoiced: reconciliation.normalInvoiceTotalPaise, invoiceOutstanding: reconciliation.invoiceOutstandingPaise });
+    }).catch(() => { if (active) setProjectSummary(null); });
+    return () => { active = false; };
+  }, [selectedProjectId]);
 
   const handlePreviewInvoice = async () => {
     setPreviewError(null);
@@ -250,7 +242,7 @@ export default function NewInvoiceWorkspacePage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          customerId: selectedCustomerId, invoiceType, expectedAdvancePaise, advanceDueDate, issueDate, dueDate, gstEnabled: gstMode !== "NONE",
+          customerId: selectedCustomerId, invoiceType, issueDate, dueDate, gstEnabled: gstMode !== "NONE",
           gstType: gstMode === "INTER_STATE" ? "INTER_STATE" : "INTRA_STATE", gstRatePercent,
           notes,
           items: items.map((item) => ({
@@ -280,27 +272,14 @@ export default function NewInvoiceWorkspacePage() {
       setErrorMessage("Add at least one service with a description, positive rate and quantity.");
       return;
     }
-    if (status === "ISSUED") {
-      const isAdvanceInvoice = invoiceType === "ADVANCE_INVOICE";
-      const selectedArrangement = isAdvanceInvoice ? "PARTIAL" : paymentArrangement;
-      if ((isAdvanceInvoice || selectedArrangement === "PARTIAL") && (expectedAdvancePaise <= 0 || expectedAdvancePaise >= invoiceTotalPaise)) {
-        setErrorMessage("Enter an expected partial payment that is less than the invoice total.");
-        return;
-      }
-      if (selectedArrangement !== "FULL" && expectedAdvancePaise >= invoiceTotalPaise) {
-        setErrorMessage("The expected advance must be less than the invoice total.");
-        return;
-      }
-      if ((isAdvanceInvoice || selectedArrangement !== "FULL") && advanceDueDate < issueDate) {
-        setErrorMessage("The advance due date cannot be before the invoice date.");
-        return;
-      }
-      if (advanceReceived && expectedAdvancePaise > 0 && (!advancePaymentMode || !advancePaymentDate)) {
-        setErrorMessage("Choose the payment method and date for the advance received.");
-        return;
-      }
+    if (status === "ISSUED" && finalInvoiceCandidate && reconcileProjectPayments && Math.round(invoiceTotal * 100) !== uninvoicedProjectValue) {
+      setErrorMessage("The final invoice total, including your selected GST treatment, must match the uninvoiced project value.");
+      return;
     }
-
+    if (status === "ISSUED" && finalInvoiceCandidate && reconcileProjectPayments && gstMode !== "NONE") {
+      setErrorMessage("Choose No GST for the final project invoice.");
+      return;
+    }
     submitLock.current = true;
     setIsSubmitting(true);
 
@@ -329,19 +308,8 @@ export default function NewInvoiceWorkspacePage() {
         issueDate,
         dueDate,
         isDraft: status === "DRAFT",
+        reconcileProjectPayments: status === "ISSUED" && finalInvoiceCandidate && reconcileProjectPayments,
         notes,
-        ...(status === "ISSUED" ? {
-          paymentSchedule: {
-            arrangement: invoiceType === "ADVANCE_INVOICE" ? "PARTIAL" : paymentArrangement,
-            advanceAmountPaise: invoiceType === "ADVANCE_INVOICE" || paymentArrangement !== "FULL" ? expectedAdvancePaise : 0,
-            advanceDueDate,
-            advanceReceived: advanceReceived && expectedAdvancePaise > 0,
-            advancePaymentMode,
-            advancePaymentDate,
-            advancePaymentReference,
-            instalments: [],
-          },
-        } : {}),
       };
 
       const created =
@@ -441,36 +409,6 @@ export default function NewInvoiceWorkspacePage() {
               Create invoice
             </h2>
 
-            {/* Billing Type Selector Pills */}
-            <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100/80 rounded-xl">
-              <button
-                type="button"
-                onClick={() => setInvoiceType("TAX_INVOICE")}
-                className={`py-2 text-xs font-bold rounded-lg transition-all ${
-                  invoiceType === "TAX_INVOICE"
-                    ? "bg-white text-[#124BFF] shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                Tax Invoice
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setInvoiceType("ADVANCE_INVOICE");
-                  setPaymentArrangement("FULL");
-                  setExpectedAdvance(0);
-                  setAdvanceReceived(false);
-                }}
-                className={`py-2 text-xs font-bold rounded-lg transition-all ${
-                  invoiceType === "ADVANCE_INVOICE"
-                    ? "bg-white text-[#124BFF] shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                Advance Invoice
-              </button>
-            </div>
           </div>
 
           {/* Customer & Project */}
@@ -682,107 +620,18 @@ export default function NewInvoiceWorkspacePage() {
             onChange={setCustomFields}
           />
 
-          {invoiceType === "TAX_INVOICE" ? (
-          <section className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5 space-y-4" aria-labelledby="payment-arrangement-title">
-            <div>
-              <h3 id="payment-arrangement-title" className="text-sm font-bold text-slate-900">Payment arrangement</h3>
-              <p className="mt-1 text-xs text-slate-600">The invoice remains the single obligation. A schedule does not count as money received.</p>
+          {selectedProjectId && projectSummary && <section className="rounded-xl border border-slate-200 bg-slate-50 p-4" aria-label="Existing project payments">
+            <h3 className="text-sm font-semibold text-slate-900">Existing project payments</h3>
+            <div className="mt-3 grid gap-3 text-xs sm:grid-cols-3">
+              <div><span className="block text-slate-500">Project value</span><strong>{formatIndianRupees(projectSummary.value / 100)}</strong></div>
+              <div><span className="block text-slate-500">Previously received</span><strong>{formatIndianRupees(projectSummary.received / 100)}</strong></div>
+              <div><span className="block text-slate-500">Remaining project balance</span><strong>{formatIndianRupees(projectSummary.remaining / 100)}</strong></div>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {([
-                ["FULL", "Full payment"],
-                ["PARTIAL", "Partial payment"],
-              ] as const).map(([value, label]) => (
-                <label key={value} className={`flex min-h-10 items-center gap-2 rounded-lg border px-3 text-xs font-semibold cursor-pointer ${paymentArrangement === value ? "border-[#124BFF] bg-blue-50 text-[#124BFF]" : "border-slate-200 bg-white text-slate-700"}`}>
-                  <input type="radio" name="payment-arrangement" value={value} checked={paymentArrangement === value} onChange={() => setPaymentArrangement(value)} />
-                  {label}
-                </label>
-              ))}
-            </div>
-
-            {paymentArrangement === "FULL" && invoiceTotalPaise > 0 && (
-              <div className="rounded-lg bg-white px-3 py-2.5 text-xs text-slate-600">
-                The full invoice balance of <strong className="text-slate-900">{formatIndianRupees(invoiceTotal)}</strong> is due by {formatDocumentDate(dueDate)}.
-              </div>
-            )}
-            {paymentArrangement === "FULL" && invoiceTotalPaise <= 0 && (
-              <div className="rounded-lg bg-white px-3 py-2.5 text-xs text-slate-600">Enter a service amount to see the payment due summary.</div>
-            )}
-
-            {paymentArrangement !== "FULL" && (
-              <div className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <label className="space-y-1.5 text-xs font-semibold text-slate-700">
-                    Expected initial advance (₹)
-                    <NumericInput min="0" value={expectedAdvance} onValueChange={(value) => { setExpectedAdvance(value); setAdvanceReceived(false); }} className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-white text-sm font-normal" />
-                  </label>
-                  <label className="space-y-1.5 text-xs font-semibold text-slate-700">
-                    Advance due date
-                    <input type="date" min={issueDate} value={advanceDueDate} onChange={(event) => setAdvanceDueDate(event.target.value)} className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-white text-sm font-normal" />
-                  </label>
-                </div>
-                <div className="flex items-start gap-2 rounded-lg bg-white p-3">
-                  <input id="advance-received" type="checkbox" checked={advanceReceived} disabled={expectedAdvancePaise <= 0} onChange={(event) => setAdvanceReceived(event.target.checked)} className="mt-0.5" />
-                  <label htmlFor="advance-received" className="text-xs text-slate-700">
-                    <span className="font-semibold">Confirm this advance was actually received</span>
-                    <span className="mt-0.5 block text-slate-600">Only select this after you have received {formatIndianRupees(expectedAdvance)}. Selecting it records one payment and updates the original invoice balance.</span>
-                  </label>
-                </div>
-                {advanceReceived && expectedAdvancePaise > 0 && (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <label className="space-y-1.5 text-xs font-semibold text-slate-700">Payment method<select value={advancePaymentMode} onChange={(event) => setAdvancePaymentMode(event.target.value as "BANK_TRANSFER" | "CASH")} className="w-full h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm font-normal"><option value="BANK_TRANSFER">Bank Transfer / UPI</option><option value="CASH">Cash</option></select></label>
-                    <label className="space-y-1.5 text-xs font-semibold text-slate-700">Received date<input type="date" value={advancePaymentDate} onChange={(event) => setAdvancePaymentDate(event.target.value)} className="w-full h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm font-normal" /></label>
-                    <label className="space-y-1.5 text-xs font-semibold text-slate-700">Reference (optional)<input value={advancePaymentReference} onChange={(event) => setAdvancePaymentReference(event.target.value)} maxLength={200} placeholder="UPI / bank reference" className="w-full h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm font-normal" /></label>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {paymentArrangement === "PARTIAL" && (
-              <div className="rounded-lg bg-white px-3 py-2.5 text-xs text-slate-600">
-                Remaining balance <strong className="text-slate-900">{formatIndianRupees(Math.max(0, invoiceTotalPaise - expectedAdvancePaise) / 100)}</strong> remains due on the invoice due date, {formatDocumentDate(dueDate)}.
-              </div>
-            )}
-
-
-          </section>
-          ) : (
-            <section className="rounded-xl border border-blue-200 bg-blue-50/50 p-4 sm:p-5 space-y-4" aria-labelledby="advance-request-title">
-              <div>
-                <h3 id="advance-request-title" className="text-sm font-bold text-slate-900">Advance request</h3>
-                <p className="mt-1 text-xs text-slate-600">Set the advance requested against this service value. It is not recorded as received unless you confirm an actual payment.</p>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="space-y-1.5 text-xs font-semibold text-slate-700">
-                  Expected advance (₹)
-                  <NumericInput min="0" value={expectedAdvance} onValueChange={(value) => { setExpectedAdvance(value); setAdvanceReceived(false); }} className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-white text-sm font-normal" />
-                </label>
-                <label className="space-y-1.5 text-xs font-semibold text-slate-700">
-                  Advance due date
-                  <input type="date" min={issueDate} value={advanceDueDate} onChange={(event) => setAdvanceDueDate(event.target.value)} className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-white text-sm font-normal" />
-                </label>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 rounded-lg bg-white p-3 text-xs">
-                <div><span className="block text-slate-500">Service value</span><strong className="mt-1 block text-slate-900">{formatIndianRupees(invoiceTotal)}</strong></div>
-                <div><span className="block text-slate-500">Expected advance</span><strong className="mt-1 block text-slate-900">{formatIndianRupees(expectedAdvance)}</strong></div>
-                <div><span className="block text-slate-500">Remaining after advance</span><strong className="mt-1 block text-slate-900">{formatIndianRupees(Math.max(0, invoiceTotalPaise - expectedAdvancePaise) / 100)}</strong></div>
-              </div>
-              <div className="flex items-start gap-2 rounded-lg bg-white p-3">
-                <input id="advance-received" type="checkbox" checked={advanceReceived} disabled={expectedAdvancePaise <= 0} onChange={(event) => setAdvanceReceived(event.target.checked)} className="mt-0.5" />
-                <label htmlFor="advance-received" className="text-xs text-slate-700">
-                  <span className="font-semibold">Confirm this advance was actually received</span>
-                  <span className="mt-0.5 block text-slate-600">Only select this after receiving {formatIndianRupees(expectedAdvance)}. This records the payment against the invoice.</span>
-                </label>
-              </div>
-              {advanceReceived && expectedAdvancePaise > 0 && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <label className="space-y-1.5 text-xs font-semibold text-slate-700">Payment method<select value={advancePaymentMode} onChange={(event) => setAdvancePaymentMode(event.target.value as "BANK_TRANSFER" | "CASH")} className="w-full h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm font-normal"><option value="BANK_TRANSFER">Bank Transfer / UPI</option><option value="CASH">Cash</option></select></label>
-                  <label className="space-y-1.5 text-xs font-semibold text-slate-700">Received date<input type="date" value={advancePaymentDate} onChange={(event) => setAdvancePaymentDate(event.target.value)} className="w-full h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm font-normal" /></label>
-                  <label className="space-y-1.5 text-xs font-semibold text-slate-700">Reference (optional)<input value={advancePaymentReference} onChange={(event) => setAdvancePaymentReference(event.target.value)} maxLength={200} placeholder="UPI / bank reference" className="w-full h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm font-normal" /></label>
-                </div>
-              )}
-            </section>
-          )}
+            {finalInvoiceCandidate && <label className="mt-3 flex items-start gap-2 border-t border-slate-200 pt-3 text-xs text-slate-700">
+              <input type="checkbox" checked={reconcileProjectPayments} onChange={(event) => setReconcileProjectPayments(event.target.checked)} className="mt-0.5" />
+              <span>Apply recorded advances and settlements to this final INVOICE without GST. The invoice total must be {formatIndianRupees(uninvoicedProjectValue / 100)}; no new payment is recorded.</span>
+            </label>}
+          </section>}
         </div>
 
         <div className={previewExpanded ? "fixed inset-0 z-[90] flex flex-col bg-slate-950/80 p-3 sm:p-6" : "min-w-0 space-y-3"}>

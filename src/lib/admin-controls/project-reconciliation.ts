@@ -8,6 +8,7 @@ export interface ProjectInvoiceFact {
 
 export interface ProjectPaymentFact {
   id: string;
+  projectId?: string;
   invoiceId?: string;
   advanceId?: string;
   amountPaise: number;
@@ -57,10 +58,10 @@ export function reconcileProjectBilling(input: ProjectReconciliationInput) {
 
   const relatedPayments = input.payments.filter((payment) => {
     if (payment.advanceId) return advanceIds.has(payment.advanceId);
-    return Boolean(payment.invoiceId && input.invoices.some((invoice) => invoice.id === payment.invoiceId));
+    return payment.projectId === input.projectId || Boolean(payment.invoiceId && input.invoices.some((invoice) => invoice.id === payment.invoiceId));
   });
   const directReceivedPaise = relatedPayments.reduce((total, payment) => {
-    return total + (!payment.advanceId && payment.invoiceId && standardInvoiceIds.has(payment.invoiceId) ? payment.amountPaise : 0);
+    return total + (!payment.advanceId && ((payment.invoiceId && standardInvoiceIds.has(payment.invoiceId)) || (payment.projectId === input.projectId && !payment.invoiceId)) ? payment.amountPaise : 0);
   }, 0);
   const advanceReceivedPaise = input.advances.reduce((total, advance) => total + advance.receivedPaise, 0);
   const cashRefundPaise = input.refunds.reduce((total, refund) => {

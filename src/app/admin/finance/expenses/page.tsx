@@ -1,13 +1,14 @@
 "use client";
 
 import { useState, useEffect, useRef, useMemo } from "react";
-import { Receipt, Plus, Repeat, FileText, Upload, RotateCcw, AlertCircle, X, CheckCircle2 } from "lucide-react";
+import { Plus, Repeat, Upload, AlertCircle, X, CheckCircle2, Pencil, Trash2 } from "lucide-react";
 import { CustomerEntity, ProjectEntity, formatPaise, rupeesToPaise } from "@/types/admin";
 import {
   getExpensePage,
   getExpenseSummary,
   getExpensesForExport,
   createExpense,
+  editExpense,
   settleExpensePayment,
   reverseExpense,
   type ExtendedExpenseEntity,
@@ -77,6 +78,29 @@ export default function ExpensesPage() {
   const [customFields, setCustomFields] = useState<Record<string, string>>({});
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [notes, setNotes] = useState("");
+  const [editingExpense, setEditingExpense] = useState<ExtendedExpenseEntity | null>(null);
+  const [editReason, setEditReason] = useState("");
+
+  const startEdit = (expense: ExtendedExpenseEntity) => {
+    setEditingExpense(expense);
+    setCategory(expense.category);
+    setExpDivision(expense.businessDivision);
+    setVendorName(expense.vendorName);
+    setAmountRupees(expense.amountPaise / 100);
+    setExpenseDate(expense.expenseDate);
+    setPaymentMode(expense.paymentMode === "CASH" ? "CASH" : "BANK_TRANSFER");
+    setPaymentStatus(expense.paymentStatus === "INCURRED_UNPAID" ? "INCURRED_UNPAID" : "PAID");
+    setCustomerId(expense.customerId || "");
+    setProjectId(expense.projectId || "");
+    setReferenceNumber(expense.referenceNumber || "");
+    setWebDevPercent(expense.sharedWebDevPercent);
+    setDigitalMktPercent(expense.sharedDigitalMktPercent);
+    setNotes(expense.notes || "");
+    setEditReason("");
+    setReceiptFile(null);
+    setError(null);
+    setIsModalOpen(true);
+  };
 
   const dateRange = useMemo(() => { try { return { range: normalizeAdminDateRange(datePreset, new Date(), { from: dateFrom, to: dateTo }), error: "" }; } catch (err) { return { range: {}, error: err instanceof Error ? err.message : "Invalid date range." }; } }, [datePreset, dateFrom, dateTo]);
   const fetchExpenses = async () => {
@@ -171,6 +195,15 @@ export default function ExpensesPage() {
         idempotencyKey: createRequestKey.current || (createRequestKey.current = crypto.randomUUID()),
       };
 
+      if (editingExpense) {
+        await editExpense(editingExpense.id, { ...payload, idempotencyKey: undefined }, editReason);
+        setEditingExpense(null);
+        setIsModalOpen(false);
+        setReceiptFile(null);
+        uploadedReceiptPath.current = undefined;
+        await loadData();
+        return;
+      }
       pendingExpensePayload.current = payload;
       setRequestStarted(true);
       const expenseId = savedExpenseId || (await createExpense(payload))?.id;
@@ -240,25 +273,9 @@ export default function ExpensesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-100 shadow-sm">
-        <div>
-          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-blue-50 text-[#124BFF] text-xs font-bold mb-2">
-            <Receipt size={13} />
-            <span>FINANCE / OUTFLOWS</span>
-          </div>
-          <h1 className="text-2xl font-black text-[#0B1F40] tracking-tight">Expenses</h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Manage business expenses, payments and receipts.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setIsModalOpen(true)}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#124BFF] hover:bg-blue-600 text-white font-bold text-xs shadow-md shadow-blue-500/10 transition-all cursor-pointer"
-        >
-          <Plus size={15} /> Add Expense
-        </button>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold text-[#17212b]">Expenses</h1>
+        <button type="button" onClick={() => { setEditingExpense(null); setIsModalOpen(true); }} className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#124BFF] px-4 text-sm font-semibold text-white"><Plus size={16} /> Add Expense</button>
       </div>
 
       {error && (
@@ -313,7 +330,7 @@ export default function ExpensesPage() {
               <th className="py-3 px-4">Division / Allocation</th>
               <th className="py-3 px-4">Customer / Project</th>
               <th className="py-3 px-4">Amount &amp; Status</th>
-              <th className="py-3 px-4 text-right">Receipt / Actions</th>
+              <th className="py-3 px-4 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -363,46 +380,18 @@ export default function ExpensesPage() {
                       {exp.paymentStatus.replaceAll("_", " ")}
                     </span>
                   </td>
-                  <td className="py-3 px-4 text-right space-x-2">
-                    {exp.receiptPath && (
-                      <button
-                        type="button"
-                        onClick={() => handleViewReceipt(exp.receiptPath!)}
-                        className="inline-flex items-center gap-1 text-[#124BFF] font-bold hover:underline cursor-pointer"
-                      >
-                        <FileText size={12} /> Receipt
-                      </button>
-                    )}
-                    {(exp.paymentStatus === "INCURRED_UNPAID" || exp.paymentStatus === "PART_PAID") && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const remRupees = ((exp.amountPaise - exp.paidPaise) / 100).toFixed(2);
-                          const amtStr = window.prompt(`Enter payment amount in ₹ (Remaining: ₹${remRupees})`, remRupees);
-                          if (!amtStr) return;
-                          const amtPaise = rupeesToPaise(Number(amtStr));
-                          if (!amtPaise || amtPaise <= 0) return;
-                          try {
-                            await settleExpensePayment(exp.id, amtPaise, exp.paymentMode || "BANK_TRANSFER");
-                            await loadData();
-                          } catch (err) {
-                            setError(err instanceof Error ? err.message : "Failed to settle expense payment.");
-                          }
-                        }}
-                        className="inline-flex items-center gap-1 text-emerald-700 font-bold hover:underline cursor-pointer"
-                      >
-                        <CheckCircle2 size={12} /> Settle
-                      </button>
-                    )}
-                    {exp.paymentStatus !== "REVERSED" && (
-                      <button
-                        type="button"
-                        onClick={() => { setReverseError(""); setReverseTarget(exp); }}
-                        className="inline-flex items-center gap-1 text-rose-600 font-bold hover:underline cursor-pointer"
-                      >
-                        <RotateCcw size={12} /> Reverse
-                      </button>
-                    )}
+                  <td className="py-3 px-4 text-right">
+                    <div className="flex justify-end gap-1">
+                      {(exp.paymentStatus === "INCURRED_UNPAID" || exp.paymentStatus === "PART_PAID") && <button type="button" title="Settle expense" aria-label={"Settle " + exp.expenseNumber} onClick={async () => {
+                        const remaining = (exp.amountPaise - exp.paidPaise) / 100;
+                        const value = window.prompt("Amount to settle (?)", remaining.toFixed(2));
+                        if (!value) return;
+                        try { await settleExpensePayment(exp.id, rupeesToPaise(Number(value)), exp.paymentMode); await loadData(); }
+                        catch (error) { setError(error instanceof Error ? error.message : "Could not settle expense."); }
+                      }} className="grid h-9 w-9 place-items-center rounded-lg text-emerald-700 hover:bg-emerald-50"><CheckCircle2 size={16} /></button>}
+                      {exp.paymentStatus !== "REVERSED" && !exp.isRecurring && exp.paymentStatus !== "PART_PAID" && (exp.paymentMode === "CASH" || exp.paymentMode === "BANK_TRANSFER") && <button type="button" title="Edit expense" aria-label={"Edit " + exp.expenseNumber} onClick={() => startEdit(exp)} className="grid h-9 w-9 place-items-center rounded-lg text-slate-600 hover:bg-slate-100"><Pencil size={16} /></button>}
+                      {exp.paymentStatus !== "REVERSED" && <button type="button" title="Delete expense" aria-label={"Delete " + exp.expenseNumber} onClick={() => { setReverseError(""); setReverseTarget(exp); }} className="grid h-9 w-9 place-items-center rounded-lg text-rose-600 hover:bg-rose-50"><Trash2 size={16} /></button>}
+                    </div>
                   </td>
                 </tr>
               ))
@@ -414,9 +403,9 @@ export default function ExpensesPage() {
       <div className="flex items-center justify-between text-xs text-slate-600"><span>Page {page} of {totalPages}</span><div className="flex gap-2"><button type="button" disabled={page <= 1 || listLoading || searchPending} onClick={() => setPage((current) => current - 1)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 disabled:opacity-40">Previous</button><button type="button" disabled={page >= totalPages || listLoading || searchPending} onClick={() => setPage((current) => current + 1)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 disabled:opacity-40">Next</button></div></div>
 
       {isModalOpen && (
-        <AdminDialog open onClose={() => { if (!submitting) setIsModalOpen(false); }} size="large" label="Record business expense">
+        <AdminDialog open onClose={() => { if (!submitting) setIsModalOpen(false); }} size="large" label={editingExpense ? "Edit expense" : "Record business expense"}>
             <div className="admin-dialog__header">
-              <h3 className="text-sm font-bold text-[#0B1F40]">Record Business Expense</h3>
+              <h3 className="text-sm font-bold text-[#0B1F40]">{editingExpense ? "Edit Expense" : "Record Expense"}</h3>
               <button type="button" onClick={() => setIsModalOpen(false)} disabled={submitting} aria-label="Close expense form" className="grid h-9 w-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100">
                 <X size={18} />
               </button>
@@ -426,13 +415,13 @@ export default function ExpensesPage() {
               {error && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-rose-700">{error}{savedExpenseId ? " The expense was saved. Retry to save the remaining details." : " If the request may have completed, retry this form or check the expense list before starting another."}</p>}
               {requestStarted && <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">{savedExpenseId ? "This expense was recorded. Retry to finish saving its additional details." : "The result of the previous request is not yet confirmed. Its details are locked; retry the same request or check the expense list and audit history before starting another."}<button type="button" disabled={submitting} onClick={startAnotherExpense} className="ml-2 font-bold underline">Start a separate expense</button></div>}
               <fieldset disabled={requestStarted} className="space-y-3">
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Category *</label>
                   <select
                     value={category}
                     onChange={(e) => setCategory(e.target.value as typeof category)}
-                    className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white"
+                    className="w-full h-10 px-2.5 rounded-lg border border-slate-200 bg-white"
                   >
                     {["RENT", "SOFTWARE", "OWN_ADS", "TRAVEL", "UTILITIES", "SALARIES", "TOOLS", "OTHER"].map((c) => (
                       <option key={c} value={c}>{c.replaceAll("_", " ").toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase())}</option>
@@ -444,7 +433,7 @@ export default function ExpensesPage() {
                   <select
                     value={expDivision}
                     onChange={(e) => setExpDivision(e.target.value as typeof expDivision)}
-                    className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white"
+                    className="w-full h-10 px-2.5 rounded-lg border border-slate-200 bg-white"
                   >
                     <option value="WEB_DEV">Web Development</option>
                     <option value="DIGITAL_MKT">Digital Marketing</option>
@@ -454,7 +443,7 @@ export default function ExpensesPage() {
               </div>
 
               {expDivision === "SHARED" && (
-                <div className="grid grid-cols-2 gap-2 p-2.5 rounded-lg bg-blue-50/70 border border-blue-100">
+                <div className="flex flex-wrap items-end gap-3">
                   <div>
                     <label className="block font-semibold text-blue-900 mb-1">Web Dev Share (%)</label>
                     <NumericInput
@@ -466,7 +455,7 @@ export default function ExpensesPage() {
                         setWebDevPercent(v);
                         setDigitalMktPercent(Math.max(0, 100 - v));
                       }}
-                      className="w-full h-8 px-2 rounded border border-blue-200 bg-white"
+                      className="w-24 h-10 px-2 rounded-lg border border-slate-200 bg-white"
                     />
                   </div>
                   <div>
@@ -480,83 +469,88 @@ export default function ExpensesPage() {
                         setDigitalMktPercent(v);
                         setWebDevPercent(Math.max(0, 100 - v));
                       }}
-                      className="w-full h-8 px-2 rounded border border-blue-200 bg-white"
+                      className="w-24 h-10 px-2 rounded-lg border border-slate-200 bg-white"
                     />
                   </div>
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-2">
-                <label>Vendor / payee *<input
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_170px]">
+                <label className="block">Vendor / payee *<input
                   type="text"
                   required
                   placeholder="Vendor / Payee Name *"
                   value={vendorName}
                   onChange={(e) => setVendorName(e.target.value)}
-                  className="w-full h-9 px-3 rounded-lg border border-slate-200"
+                  className="mt-1 w-full h-10 px-3 rounded-lg border border-slate-200"
                 /></label>
-                <label>Amount (₹) *<NumericInput
+                <label className="block">Amount (₹) *<NumericInput
                   required
                   min={1}
+                  fieldSize="full"
                   placeholder="Amount (₹) *"
                   value={amountRupees}
                   onValueChange={setAmountRupees}
-                  className="w-full h-9 px-3 rounded-lg border border-slate-200"
+                  className="mt-1 block w-full h-10 px-3 rounded-lg border border-slate-200"
                 /></label>
               </div>
 
-              <label className="block">Expense date *<input type="date" required value={expenseDate} onChange={(event) => setExpenseDate(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3" /></label>
-
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-[175px_190px_150px]">
+                <label className="block">Expense date *<input type="date" required value={expenseDate} onChange={(event) => setExpenseDate(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-3" /></label>
+                <label className="block">Payment method
                 <select
                   value={paymentMode}
                   onChange={(e) => setPaymentMode(e.target.value as typeof paymentMode)}
-                  className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white"
+                  className="w-full h-10 px-2.5 rounded-lg border border-slate-200 bg-white"
                 >
                   {PAYMENT_METHOD_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                </select>
+                </select></label>
+                <label className="block">Payment status
                 <select
                   value={paymentStatus}
                   onChange={(e) => setPaymentStatus(e.target.value as typeof paymentStatus)}
-                  className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white"
+                  className="w-full h-10 px-2.5 rounded-lg border border-slate-200 bg-white"
                 >
                   <option value="PAID">Paid Immediately</option>
                   <option value="INCURRED_UNPAID">Incurred (Unpaid Payable)</option>
-                </select>
+                </select></label>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label>Customer (optional)
                 <select
                   value={customerId}
-                  onChange={(e) => setCustomerId(e.target.value)}
-                  className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white"
+                  onChange={(e) => { setCustomerId(e.target.value); setProjectId(""); }}
+                  className="w-full h-10 px-2.5 rounded-lg border border-slate-200 bg-white"
                 >
                   <option value="">No Customer Linkage</option>
                   {customers.map((c) => (
                     <option key={c.id} value={c.id}>{c.companyName}</option>
                   ))}
-                </select>
+                </select></label>
+                <label>Project (optional)
                 <select
                   value={projectId}
                   onChange={(e) => setProjectId(e.target.value)}
-                  className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white"
+                  className="w-full h-10 px-2.5 rounded-lg border border-slate-200 bg-white"
                 >
                   <option value="">No Project Linkage</option>
-                  {projects.map((p) => (
+                  {projects.filter((project) => !customerId || project.customerId === customerId).map((p) => (
                     <option key={p.id} value={p.id}>{p.code} — {p.name}</option>
                   ))}
-                </select>
+                </select></label>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label>Reference / Bill No.
                 <input
                   type="text"
                   placeholder="Reference / Bill No."
                   value={referenceNumber}
                   onChange={(e) => setReferenceNumber(e.target.value)}
-                  className="w-full h-9 px-3 rounded-lg border border-slate-200"
-                />
-                <label className="flex items-center gap-2 h-9 px-3 rounded-lg border border-dashed border-slate-300 cursor-pointer text-slate-600">
+                  className="w-full h-10 px-3 rounded-lg border border-slate-200"
+                /></label>
+                <label className="flex h-10 items-center gap-2 rounded-lg border border-dashed border-slate-300 px-3 text-slate-600 cursor-pointer">
                   <Upload size={14} />
                   <span className="truncate">{receiptFile ? receiptFile.name : "Upload Private Receipt (PDF/IMG)"}</span>
                   <input
@@ -568,13 +562,16 @@ export default function ExpensesPage() {
                 </label>
               </div>
 
+              {editingExpense && <label className="block">Correction reason *<input required minLength={12} maxLength={500} value={editReason} onChange={(event) => setEditReason(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-slate-200 px-3" /></label>}
+              {editingExpense?.receiptPath && <button type="button" onClick={() => void handleViewReceipt(editingExpense.receiptPath!)} className="text-left text-xs font-semibold text-[#124BFF] hover:underline">View existing private evidence</button>}
+              <label className="block">Remarks
               <textarea
                 rows={2}
                 placeholder="Notes"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                className="w-full p-2.5 rounded-lg border border-slate-200"
-              />
+                className="mt-1 w-full p-2.5 rounded-lg border border-slate-200"
+              /></label>
 
               </fieldset>
               <DynamicCustomFields
@@ -598,7 +595,7 @@ export default function ExpensesPage() {
                   disabled={submitting}
                   className="px-4 py-2 rounded-lg bg-[#124BFF] text-white font-bold disabled:opacity-50"
                 >
-                  {submitting ? "Saving..." : requestStarted ? "Retry saving" : "Save Expense"}
+                  {submitting ? "Saving..." : editingExpense ? "Save Expense" : requestStarted ? "Retry saving" : "Save Expense"}
                 </button>
               </div>
             </form>
@@ -607,10 +604,11 @@ export default function ExpensesPage() {
 
       <ConfirmActionDialog
         open={Boolean(reverseTarget)}
-        action="Reverse"
+        action="Delete"
+        minimumReasonLength={12}
         recordName="expense"
         reference={reverseTarget ? `${reverseTarget.expenseNumber} · ${reverseTarget.vendorName} · ${formatPaise(reverseTarget.amountPaise)}` : undefined}
-        consequence="This records an audited reversal. The original expense and receipt remain in the ledger."
+        consequence="This cancels the expense with an audit record. The original expense and supporting evidence remain available in history."
         busy={reverseBusy}
         error={reverseError}
         onCancel={() => { if (!reverseBusy) setReverseTarget(null); }}

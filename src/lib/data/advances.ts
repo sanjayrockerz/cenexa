@@ -124,6 +124,21 @@ export async function getAdvancesForExport(input: AdvanceListOptions = {}): Prom
   return result;
 }
 
+export async function getAdvanceAllocationSummary(input: AdvanceListOptions = {}): Promise<{ receivedPaise: number; appliedPaise: number; unappliedPaise: number }> {
+  const advances = (await getAdvancesForExport(input)).filter((advance) => advance.status !== "CANCELLED");
+  const receivedPaise = advances.reduce((sum, advance) => sum + advance.receivedPaise, 0);
+  if (!advances.length) return { receivedPaise, appliedPaise: 0, unappliedPaise: receivedPaise };
+  const { supabase } = await requireAdminSession();
+  let appliedPaise = 0;
+  for (let offset = 0; offset < advances.length; offset += 200) {
+    const ids = advances.slice(offset, offset + 200).map((advance) => advance.id);
+    const { data, error } = await supabase.from("advance_allocations").select("amount_paise").in("advance_id", ids);
+    if (error) throw new Error(`Unable to load advance allocations: ${error.message}`);
+    appliedPaise += (data || []).reduce((sum, row) => sum + Number(row.amount_paise || 0), 0);
+  }
+  return { receivedPaise, appliedPaise, unappliedPaise: Math.max(0, receivedPaise - appliedPaise) };
+}
+
 /** Aggregate cards over the same authorized filters without loading customer, invoice, or instalment detail. */
 export async function getAdvanceSummary(input: AdvanceListOptions = {}): Promise<{ orderValuePaise: number; receivedPaise: number; balancePaise: number }> {
   const options = advanceListSchema.parse(input);

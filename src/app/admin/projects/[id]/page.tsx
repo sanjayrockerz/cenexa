@@ -107,7 +107,7 @@ export default function ProjectDetailPage() {
       const advanceIds = new Set(relatedAdvances.map((advance) => advance.id));
       setProjectInvoices(invs);
       setProjectAdvances(relatedAdvances);
-      setProjectPayments(pays.filter((payment) => Boolean((payment.invoiceId && invoiceIds.has(payment.invoiceId)) || (payment.advanceId && advanceIds.has(payment.advanceId)))));
+      setProjectPayments(pays.filter((payment) => Boolean(payment.projectId === p.id || (payment.invoiceId && invoiceIds.has(payment.invoiceId)) || (payment.advanceId && advanceIds.has(payment.advanceId)))));
       setProjectRefunds(refunds.filter((refund) => Boolean((refund.invoiceId && invoiceIds.has(refund.invoiceId)) || (refund.advanceId && advanceIds.has(refund.advanceId)))));
       setAdvanceAllocations(allocations);
       setProjectExpenses(exps.filter((expense) => expense.projectId === p.id));
@@ -290,7 +290,7 @@ export default function ProjectDetailPage() {
     projectId: project.id,
     contractValuePaise: project.agreedValuePaise,
     invoices: projectInvoices.map((invoice) => ({ id: invoice.id, invoiceType: invoice.invoiceType, status: invoice.status, totalPaise: invoice.totalPaise, balancePaise: invoice.balancePaise })),
-    payments: projectPayments.map((payment) => ({ id: payment.id, invoiceId: payment.invoiceId, advanceId: payment.advanceId, amountPaise: payment.amountPaise })),
+    payments: projectPayments.map((payment) => ({ id: payment.id, projectId: payment.projectId, invoiceId: payment.invoiceId, advanceId: payment.advanceId, amountPaise: payment.amountPaise })),
     advances: projectAdvances.map((advance) => ({ id: advance.id, receivedPaise: advance.receivedPaise })),
     refunds: projectRefunds.map((refund) => ({ invoiceId: refund.invoiceId, advanceId: refund.advanceId, refundAmountPaise: refund.refundAmountPaise, refundMode: refund.refundMode, status: refund.status })),
     allocations: advanceAllocations.map((allocation) => ({ advanceId: allocation.advanceId, invoiceProjectId: allocation.invoiceProjectId, amountPaise: allocation.amountPaise })),

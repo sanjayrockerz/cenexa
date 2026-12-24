@@ -16,14 +16,21 @@ const files = {
   workers: await readFile(new URL("../src/app/admin/management/workers/page.tsx", import.meta.url), "utf8"),
   projects: await readFile(new URL("../src/app/admin/projects/page.tsx", import.meta.url), "utf8"),
   invoiceForm: await readFile(new URL("../src/app/admin/finance/invoices/new/page.tsx", import.meta.url), "utf8"),
+  phase6Sql: await readFile(new URL("../supabase/migrations/20261224000000_project_payment_workflow.sql", import.meta.url), "utf8"),
 };
 
-for (const name of ["payments", "expenses", "payroll"]) {
+for (const name of ["expenses", "payroll"]) {
   assert.match(files[name], /RequestKey\.current \|\| \(.*RequestKey\.current = crypto\.randomUUID\(\)\)/,
     `${name} should reuse an idempotency key after a retry`);
   assert.match(files[name], /RequestKey\.current = null;/,
     `${name} should rotate the request key after confirmed persistence`);
 }
+assert.match(files.payments, /recordKey\.current \|\| \(recordKey\.current = crypto\.randomUUID\(\)\)/,
+  "project payment retries should reuse an idempotency key");
+assert.match(files.payments, /recordKey\.current = null;/,
+  "the key rotates only after a confirmed payment");
+assert.match(files.phase6Sql, /record_project_payment_atomic[\s\S]*?pg_advisory_xact_lock/,
+  "project payments should be serialized at the database");
 
 assert.match(files.referrals, /payoutRequestKey\.current \|\| \(payoutRequestKey\.current = crypto\.randomUUID\(\)\)/,
   "referral payout should retain the same key on retry");
@@ -33,8 +40,8 @@ assert.match(files.referralSql, /referral_payouts_idempotency_key_uidx[\s\S]*?pe
   "referral payouts must be idempotent and serialized in the database");
 assert.match(files.partnerSql, /referral_partners_idempotency_key_uidx/,
   "referral partner creation must be protected against duplicate retries");
-assert.match(files.advances, /Audited duplicate advance correction[\s\S]*?does not create a cash refund/i,
-  "advance correction must disclose that no cash refund is created");
+assert.match(files.advances, /getProjectPaymentContext/,
+  "advance details use actual project payment history");
 assert.match(files.advanceData, /correct_duplicate_advance_atomic/,
   "advance correction must use the audited atomic correction RPC");
 assert.match(files.correctionSql, /advance has invoice allocations and cannot be cancelled/i,

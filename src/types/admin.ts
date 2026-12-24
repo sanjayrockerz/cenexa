@@ -511,6 +511,9 @@ export interface PaymentEntity {
   invoiceNumber?: string;
   advanceId?: string;
   advanceNumber?: string;
+  projectId?: string;
+  projectName?: string;
+  projectPaymentType?: "ADVANCE" | "SETTLEMENT";
   customerId: string;
   customerName?: string;
   customerCode?: string;

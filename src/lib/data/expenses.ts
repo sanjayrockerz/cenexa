@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import type { CompanyExpenseEntity } from "@/types/admin";
-import { requireAdminSession } from "@/lib/auth/require-admin";
+import { requireAdminSession, requireAdminRpcSession } from "@/lib/auth/require-admin";
 import { recordAudit } from "./audit";
 import { generateNextCode } from "./code-seq";
 import { toBusinessTimestampBounds } from "@/lib/admin-controls/date-range";
@@ -61,6 +61,28 @@ const createExpenseSchema = z
   );
 
 export type CreateExpenseInput = z.input<typeof createExpenseSchema>;
+
+export async function editExpense(expenseId: string, input: CreateExpenseInput, reason: string): Promise<void> {
+  const id = z.string().uuid().parse(expenseId);
+  const parsed = createExpenseSchema.parse(input);
+  const correctionReason = z.string().trim().min(12).max(500).parse(reason);
+  const { rpcSupabase } = await requireAdminRpcSession();
+  const { error } = await rpcSupabase.rpc("edit_expense_atomic", {
+    p_expense_id: id,
+    p_patch: {
+      category: parsed.category, business_division: parsed.businessDivision,
+      vendor_name: parsed.vendorName, amount_paise: parsed.amountPaise,
+      payment_mode: parsed.paymentMode, payment_status: parsed.paymentStatus,
+      expense_date: parsed.expenseDate, customer_id: parsed.customerId || null,
+      project_id: parsed.projectId || null, reference_number: parsed.referenceNumber || null,
+      shared_web_dev_percent: parsed.sharedWebDevPercent,
+      shared_digital_mkt_percent: parsed.sharedDigitalMktPercent,
+      receipt_path: parsed.receiptPath || null, notes: parsed.notes || null,
+    },
+    p_reason: correctionReason,
+  } as never);
+  if (error) throw new Error(error.message);
+}
 
 const expenseListSchema = z.object({
   division: z.enum(["COMBINED", "WEB_DEV", "DIGITAL_MKT"]).optional(),
@@ -234,6 +256,13 @@ export async function createExpense(
 ): Promise<ExtendedExpenseEntity> {
   const parsed = createExpenseSchema.parse(input);
   const { supabase } = await requireAdminSession();
+  let expenseCustomerId = parsed.customerId || null;
+  if (parsed.projectId) {
+    const { data: project, error: projectError } = await supabase.from("projects").select("customer_id").eq("id", parsed.projectId).maybeSingle();
+    if (projectError || !project) throw new Error("Selected project was not found.");
+    if (expenseCustomerId && expenseCustomerId !== project.customer_id) throw new Error("Selected project does not belong to the customer.");
+    expenseCustomerId = String(project.customer_id);
+  }
 
   if (parsed.idempotencyKey) {
     const { data: existing } = await supabase
@@ -272,7 +301,7 @@ export async function createExpense(
       expense_date: parsed.expenseDate,
       is_recurring: parsed.isRecurring,
       recurring_frequency: parsed.recurringFrequency || null,
-      customer_id: parsed.customerId || null,
+      customer_id: expenseCustomerId,
       project_id: parsed.projectId || null,
       reference_number: parsed.referenceNumber?.trim() || null,
       shared_web_dev_percent: parsed.businessDivision === "SHARED" ? parsed.sharedWebDevPercent : 0,
@@ -392,35 +421,13 @@ export async function reverseExpense(
   expenseId: string,
   reason: string
 ): Promise<ExtendedExpenseEntity | null> {
-  const { supabase } = await requireAdminSession();
+  const { rpcSupabase } = await requireAdminRpcSession();
   const normalizedReason = reason.trim();
-  if (normalizedReason.length < 8 || normalizedReason.length > 500) {
-    throw new Error("Provide a reversal reason between 8 and 500 characters.");
+  if (normalizedReason.length < 12 || normalizedReason.length > 500) {
+    throw new Error("Provide a correction reason between 12 and 500 characters.");
   }
-  const list = await getExpenses();
-  const exp = list.find((e) => e.id === expenseId);
-  if (!exp) return null;
-  if (exp.paymentStatus === "REVERSED") {
-    throw new Error("Expense is already reversed.");
-  }
-
-  const { error } = await supabase
-    .from("company_expenses")
-    .update({
-      payment_status: "REVERSED",
-      notes: `${exp.notes ? `${exp.notes} | ` : ""}REVERSED: ${normalizedReason}`,
-    } as never)
-    .eq("id", expenseId);
-
+  const { error } = await rpcSupabase.rpc("cancel_expense_atomic", { p_expense_id: expenseId, p_reason: normalizedReason } as never);
   if (error) throw new Error(error.message);
-
-  await recordAudit({
-    action: "REVERSE_EXPENSE",
-    entityType: "EXPENSE",
-    entityId: expenseId,
-    metadata: { reason: normalizedReason, amountPaise: exp.amountPaise, previousStatus: exp.paymentStatus, resultingStatus: "REVERSED" },
-  });
-
   const updated = await getExpenses();
   return updated.find((e) => e.id === expenseId) || null;
 }

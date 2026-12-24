@@ -34,6 +34,17 @@ test("FIN-08 to FIN-11: advance cash remains one receipt when allocations are ap
   assert.equal(result.taxInvoiceCollections.receivedPaise, 0);
   assert.equal(result.outstanding.totalPaise, 5000);
 });
+test("project settlements count as cash before invoicing and are counted once after reconciliation", () => {
+  const unallocated = { ...pay("settlement", undefined, 300000), projectId: "project-1", projectPaymentType: "SETTLEMENT", allocationType: "ADVANCE_SETTLEMENT" };
+  const before = calc({ payments: [unallocated] });
+  assert.equal(before.taxInvoiceCollections.receivedPaise, 0);
+  assert.equal(before.cashProfit.unallocatedProjectSettlementsPaise, 300000);
+  assert.equal(before.cashProfit.netCashProfitPaise, 300000);
+  const after = calc({ invoices: [inv("final", { total: 300000, paid: 300000, balance: 0 })], payments: [{ ...unallocated, invoiceId: "final", allocationType: "DIRECT_INVOICE" }] });
+  assert.equal(after.taxInvoiceCollections.receivedPaise, 300000);
+  assert.equal(after.cashProfit.unallocatedProjectSettlementsPaise, 0);
+  assert.equal(after.cashProfit.netCashProfitPaise, 300000);
+});
 test("FIN-12 and FIN-13: cash refunds reduce profit; credit-only refunds do not", () => {
   const cash = calc({ invoices: [inv("i1", { paid: 5000, balance: 5000 })], payments: [pay("p1", "i1", 5000)], refunds: [refund("r1", 1000)] });
   assert.equal(cash.cashProfit.netCashProfitPaise, 4000);

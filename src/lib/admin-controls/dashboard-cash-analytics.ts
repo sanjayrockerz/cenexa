@@ -22,7 +22,7 @@ export type DashboardCashAnalytics = {
   advances: { receivedPaise: number; appliedPaise: number; unappliedPaise: number; pendingOrderBalancePaise: number };
   outstanding: { totalPaise: number; invoiceCount: number; overduePaise: number; overdue1To30Paise: number; overdue31To60Paise: number; overdueOver60Paise: number; notYetDuePaise: number; asOfDate: string };
   expenses: { paidPaise: number; incurredPaise: number; unpaidPaise: number };
-  cashProfit: { taxInvoiceReceivedPaise: number; customerRefundsPaise: number; operatingExpensesPaidPaise: number; payrollPaidPaise: number; contractorPaidPaise: number; otherRelevantPaidCostsPaise: number; totalPaidCostsPaise: number; netCashProfitPaise: number };
+  cashProfit: { taxInvoiceReceivedPaise: number; unallocatedProjectSettlementsPaise: number; customerRefundsPaise: number; operatingExpensesPaidPaise: number; payrollPaidPaise: number; contractorPaidPaise: number; otherRelevantPaidCostsPaise: number; totalPaidCostsPaise: number; netCashProfitPaise: number };
   annualTrend: DashboardMonthCashMetric[];
 };
 
@@ -72,6 +72,7 @@ export function calculateDashboardCashAnalytics(input: DashboardCashInput, param
   const selectedPayments = input.payments.filter((payment) => isDivision(division, payment) && inPaymentRange(payment.paymentDate, params.from, params.to));
   const invoiceReceipts = selectedPayments.filter((payment) => payment.invoiceId && invoiceIds.has(payment.invoiceId) && payment.allocationType !== "ADVANCE_DEPOSIT");
   const invoiceCollections = invoiceReceipts.reduce((sum, payment) => sum + payment.amountPaise, 0);
+  const unallocatedProjectSettlements = selectedPayments.filter((payment) => payment.projectPaymentType === "SETTLEMENT" && !payment.invoiceId).reduce((sum, payment) => sum + payment.amountPaise, 0);
   const periodRefunds = input.refunds.filter((refund) => refund.status === "PROCESSED" && refund.refundMode !== "CREDIT_NOTE" && isDivision(division, refund) && dateInRange(refund.processedAt, params.from, params.to));
   const refundsPaid = periodRefunds.reduce((sum, refund) => sum + refund.refundAmountPaise, 0);
   const activeOutstanding = allTaxInvoices.filter((invoice) => invoice.balancePaise > 0);
@@ -93,6 +94,7 @@ export function calculateDashboardCashAnalytics(input: DashboardCashInput, param
   const annualTrend = rollingTwelveMonthRange(params.now).map((month) => {
     const payments = input.payments.filter((payment) => isDivision(division, payment) && payment.paymentDate >= month.start && payment.paymentDate <= month.end);
     const collections = payments.filter((payment) => payment.invoiceId && invoiceIds.has(payment.invoiceId) && payment.allocationType !== "ADVANCE_DEPOSIT").reduce((sum, payment) => sum + payment.amountPaise, 0);
+    const projectSettlements = payments.filter((payment) => payment.projectPaymentType === "SETTLEMENT" && !payment.invoiceId).reduce((sum, payment) => sum + payment.amountPaise, 0);
     const advances = payments.filter((payment) => payment.allocationType === "ADVANCE_DEPOSIT").reduce((sum, payment) => sum + payment.amountPaise, 0);
     const refunds = input.refunds.filter((refund) => refund.status === "PROCESSED" && refund.refundMode !== "CREDIT_NOTE" && isDivision(division, refund) && refund.processedAt >= month.start && refund.processedAt <= month.end).reduce((sum, refund) => sum + refund.refundAmountPaise, 0);
     const expenses = input.expenses.filter((expense) => expense.paymentStatus !== "REVERSED" && isExpenseDivision(division, expense) && expense.expenseDate >= month.start && expense.expenseDate <= month.end).reduce((sum, expense) => sum + roundedShare(Math.min(expense.amountPaise, expense.paidPaise), division, expense.businessDivision === "SHARED" ? division === "WEB_DEV" ? expense.sharedWebDevPercent : expense.sharedDigitalMktPercent : 100), 0);
@@ -100,7 +102,7 @@ export function calculateDashboardCashAnalytics(input: DashboardCashInput, param
     const payroll = monthPayrollPayouts.filter((payout) => payout.engagementType !== "CONTRACT").reduce((sum, payout) => sum + payout.amountPaise, 0);
     const contractor = monthPayrollPayouts.filter((payout) => payout.engagementType === "CONTRACT").reduce((sum, payout) => sum + payout.amountPaise, 0);
     const other = division === "COMBINED" ? input.otherPayouts.filter((payout) => payout.payoutDate >= month.start && payout.payoutDate <= month.end).reduce((sum, payout) => sum + payout.amountPaise, 0) : 0;
-    return { ...month, invoiceCollectionsPaise: collections, advanceReceiptsPaise: advances, refundsPaise: refunds, expensesPaidPaise: expenses, payrollPaidPaise: payroll, contractorPaidPaise: contractor, otherPaidCostsPaise: other, netCashProfitPaise: collections - refunds - expenses - payroll - contractor - other };
+    return { ...month, invoiceCollectionsPaise: collections, advanceReceiptsPaise: advances, refundsPaise: refunds, expensesPaidPaise: expenses, payrollPaidPaise: payroll, contractorPaidPaise: contractor, otherPaidCostsPaise: other, netCashProfitPaise: collections + projectSettlements - refunds - expenses - payroll - contractor - other };
   });
 
   return {
@@ -108,7 +110,7 @@ export function calculateDashboardCashAnalytics(input: DashboardCashInput, param
     advances: { receivedPaise: advancesReceivedInPeriod, appliedPaise: appliedAdvances, unappliedPaise: unappliedAdvancePaise, pendingOrderBalancePaise: pendingAdvances.reduce((sum, advance) => sum + advance.balancePaise, 0) },
     outstanding: { totalPaise: activeOutstanding.reduce((sum, invoice) => sum + invoice.balancePaise, 0), invoiceCount: activeOutstanding.length, overduePaise: overdue.reduce((sum, invoice) => sum + invoice.balancePaise, 0), overdue1To30Paise: overdue.filter((invoice) => daysLate(invoice.dueDate) <= 30).reduce((sum, invoice) => sum + invoice.balancePaise, 0), overdue31To60Paise: overdue.filter((invoice) => daysLate(invoice.dueDate) > 30 && daysLate(invoice.dueDate) <= 60).reduce((sum, invoice) => sum + invoice.balancePaise, 0), overdueOver60Paise: overdue.filter((invoice) => daysLate(invoice.dueDate) > 60).reduce((sum, invoice) => sum + invoice.balancePaise, 0), notYetDuePaise: activeOutstanding.filter((invoice) => invoice.dueDate >= today).reduce((sum, invoice) => sum + invoice.balancePaise, 0), asOfDate: today },
     expenses: { paidPaise: expensesPaid, incurredPaise: incurred, unpaidPaise: Math.max(0, incurred - expensesPaid) },
-    cashProfit: { taxInvoiceReceivedPaise: invoiceCollections, customerRefundsPaise: refundsPaid, operatingExpensesPaidPaise: expensesPaid, payrollPaidPaise: periodPayroll, contractorPaidPaise: periodContractor, otherRelevantPaidCostsPaise: periodOtherPayouts, totalPaidCostsPaise: totalPaidCosts, netCashProfitPaise: invoiceCollections - refundsPaid - totalPaidCosts },
+    cashProfit: { taxInvoiceReceivedPaise: invoiceCollections, unallocatedProjectSettlementsPaise: unallocatedProjectSettlements, customerRefundsPaise: refundsPaid, operatingExpensesPaidPaise: expensesPaid, payrollPaidPaise: periodPayroll, contractorPaidPaise: periodContractor, otherRelevantPaidCostsPaise: periodOtherPayouts, totalPaidCostsPaise: totalPaidCosts, netCashProfitPaise: invoiceCollections + unallocatedProjectSettlements - refundsPaid - totalPaidCosts },
     annualTrend,
   };
 }

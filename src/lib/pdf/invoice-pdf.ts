@@ -108,7 +108,8 @@ export async function generateInvoicePdf(raw: InvoicePdfInput, logoBytes?: Uint8
   const bodyLeft = left + 1;
   const bodyRight = right - 1;
   const bodyWidth = bodyRight - bodyLeft;
-  const title = invoice.invoiceType === "ADVANCE_INVOICE" ? "ADVANCE INVOICE" : invoice.invoiceType === "CREDIT" ? "CREDIT NOTE" : "TAX INVOICE";
+  const isAdvance = invoice.invoiceType === "ADVANCE_INVOICE";
+  const title = isAdvance ? "ADVANCE" : invoice.invoiceType === "CREDIT" ? "CREDIT NOTE" : "INVOICE";
   const isDraft = invoice.status === "DRAFT";
   const customerGstin = value(customer.gstin || invoice.customerGstin);
   const supply = stateNameFromGstin(customerGstin);
@@ -142,10 +143,12 @@ export async function generateInvoicePdf(raw: InvoicePdfInput, logoBytes?: Uint8
       totals.push({ label: `SGST (${((invoice.gstRatePercent ?? 18) / 2).toFixed(1)}%)`, amount: money(invoice.sgstPaise) });
     }
   }
-  totals.push({ label: "Invoice total", amount: money(invoice.totalPaise), emphasis: "total", separator: true });
+  totals.push({ label: isAdvance ? "Advance received" : "Invoice total", amount: money(invoice.totalPaise), emphasis: "total", separator: true });
   if ((invoice.advanceAppliedPaise || 0) > 0) totals.push({ label: "Advance adjustment", amount: money(invoice.advanceAppliedPaise || 0) });
-  totals.push({ label: "Amount received", amount: money(invoice.paidPaise) });
-  totals.push({ label: "Balance due", amount: money(invoice.balancePaise), emphasis: "balance", separator: true });
+  if (!isAdvance) {
+    totals.push({ label: "Amount received", amount: money(invoice.paidPaise) });
+    totals.push({ label: "Balance due", amount: money(invoice.balancePaise), emphasis: "balance", separator: true });
+  }
 
   const terms = value(invoice.termsAndConditions || invoice.paymentTerms || invoice.notes);
   const termsWidth = bodyWidth * 0.41 - 18;
@@ -175,7 +178,7 @@ export async function generateInvoicePdf(raw: InvoicePdfInput, logoBytes?: Uint8
     if (continued) {
       const compactHeight = 31;
       page.drawText(companyName, { x: bodyLeft + 10, y: top - 18, size: 9.5, font: bold, color: INK, maxWidth: bodyWidth * 0.55 - 20 });
-      page.drawText(`Invoice ${isDraft ? "Preview" : value(invoice.invoiceNumber)}`, { x: bodyLeft + bodyWidth * 0.6 + 10, y: top - 18, size: 8.5, font: regular, color: INK, maxWidth: bodyWidth * 0.4 - 20 });
+      page.drawText(`${isAdvance ? "Advance" : "Invoice"} ${isDraft ? "Preview" : value(invoice.invoiceNumber)}`, { x: bodyLeft + bodyWidth * 0.6 + 10, y: top - 18, size: 8.5, font: regular, color: INK, maxWidth: bodyWidth * 0.4 - 20 });
       top -= compactHeight;
       hline(page, bodyLeft, bodyRight, top);
       const referenceHeight = 25;
@@ -215,7 +218,7 @@ export async function generateInvoicePdf(raw: InvoicePdfInput, logoBytes?: Uint8
       const metaWidth = bodyRight - metaX;
       const half = metaWidth / 2;
       const metaRows: Array<[string, string]> = [
-        ["Invoice No.", isDraft ? "Assigned on issue" : value(invoice.invoiceNumber)],
+        [isAdvance ? "Advance No." : "Invoice No.", isDraft ? "Assigned on issue" : value(invoice.invoiceNumber)],
         ["Date", formatDate(invoice.issueDate)],
         ["Place of Supply", supply],
         ["Due Date", formatDate(invoice.dueDate)],

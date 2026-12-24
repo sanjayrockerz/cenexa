@@ -73,14 +73,14 @@ isOneToOne: false
                   ]
                 },"advance_orders": {
                   Row: {
-                    "advance_number": string,"agreement_id": string | null,"balance_paise": number,"business_division": string,"created_at": string,"customer_id": string,"id": string,"invoice_id": string | null,"next_due_date": string | null,"notes": string | null,"project_id": string | null,"received_paise": number,"schedule_source": string,"status": string,"total_order_value_paise": number,"updated_at": string
+                    "advance_number": string,"agreement_id": string | null,"document_snapshot": Json | null,"balance_paise": number,"business_division": string,"created_at": string,"customer_id": string,"id": string,"invoice_id": string | null,"next_due_date": string | null,"notes": string | null,"project_id": string | null,"received_paise": number,"schedule_source": string,"status": string,"total_order_value_paise": number,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "advance_number": string,"agreement_id"?: string | null,"balance_paise": number,"business_division": string,"created_at"?: string,"customer_id": string,"id"?: string,"invoice_id"?: string | null,"next_due_date"?: string | null,"notes"?: string | null,"project_id"?: string | null,"received_paise"?: number,"schedule_source"?: string,"status"?: string,"total_order_value_paise": number,"updated_at"?: string
+                    "advance_number": string,"agreement_id"?: string | null,"document_snapshot"?: Json | null,"balance_paise": number,"business_division": string,"created_at"?: string,"customer_id": string,"id"?: string,"invoice_id"?: string | null,"next_due_date"?: string | null,"notes"?: string | null,"project_id"?: string | null,"received_paise"?: number,"schedule_source"?: string,"status"?: string,"total_order_value_paise": number,"updated_at"?: string
                   }
                   Update: {
-                    "advance_number"?: string,"agreement_id"?: string | null,"balance_paise"?: number,"business_division"?: string,"created_at"?: string,"customer_id"?: string,"id"?: string,"invoice_id"?: string | null,"next_due_date"?: string | null,"notes"?: string | null,"project_id"?: string | null,"received_paise"?: number,"schedule_source"?: string,"status"?: string,"total_order_value_paise"?: number,"updated_at"?: string
+                    "advance_number"?: string,"agreement_id"?: string | null,"document_snapshot"?: Json | null,"balance_paise"?: number,"business_division"?: string,"created_at"?: string,"customer_id"?: string,"id"?: string,"invoice_id"?: string | null,"next_due_date"?: string | null,"notes"?: string | null,"project_id"?: string | null,"received_paise"?: number,"schedule_source"?: string,"status"?: string,"total_order_value_paise"?: number,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -1466,6 +1466,9 @@ isOneToOne: false
 "create_invoice_with_issued_number_atomic":
 { Args: { "p_actor_id": string,"p_advance_id": string | null,"p_idempotency_key": string,"p_invoice": Json,"p_items": Json,"p_splits": Json }; Returns: Json
                            },
+"create_project_reconciled_invoice_atomic":
+{ Args: { "p_actor_id": string,"p_advance_id": string | null,"p_idempotency_key": string,"p_invoice": Json,"p_items": Json,"p_splits": Json }; Returns: Json
+                           },
 "create_invoice_with_payment_schedule_atomic":
 { Args: { "p_actor_id": string,"p_idempotency_key": string,"p_invoice": Json,"p_items": Json,"p_schedule": Json }; Returns: Json
                            },
@@ -1572,6 +1575,21 @@ isOneToOne: false
                            },
 "record_payment_atomic":
 { Args: { "p_allocation_type"?: string,"p_amount_paise": number,"p_business_division": string,"p_customer_id": string,"p_idempotency_key"?: string,"p_invoice_id": string,"p_payment_date"?: string,"p_payment_mode": string,"p_reference_note"?: string }; Returns: string
+                           },
+"record_project_payment_atomic":
+{ Args: { "p_project_id": string,"p_customer_id": string,"p_invoice_id": string | null,"p_payment_type": string,"p_amount_paise": number,"p_payment_mode": string,"p_payment_date": string,"p_reference_note": string | null,"p_idempotency_key": string }; Returns: string
+                           },
+"get_final_settlement_payment_ids":
+{ Args: { "p_project_ids": string[] }; Returns: { payment_id: string }[]
+                           },
+"edit_payment_atomic":
+{ Args: { "p_payment_id": string,"p_amount_paise": number,"p_payment_mode": string,"p_payment_date": string,"p_reference_note": string | null,"p_reason": string }; Returns: undefined
+                           },
+"edit_expense_atomic":
+{ Args: { "p_expense_id": string,"p_patch": Json,"p_reason": string }; Returns: undefined
+                           },
+"cancel_expense_atomic":
+{ Args: { "p_expense_id": string,"p_reason": string }; Returns: undefined
                            },
 "record_invoice_schedule_payment_atomic":
 { Args: { "p_actor_id": string,"p_amount_paise": number,"p_idempotency_key": string,"p_instalment_id": string,"p_parent_id": string,"p_payment_date": string,"p_payment_mode": string,"p_reference_note": string | null,"p_schedule_type": string }; Returns: string

@@ -6,32 +6,6 @@ import { requireAdminSession } from "@/lib/auth/require-admin";
 import { toBusinessTimestampBounds } from "@/lib/admin-controls/date-range";
 import { validatedRefundStatus } from "@/lib/admin-controls/refund-status";
 
-const createRefundSchema = z
-  .object({
-    invoiceId: z.string().min(1, "Invoice ID is required"),
-    paymentId: z.string().optional(),
-    amountPaise: z.number().int().positive("Refund amount must be positive").optional(),
-    refundAmountPaise: z.number().int().positive("Refund amount must be positive").optional(),
-    refundMode: z.enum(["CASH", "BANK_TRANSFER", "CREDIT_NOTE"]),
-    reason: z.string().min(3, "Refund reason is required"),
-    refundDate: z.string().optional(),
-    idempotencyKey: z.string().uuid(),
-  })
-  .refine((v) => Boolean(v.amountPaise || v.refundAmountPaise), {
-    message: "Refund amount must be positive",
-  })
-  .refine((v) => v.reason.trim().length >= 3, { message: "Refund reason is required" });
-
-const createAdvanceRefundSchema = z.object({
-  advanceOrderId: z.string().uuid(),
-  refundAmountPaise: z.number().int().positive(),
-  refundMode: z.enum(["CASH", "BANK_TRANSFER", "CREDIT_NOTE"]),
-  reason: z.string().trim().min(3),
-  idempotencyKey: z.string().uuid(),
-});
-
-export type CreateRefundInput = z.infer<typeof createRefundSchema>;
-
 const refundListSchema = z.object({
   division: z.enum(["COMBINED", "WEB_DEV", "DIGITAL_MKT"]).optional(),
   customerId: z.string().uuid().optional(),
@@ -81,7 +55,6 @@ export async function getRefundPage(input: RefundListOptions = {}): Promise<{ re
   const total = count ?? 0;
   return { refunds: await mapRefundRows(supabase, (data || []) as Record<string, unknown>[]), total, totalPages: Math.max(1, Math.ceil(total / limit)) };
 }
-
 export async function getRefundsForExport(input: RefundListOptions = {}): Promise<RefundEntity[]> {
   const first = await getRefundPage({ ...input, page: 1, limit: 200 });
   const rows = [...first.refunds];
@@ -141,67 +114,4 @@ async function mapRefundRows(supabase: Awaited<ReturnType<typeof requireAdminSes
     createdAt: String(r.created_at),
     };
   });
-}
-
-export async function createRefund(input: CreateRefundInput): Promise<RefundEntity> {
-  const parsed = createRefundSchema.parse(input);
-  const { session, supabase } = await requireAdminSession();
-
-  const refundAmt = parsed.amountPaise ?? parsed.refundAmountPaise ?? 0;
-  const { data, error } = await supabase.rpc("process_refund_idempotent", {
-    p_invoice_id: parsed.invoiceId,
-    p_amount_paise: refundAmt,
-    p_refund_mode: parsed.refundMode,
-    p_reason: parsed.reason.trim(),
-    p_payment_id: parsed.paymentId || null,
-    p_actor_id: session.profile.id,
-    p_idempotency_key: parsed.idempotencyKey,
-  } as never);
-  const result = data as { refund_id?: string; replayed?: boolean } | null;
-  if (error || !result?.refund_id) throw new Error(error?.message || "Failed to process refund.");
-  return getRefundById(supabase, result.refund_id);
-}
-
-export async function createAdvanceRefund(input: {
-  advanceOrderId: string;
-  refundAmountPaise: number;
-  refundMode: "CASH" | "BANK_TRANSFER" | "CREDIT_NOTE";
-  reason: string;
-  idempotencyKey: string;
-}): Promise<RefundEntity> {
-  const parsed = createAdvanceRefundSchema.parse(input);
-  const { session, supabase } = await requireAdminSession();
-  const { data, error } = await supabase.rpc("process_advance_refund_idempotent", {
-    p_advance_id: parsed.advanceOrderId,
-    p_amount_paise: parsed.refundAmountPaise,
-    p_refund_mode: parsed.refundMode,
-    p_reason: parsed.reason,
-    p_actor_id: session.profile.id,
-    p_idempotency_key: parsed.idempotencyKey,
-  } as never);
-  const result = data as { refund_id?: string; replayed?: boolean } | null;
-  if (error || !result?.refund_id) throw new Error(error?.message || "Failed to process advance refund.");
-  return getRefundById(supabase, result.refund_id);
-}
-
-async function getRefundById(supabase: Awaited<ReturnType<typeof requireAdminSession>>["supabase"], id: string): Promise<RefundEntity> {
-  const { data, error } = await supabase.from("refunds").select("*").eq("id", id).maybeSingle();
-  if (error || !data) throw new Error(error?.message || "Refund was recorded, but its saved record could not be loaded. Retry the same request to recover it.");
-  const rows = await mapRefundRows(supabase, [data as Record<string, unknown>]);
-  if (!rows[0]) throw new Error("Refund was recorded, but its saved record could not be loaded. Retry the same request to recover it.");
-  return rows[0];
-}
-
-export async function reversePaymentEntry(input: {
-  paymentId: string;
-  reason: string;
-}): Promise<void> {
-  const { supabase } = await requireAdminSession();
-  if (!input.reason || input.reason.trim().length < 12) throw new Error("Please enter a clear reversal reason (at least 12 characters).");
-  const { error } = await supabase.rpc("reverse_payment_atomic", {
-    p_payment_id: input.paymentId,
-    p_reason: input.reason.trim(),
-  } as never);
-  if (error) throw new Error(error.message);
-
 }

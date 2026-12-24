@@ -23,7 +23,6 @@ import { customerCodeLabel, displayLabel, divisionLabel, paymentMethodLabel } fr
 import {
   ArrowLeft,
   AlertCircle,
-  Download,
 } from "lucide-react";
 
 type TabKey =
@@ -32,7 +31,6 @@ type TabKey =
   | "INVOICES"
   | "PAYMENTS"
   | "ADVANCES"
-  | "REFUNDS"
   | "EXPENSES"
 
 
@@ -268,7 +266,6 @@ export default function CustomerDetailPage() {
           { key: "INVOICES", label: "Invoices (" + invoices.length + ")" },
           { key: "PAYMENTS", label: "Payments (" + payments.length + ")" },
           { key: "ADVANCES", label: "Advances & EMI (" + (advances.length + emiPlans.length) + ")" },
-          { key: "REFUNDS", label: "Refunds (" + refunds.length + ")" },
           { key: "EXPENSES", label: "Expenses (" + expenses.length + ")" },
         ].map((tab) => (
           <button
@@ -537,31 +534,7 @@ export default function CustomerDetailPage() {
           </div>
         )}
 
-        {/* Tab: Refunds & Credit Notes */}
-        {activeTab === "REFUNDS" && (
-          <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-2 text-xs">
-            {refunds.length === 0 ? (
-              <p className="text-xs text-slate-400 text-center py-6">No refunds or credit notes recorded.</p>
-            ) : (
-              refunds.map((r) => (
-                <div key={r.id} className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between">
-                  <div>
-                    <p className="font-bold text-rose-600">{r.refundNumber} · {r.refundMode === "CASH" ? "Cash" : r.refundMode === "CREDIT_NOTE" ? "Credit note" : "Bank Transfer / UPI"}</p>
-                    <p className="text-[11px] text-slate-600">{r.reason} ({r.processedAt.slice(0, 10)})</p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono font-bold text-rose-700">{formatPaise(r.refundAmountPaise)}</span>
-                    {r.status === "PROCESSED" ? <a href={`/api/admin/refunds/${r.id}/pdf`} className="text-[#124BFF] font-semibold inline-flex items-center gap-1 hover:underline">
-                      <Download size={12} /> Voucher PDF
-                    </a> : <span className="text-slate-500">Cancelled</span>}
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        )}
-
-        {/* Existing legacy fund history remains readable for reconciliation. */}
+        {/* Historical refund impact remains in customer financial totals. */}
         {activeTab === "EXPENSES" && (
           <div className="space-y-4">
             <div className="p-5 bg-white rounded-xl border border-slate-200 space-y-3 text-xs">

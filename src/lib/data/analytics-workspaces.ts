@@ -180,7 +180,7 @@ export async function getCashBankWorkspaceData(params: {
         channel: classifyChannel(r.refundMode),
         division: r.businessDivision,
         amountPaise: r.refundAmountPaise,
-        href: "/admin/finance/refunds",
+        href: "/admin/finance/reports",
       })),
     ...periodExpenses
       .filter((e) => e.paymentStatus !== "INCURRED_UNPAID" && e.paymentStatus !== "REVERSED" && e.paidPaise > 0)

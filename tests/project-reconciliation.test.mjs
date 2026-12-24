@@ -62,4 +62,18 @@ assert.equal(advanceDocumentOnly.receivedPaise, 400_000);
 assert.equal(advanceDocumentOnly.unappliedAdvancePaise, 400_000);
 assert.equal(advanceDocumentOnly.fullyReconciled, false);
 
+const projectSettlements = reconcileProjectBilling({
+  projectId: 'project-a', contractValuePaise: 1_000_000,
+  invoices: [], advances: [{ id: 'advance-a', receivedPaise: 500_000 }],
+  payments: [
+    { id: 'advance', projectId: 'project-a', advanceId: 'advance-a', amountPaise: 500_000 },
+    { id: 'settlement-1', projectId: 'project-a', amountPaise: 300_000 },
+    { id: 'settlement-2', projectId: 'project-a', amountPaise: 200_000 },
+  ],
+  refunds: [], allocations: [],
+});
+assert.equal(projectSettlements.receivedPaise, 1_000_000, 'project settlements count once alongside the advance');
+assert.equal(projectSettlements.remainingProjectPaise, 0);
+assert.equal(projectSettlements.fullyReconciled, false, 'unapplied advance still requires invoice reconciliation');
+
 console.log('PASS: project reconciliation separates contract value, issued invoices, advance receipt, direct payment, allocation, refund, and cross-project allocation.');
