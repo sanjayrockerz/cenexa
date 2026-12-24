@@ -6,18 +6,20 @@ import { formatPaise } from "@/types/admin";
 import { getFinancialReportsData } from "@/lib/data/dashboard-metrics";
 import { MfaStepUpDialog } from "@/components/admin/mfa-stepup-dialog";
 import { Section83ReportExplorer } from "@/components/admin/reports/section83-report-explorer";
-import { Banknote, BriefcaseBusiness, FileText, Lock, TrendingUp, Wallet } from "lucide-react";
+import { Lock } from "lucide-react";
 import { ReportExportControls } from "@/components/admin/report-export-controls";
 import { downloadReport, type ReportFormat } from "@/lib/admin-controls/report-export";
 import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
-import { displayLabel } from "@/lib/admin-controls/display-labels";
 import { AnalyticsDepthPanels } from "@/components/admin/reports/analytics-depth-panels";
 import { CashBankWorkspace } from "@/components/admin/reports/cash-bank-workspace";
 import { ReceivablesWorkspace } from "@/components/admin/reports/receivables-workspace";
+import { getDashboardCashAnalytics } from "@/lib/data/dashboard-cash-analytics";
 
 export default function ReportsPage() {
   const [division, setDivision] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
   const [data, setData] = useState<Awaited<ReturnType<typeof getFinancialReportsData>> | null>(null);
+  const [cashData, setCashData] = useState<Awaited<ReturnType<typeof getDashboardCashAnalytics>> | null>(null);
+  const [cashDivisions, setCashDivisions] = useState<{ web: Awaited<ReturnType<typeof getDashboardCashAnalytics>>; digital: Awaited<ReturnType<typeof getDashboardCashAnalytics>> } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [mfaRequired, setMfaRequired] = useState(false);
   const [showMfaDialog, setShowMfaDialog] = useState(false);
@@ -26,7 +28,6 @@ export default function ReportsPage() {
   const [toDate, setToDate] = useState("");
   const [loading, setLoading] = useState(false);
   const [activeView, setActiveView] = useState<"overview" | "cash" | "ageing" | "profitability" | "customers" | "reports">("overview");
-  const [chartGrouping, setChartGrouping] = useState<"daily" | "weekly" | "monthly">("monthly");
   const handleMfaRequired = useCallback(() => {
     setMfaRequired(true);
     setShowMfaDialog(true);
@@ -47,8 +48,10 @@ export default function ReportsPage() {
     setData(null);
     setLoading(true);
     try {
-      const res = await getFinancialReportsData(div, range);
+      const [res, cash, webCash, digitalCash] = await Promise.all([getFinancialReportsData(div, range), getDashboardCashAnalytics({ division: div, from: range.from, to: range.to }), getDashboardCashAnalytics({ division: "WEB_DEV", from: range.from, to: range.to }), getDashboardCashAnalytics({ division: "DIGITAL_MKT", from: range.from, to: range.to })]);
       setData(res);
+      setCashData(cash);
+      setCashDivisions({ web: webCash, digital: digitalCash });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to load reports.";
       if (msg.includes("MFA_STEP_UP_REQUIRED")) {
@@ -73,32 +76,24 @@ export default function ReportsPage() {
   const aging = data?.aging;
   const webDev = data?.divisionComparison.webDev;
   const digitalMkt = data?.divisionComparison.digitalMkt;
-  const groupedActivity = useMemo(() => {
-    if (!data) return [];
-    const buckets = new Map<string, { invoiceValuePaise: number; costsPaise: number; collectionsPaise: number }>();
-    for (const point of data.activity) {
-      const [year, month, day] = point.date.split("-").map(Number);
-      let key = point.date;
-      if (chartGrouping === "monthly") key = `${year}-${String(month).padStart(2, "0")}`;
-      if (chartGrouping === "weekly") {
-        const date = new Date(Date.UTC(year, month - 1, day));
-        date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
-        key = date.toISOString().slice(0, 10);
-      }
-      const bucket = buckets.get(key) || { invoiceValuePaise: 0, costsPaise: 0, collectionsPaise: 0 };
-      bucket.invoiceValuePaise += point.invoiceValuePaise;
-      bucket.costsPaise += point.costsPaise;
-      bucket.collectionsPaise += point.collectionsPaise;
-      buckets.set(key, bucket);
-    }
-    return [...buckets.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => ({ key, ...value, profitPaise: value.invoiceValuePaise - value.costsPaise }));
-  }, [data, chartGrouping]);
+  const groupedActivity = useMemo(() => (cashData?.annualTrend || []).map((point) => ({
+    key: point.key,
+    invoiceValuePaise: point.invoiceCollectionsPaise + point.unallocatedProjectSettlementsPaise,
+    collectionsPaise: point.invoiceCollectionsPaise + point.unallocatedProjectSettlementsPaise,
+    costsPaise: point.expensesPaidPaise + point.payrollPaidPaise + point.contractorPaidPaise + point.otherPaidCostsPaise,
+    profitPaise: point.netCashProfitPaise,
+  })), [cashData]);
 
   const handleExportCsv = async (format: ReportFormat) => {
-    if (!fin || !aging || !webDev || !digitalMkt) return;
+    if (!fin || !cashData || !aging || !webDev || !digitalMkt) return;
     const rows = [
       ["Metric", "Value (INR)"],
       ["Scope", division],
+      ["Collected Revenue (cash-based)", cashData.taxInvoiceCollections.netReceivedPaise / 100],
+      ["Advances Received", cashData.advances.receivedPaise / 100],
+      ["Outstanding (as of)", cashData.outstanding.totalPaise / 100],
+      ["Expenses Paid", cashData.expenses.paidPaise / 100],
+      ["Net Cash Profit", cashData.cashProfit.netCashProfitPaise / 100],
       ["Invoice-basis value", fin.totalInvoicedPaise / 100],
       ["Total Collected", fin.totalCollectedPaise / 100],
       ["Outstanding Receivables", fin.totalOutstandingPaise / 100],
@@ -194,36 +189,37 @@ export default function ReportsPage() {
         </div>
       )}
 
-      {loading && <div className="mb-4 rounded-xl border border-[#dce8ff] bg-[#f4f8ff] p-4 text-xs font-medium text-[#526182]">Loading authorized financial data…</div>}
+      {loading && <div className="mb-4 rounded-xl border border-[#dce8ff] bg-[#f4f8ff] p-4 text-xs font-medium text-[#526182]">Loading authorized financial dataâ€¦</div>}
 
       <div className="mb-4 flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1">
-        {[['overview','Overview'],['cash','Cash & Bank'],['ageing','Receivables'],['profitability','Expenses & Profitability'],['customers','Customers & Divisions'],['reports','Detailed Reports']].map(([key,label]) => <button key={key} type="button" onClick={() => setActiveView(key as typeof activeView)} className={`rounded-lg px-3 py-2 text-xs font-semibold ${activeView === key ? 'bg-[#155dfc] text-white' : 'text-slate-600 hover:bg-slate-50'}`}>{label}</button>)}
+        {[['overview','Overview'],['cash','Cash & Bank'],['ageing','Outstanding'],['profitability','Expenses & Profit'],['customers','Customers & Divisions']].map(([key,label]) => <button key={key} type="button" onClick={() => setActiveView(key as typeof activeView)} className={`rounded-lg px-3 py-2 text-xs font-semibold ${activeView === key ? 'bg-[#155dfc] text-white' : 'text-slate-600 hover:bg-slate-50'}`}>{label}</button>)}
       </div>
 
       {activeView === "overview" && fin && <>
-        <div className="mb-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="mb-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-5">
           {[
-            { label: "Invoice value", value: formatPaise(fin.totalInvoicedPaise), note: "Issued in selected period", tone: "bg-[#e0eaff] text-[#155dfc]", icon: <FileText size={18} /> },
-            { label: "Collections", value: formatPaise(fin.actualGrossCollectionsPaise), note: "Actual receipts in selected period", tone: "bg-[#dcf5e8] text-[#128347]", icon: <Wallet size={18} /> },
-            { label: "Total costs", value: formatPaise(fin.totalExpensesPaise + fin.totalPayrollAccruedPaise + fin.totalReferralAccruedPaise), note: "Expenses, payroll and earned referrals", tone: "bg-[#fce9d9] text-[#c84d09]", icon: <BriefcaseBusiness size={18} /> },
-            { label: "Net contribution", value: formatPaise(fin.netProfitPaise), note: "Invoice value less recognized costs", tone: fin.netProfitPaise < 0 ? "bg-[#fce2e5] text-[#b42318]" : "bg-[#e9e0fc] text-[#713bd1]", icon: <TrendingUp size={18} /> },
-          ].map((metric) => <div key={metric.label} className={`min-h-[100px] rounded-xl border border-slate-200/70 p-3.5 ${metric.tone.split(" ")[0]}`}><div className="flex items-center justify-between gap-2"><span className="text-xs font-semibold text-slate-600">{metric.label}</span><span aria-hidden="true" className={`grid h-8 w-8 place-items-center rounded-lg bg-white/70 ${metric.tone.split(" ")[1]}`}>{metric.icon}</span></div><div className="mt-1 text-[24px] font-bold leading-8 tracking-tight tabular-nums text-[#17233d]">{metric.value}</div><p className="mt-0.5 truncate text-[11px] text-slate-600">{metric.note}</p></div>)}
+            { label: "Collected Revenue", value: formatPaise(cashData?.taxInvoiceCollections.netReceivedPaise || 0), note: "Invoice receipts, net of cash refunds", tone: "bg-[#e0eaff] text-[#155dfc]", view: "cash" as const },
+            { label: "Advances Received", value: formatPaise(cashData?.advances.receivedPaise || 0), note: "Advance cash receipts", tone: "bg-[#e9e0fc] text-[#713bd1]", view: "cash" as const },
+            { label: "Outstanding", value: formatPaise(cashData?.outstanding.totalPaise || 0), note: `Invoice balances as of ${cashData?.outstanding.asOfDate || "today"}`, tone: "bg-[#fff1d7] text-[#a86608]", view: "ageing" as const },
+            { label: "Expenses Paid", value: formatPaise(cashData?.expenses.paidPaise || 0), note: "Actual paid expenses", tone: "bg-[#fce2e5] text-[#b42318]", view: "profitability" as const },
+            { label: "Net Cash Profit", value: formatPaise(cashData?.cashProfit.netCashProfitPaise || 0), note: "Collections less actual cash costs", tone: "bg-[#dcf5e8] text-[#128347]", view: "profitability" as const },
+          ].map((metric) => <button type="button" key={metric.label} onClick={() => setActiveView(metric.view)} className={`min-h-[88px] rounded-xl border border-slate-200/70 p-3 text-left transition hover:border-blue-200 ${metric.tone.split(" ")[0]}`}><span className="text-xs font-semibold text-slate-600">{metric.label}</span><div className="mt-1 text-xl font-bold leading-7 tracking-tight tabular-nums text-[#17233d]">{metric.value}</div><p className="mt-0.5 truncate text-[11px] text-slate-600">{metric.note}</p></button>)}
         </div>
-        <div className="mb-4 grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 sm:grid-cols-4">
+        {false && <div className="mb-4 grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 sm:grid-cols-4">
           <div><p className="text-[11px] text-slate-500">Invoices raised</p><p className="mt-0.5 text-base font-semibold tabular-nums">{data?.invoiceCount ?? 0}</p></div>
-          <div><p className="text-[11px] text-slate-500">Average invoice</p><p className="mt-0.5 text-base font-semibold tabular-nums">{data?.invoiceCount ? formatPaise(data.averageInvoiceValuePaise) : formatPaise(0)}</p></div>
-          <div><p className="text-[11px] text-slate-500">Refunds processed</p><p className="mt-0.5 text-base font-semibold tabular-nums">{formatPaise(fin.totalRefundsPaise)}</p></div>
-          <div><p className="text-[11px] text-slate-500">Profit margin</p><p className="mt-0.5 text-base font-semibold tabular-nums">{fin.totalInvoicedPaise ? `${(fin.netProfitPaise / fin.totalInvoicedPaise * 100).toFixed(1)}%` : "—"}</p></div>
-        </div>
+          <div><p className="text-[11px] text-slate-500">Average invoice</p><p className="mt-0.5 text-base font-semibold tabular-nums">{data?.invoiceCount ? formatPaise(data!.averageInvoiceValuePaise) : formatPaise(0)}</p></div>
+          <div><p className="text-[11px] text-slate-500">Refunds processed</p><p className="mt-0.5 text-base font-semibold tabular-nums">{formatPaise(fin!.totalRefundsPaise)}</p></div>
+          <div><p className="text-[11px] text-slate-500">Profit margin</p><p className="mt-0.5 text-base font-semibold tabular-nums">{fin!.totalInvoicedPaise ? `${(fin!.netProfitPaise / fin!.totalInvoicedPaise * 100).toFixed(1)}%` : "â€”"}</p></div>
+        </div>}
       </>}
 
       {activeView === "overview" && fin && <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <section className="rounded-xl border border-slate-200 bg-white p-4 lg:col-span-2">
           <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-            <div><h2 className="text-sm font-bold text-[#0B1F40]">Financial performance</h2><p className="mt-1 text-xs text-slate-500">Invoice-basis value, accrued costs and invoice value less those costs.</p></div>
-            <div role="group" aria-label="Chart grouping" className="flex rounded-lg bg-slate-100 p-1">{(["daily", "weekly", "monthly"] as const).map((group) => <button key={group} type="button" onClick={() => setChartGrouping(group)} className={`rounded-md px-3 py-1.5 text-xs font-semibold capitalize ${chartGrouping === group ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}`}>{group}</button>)}</div>
+            <div><h2 className="text-sm font-bold text-[#0B1F40]">Cash-based financial performance</h2><p className="mt-1 text-xs text-slate-500">Twelve consecutive calendar months through the current month Â· INR.</p></div>
+            <span className="text-xs text-slate-500">Rolling 12 months</span>
           </div>
-          {groupedActivity.length === 0 ? <div className="grid min-h-64 place-items-center rounded-lg bg-slate-50 text-sm text-slate-500">No financial activity matches this period.</div> : <div className="overflow-x-auto"><svg role="img" aria-label={`Grouped ${chartGrouping} comparison chart`} viewBox={`0 0 ${Math.max(820, groupedActivity.length * 86 + 72)} 330`} className="h-[280px] min-w-full" style={{ width: `${Math.max(820, groupedActivity.length * 86 + 72)}px` }}>
+          {groupedActivity.length === 0 ? <div className="grid min-h-64 place-items-center rounded-lg bg-slate-50 text-sm text-slate-500">Monthly cash activity is unavailable.</div> : <div className="overflow-x-auto"><svg role="img" aria-label="Twelve month cash revenue, paid costs and cash profit chart" viewBox={`0 0 ${Math.max(820, groupedActivity.length * 86 + 72)} 330`} className="h-[280px] w-full">
             {(() => {
               const width = Math.max(820, groupedActivity.length * 86 + 72), top = 20, bottom = 266, plotHeight = bottom - top;
               const min = Math.min(0, ...groupedActivity.map((point) => point.profitPaise / 100));
@@ -231,93 +227,33 @@ export default function ReportsPage() {
               const y = (value: number) => top + (max - value) / (max - min || 1) * plotHeight;
               const zeroY = y(0), count = groupedActivity.length, groupWidth = (width - 64) / count, barWidth = Math.min(15, groupWidth / 5);
               return <>
-                {[0, 1, 2, 3, 4].map((index) => { const value = min + (max - min) * (4 - index) / 4; const yy = y(value); return <g key={index}><line x1="54" x2={width - 12} y1={yy} y2={yy} stroke="#e5eaf3" strokeDasharray="4 5"/><text x="48" y={yy + 4} textAnchor="end" fontSize="10" fill="#718096">{new Intl.NumberFormat("en-IN", { notation: "compact", maximumFractionDigits: 1 }).format(value)}</text></g>; })}
+                {[0, 1, 2, 3, 4].map((index) => { const value = min + (max - min) * (4 - index) / 4; const yy = y(value); return <g key={index}><line x1="54" x2={width - 12} y1={yy} y2={yy} stroke="#e5eaf3" strokeDasharray="4 5"/><text x="48" y={yy + 4} textAnchor="end" fontSize="10" fill="#718096">₹{new Intl.NumberFormat("en-IN", { notation: "compact", maximumFractionDigits: 1 }).format(value)}</text></g>; })}
                 <line x1="54" x2={width - 12} y1={zeroY} y2={zeroY} stroke="#cbd5e1"/>
                 {groupedActivity.map((point, index) => {
                   const center = 54 + index * groupWidth + groupWidth / 2;
-                  const values = [point.invoiceValuePaise / 100, point.costsPaise / 100, point.profitPaise / 100];
-                  const colors = ["#2864ed", "#f6a65d", "#12a150"];
-                  const label = chartGrouping === "monthly" ? point.key : new Date(`${point.key}T00:00:00Z`).toLocaleDateString("en-IN", { day: "2-digit", month: chartGrouping === "weekly" ? "short" : "numeric" });
-                  return <g key={point.key}>{values.map((value, bar) => { const yy = y(value); const height = Math.max(1, Math.abs(zeroY - yy)); return <rect key={bar} x={center + (bar - 1) * (barWidth + 3) - barWidth / 2} y={Math.min(yy, zeroY)} width={barWidth} height={height} rx="3" fill={colors[bar]}><title>{`${point.key} · ${["Invoice value", "Accrued costs", "Invoice value less accrued costs"][bar]}: ${formatPaise(Math.round(value * 100))}`}</title></rect>; })}<text x={center} y="292" textAnchor="middle" fontSize="10" fill="#526182">{label}</text></g>;
+                  const values = [point.collectionsPaise / 100, point.costsPaise / 100, point.profitPaise / 100];
+                  const colors = ["#2864ed", "#54b77a", "#f1854b"];
+                  const label = new Date(`${point.key}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "short", year: "2-digit", timeZone: "UTC" });
+                  return <g key={point.key}>{values.map((value, bar) => { const yy = y(value); const height = Math.max(1, Math.abs(zeroY - yy)); return <rect key={bar} x={center + (bar - 1) * (barWidth + 3) - barWidth / 2} y={Math.min(yy, zeroY)} width={barWidth} height={height} rx="3" fill={colors[bar]}><title>{`${label} Â· ${["Eligible collected revenue", "Actual paid costs", "Net cash profit"][bar]}: ${formatPaise(Math.round(value * 100))}`}</title></rect>; })}<text x={center} y="292" textAnchor="middle" fontSize="10" fill="#526182">{label}</text></g>;
                 })}
-                <g transform={`translate(${Math.max(190, width / 2 - 140)} 318)`}><circle cx="0" cy="0" r="5" fill="#2864ed"/><text x="9" y="4" fontSize="11" fill="#526182">Invoice value</text><circle cx="105" cy="0" r="5" fill="#f6a65d"/><text x="114" y="4" fontSize="11" fill="#526182">Accrued costs</text><circle cx="225" cy="0" r="5" fill="#12a150"/><text x="234" y="4" fontSize="11" fill="#526182">Contribution</text></g>
+                <g transform={`translate(${Math.max(190, width / 2 - 165)} 318)`}><circle cx="0" cy="0" r="5" fill="#2864ed"/><text x="9" y="4" fontSize="11" fill="#526182">Collected revenue</text><circle cx="125" cy="0" r="5" fill="#54b77a"/><text x="134" y="4" fontSize="11" fill="#526182">Paid costs</text><circle cx="230" cy="0" r="5" fill="#f1854b"/><text x="239" y="4" fontSize="11" fill="#526182">Cash profit</text></g>
               </>;
             })()}
           </svg></div>}
         </section>
+      </div>}
 
-        <section className="rounded-xl border border-slate-200 bg-white p-4">
-          <h2 className="text-sm font-bold text-[#0B1F40]">Collections by payment method</h2>
-          <p className="mt-1 text-xs text-slate-500">Actual receipts in the selected period</p>
-          {(() => { const bank = fin.paymentMethodsBreakdown.bankPaise + fin.paymentMethodsBreakdown.upiPaise; const cash = fin.paymentMethodsBreakdown.cashPaise; const total = bank + cash; const pct = total ? bank / total * 100 : 0; const ring = total ? `conic-gradient(#2864ed ${pct}%, #22a66a ${pct}% 100%)` : "conic-gradient(#d7dee8 0 100%)"; return <div className="mt-3 flex flex-col items-center gap-5 sm:flex-row sm:justify-around"><div className="relative grid h-36 w-36 shrink-0 place-items-center rounded-full" style={{ background: ring }}><div className="grid h-24 w-24 place-items-center rounded-full bg-white text-center"><div><strong className="block text-lg tabular-nums text-[#101b3d]">{formatPaise(total)}</strong><span className="text-xs text-slate-500">{total ? "Collected" : "No collections"}</span></div></div></div><div className="w-full max-w-xs space-y-3 text-xs"><div className="flex items-center justify-between"><span className="flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-full bg-blue-600"/>Bank Transfer / UPI</span><strong className="tabular-nums">{formatPaise(bank)} {total ? `· ${Math.round(pct)}%` : ""}</strong></div><div className="flex items-center justify-between"><span className="flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-full bg-emerald-600"/>Cash</span><strong className="tabular-nums">{formatPaise(cash)} {total ? `· ${100 - Math.round(pct)}%` : ""}</strong></div><div className="border-t border-slate-100 pt-2 text-slate-500">Other recorded methods: {formatPaise(fin.paymentMethodsBreakdown.cardPaise + fin.paymentMethodsBreakdown.chequePaise)}</div></div></div>; })()}
-        </section>
-
-        <section className="rounded-xl border border-slate-200 bg-white p-4">
-          <h2 className="text-sm font-bold text-[#0B1F40]">Expense distribution</h2>
-          <p className="mt-1 text-xs text-slate-500">Accrued costs for the selected period; payment settlements are not counted again.</p>
-          {(() => {
-            const rows = data.expenseBreakdown;
-            const total = rows.reduce((sum, row) => sum + row.amountPaise, 0);
-            const maximum = Math.max(1, ...rows.map((row) => row.amountPaise));
-            return rows.length === 0 ? <div className="mt-3 rounded-lg bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">No costs recorded in this period.</div> : <div className="mt-4 space-y-3">{rows.map((row, index) => <div key={row.category}>
-              <div className="mb-1 flex items-center justify-between gap-3 text-xs"><span className="text-slate-600">{displayLabel(row.category)}</span><strong className="shrink-0 tabular-nums text-slate-800">{formatPaise(row.amountPaise)} <span className="font-normal text-slate-500">· {total ? Math.round(row.amountPaise / total * 100) : 0}%</span></strong></div>
-              <div className="h-2 rounded-full bg-slate-100"><div className={`h-full rounded-full ${["bg-orange-500", "bg-violet-500", "bg-emerald-600", "bg-blue-600"][index % 4]}`} style={{ width: `${Math.max(row.amountPaise ? 2 : 0, row.amountPaise / maximum * 100)}%` }} /></div>
-            </div>)}</div>;
-          })()}
-        </section>
-
-        <section className="rounded-xl border border-slate-200 bg-white p-4">
-          <h2 className="text-sm font-bold text-[#0B1F40]">Collections trend</h2>
-          <p className="mt-1 text-xs text-slate-500">Actual receipts grouped by {chartGrouping} for the selected period</p>
-          {groupedActivity.length === 0 || groupedActivity.every((point) => point.collectionsPaise === 0) ? <div className="flex min-h-[90px] items-center gap-3 rounded-lg bg-slate-50 px-4 py-3 text-sm text-slate-600"><span aria-hidden="true" className="grid h-9 w-9 place-items-center rounded-full bg-slate-200 text-slate-600"><Banknote size={17} /></span><span><strong className="block text-slate-800">No collections during this period</strong><span className="text-xs text-slate-500">Select a wider date range to view historical receipts.</span></span></div> : <div className="overflow-x-auto"><svg role="img" aria-label={`Collections trend by ${chartGrouping}`} viewBox={`0 0 ${Math.max(760, groupedActivity.length * 74 + 70)} 190`} className="h-48 min-w-full" style={{ width: `${Math.max(760, groupedActivity.length * 74 + 70)}px` }}>
-            {(() => { const width = Math.max(760, groupedActivity.length * 74 + 70), top = 18, bottom = 145, max = Math.max(1, ...groupedActivity.map((point) => point.collectionsPaise)); const points = groupedActivity.map((point, index) => ({ x: 54 + index * ((width - 70) / Math.max(1, groupedActivity.length - 1)), y: bottom - point.collectionsPaise / max * (bottom - top), point })); const path = points.map((point, index) => `${index ? "L" : "M"}${point.x},${point.y}`).join(" "); return <><line x1="54" x2={width - 12} y1={bottom} y2={bottom} stroke="#dfe6f2"/><path d={path} fill="none" stroke="#2864ed" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round"/>{points.map(({ x, y, point }) => <g key={point.key}><circle cx={x} cy={y} r="4" fill="#2864ed" stroke="white" strokeWidth="2"><title>{`${point.key}: ${formatPaise(point.collectionsPaise)}`}</title></circle><text x={x} y="168" textAnchor="middle" fontSize="9" fill="#526182">{point.key.slice(chartGrouping === "monthly" ? 5 : 0, chartGrouping === "monthly" ? 7 : 10)}</text></g>)}</>; })()}
-          </svg></div>}
-        </section>
-
-        <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-          <div><h3 className="text-sm font-bold text-[#0B1F40]">Division comparison</h3><p className="mt-1 text-[11px] text-slate-500">Invoice value, accrued costs and contribution for the selected period.</p></div>
-          {(() => { const rows = [{ name: "Web Development", data: webDev }, { name: "Digital Marketing", data: digitalMkt }]; const values = rows.flatMap(({ data: value }) => value ? [value.totalInvoicedPaise, value.totalExpensesPaise + value.totalPayrollAccruedPaise + value.totalReferralAccruedPaise, value.netProfitPaise] : [0]); const max = Math.max(1, ...values); const metrics = [{ label: "Invoice value", color: "bg-blue-600", amount: (value: NonNullable<typeof webDev>) => value.totalInvoicedPaise }, { label: "Accrued costs", color: "bg-orange-500", amount: (value: NonNullable<typeof webDev>) => value.totalExpensesPaise + value.totalPayrollAccruedPaise + value.totalReferralAccruedPaise }, { label: "Contribution", color: "bg-emerald-600", amount: (value: NonNullable<typeof webDev>) => value.netProfitPaise }]; return <div className="space-y-4">{rows.map(({ name, data: value }) => <div key={name}><p className="mb-2 text-xs font-semibold text-slate-700">{name}</p><div className="space-y-2 text-[11px]">{metrics.map((metric) => { const amount = value ? metric.amount(value) : 0; return <div key={metric.label} className="grid grid-cols-[82px_minmax(40px,1fr)_auto] items-center gap-2"><span className="text-slate-500">{metric.label}</span><div className="h-2 rounded-full bg-slate-100"><div className={`h-full rounded-full ${metric.color}`} style={{ width: `${Math.max(amount > 0 ? 2 : 0, Math.abs(amount) / max * 100)}%` }} /></div><strong className={`tabular-nums ${amount < 0 ? "text-rose-700" : "text-slate-800"}`}>{value ? formatPaise(amount) : "—"}</strong></div>; })}</div></div>)}</div>; })()}
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-          <h3 className="text-sm font-bold text-[#0B1F40]">Receivable Aging</h3>
-          <p className="mb-3 text-[11px] text-slate-500">Outstanding receivables grouped by days past due from the invoice due date, as of today.</p>
-          <div className="mb-3 grid grid-cols-2 gap-3 text-xs"><div><span className="text-slate-500">Total open</span><strong className="mt-0.5 block text-base tabular-nums">{data?.receivables ? formatPaise(data.receivables.outstandingPaise) : aging ? formatPaise(aging.totalOutstandingPaise) : "—"}</strong></div><div><span className="text-slate-500">Overdue</span><strong className="mt-0.5 block text-base tabular-nums text-orange-700">{data?.receivables ? formatPaise(data.receivables.overduePaise) : aging ? formatPaise(aging.bucket31to60Paise + aging.bucket61to90Paise + aging.bucket90PlusPaise) : "—"}</strong></div></div>
-          <div className="space-y-2 text-xs">{[["0–30 days", aging?.bucket0to30Paise || 0, "bg-blue-500"], ["31–60 days", aging?.bucket31to60Paise || 0, "bg-amber-500"], ["61–90 days", aging?.bucket61to90Paise || 0, "bg-orange-500"], ["90+ days", aging?.bucket90PlusPaise || 0, "bg-rose-600"]].map(([label, amount, color]) => { const value = Number(amount); const maximum = Math.max(1, aging?.totalOutstandingPaise || 0); return <div key={String(label)}><div className="mb-1 flex justify-between gap-2"><span className="text-slate-600">{label}</span><strong className="tabular-nums">{aging ? formatPaise(value) : "—"}</strong></div><div className="h-1.5 rounded-full bg-slate-100"><div className={`h-full rounded-full ${color}`} style={{ width: `${value / maximum * 100}%` }} /></div></div>; })}</div>
-        </div>
-
-        {/* Payroll, Costs & Client Funds Summary */}
-        <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3 lg:col-span-2">
-          <h3 className="text-sm font-bold text-[#0B1F40]">Payroll &amp; Referral Liabilities</h3>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
-            <div className="p-3 rounded-lg bg-slate-50 border border-slate-100">
-              <span className="text-slate-500 block">Payroll Accrued</span>
-              <span className="font-mono font-bold text-[#0B1F40]">
-                {formatPaise(fin.totalPayrollAccruedPaise)}
-              </span>
-            </div>
-            <div className="p-3 rounded-lg bg-slate-50 border border-slate-100">
-              <span className="text-slate-500 block">Worker Liability</span>
-              <span className="font-mono font-bold text-rose-700">
-                {formatPaise(fin.outstandingWorkerLiabilityPaise)}
-              </span>
-            </div>
-            <div className="p-3 rounded-lg bg-slate-50 border border-slate-100">
-              <span className="text-slate-500 block">Referrals Accrued</span>
-              <span className="font-mono font-bold text-[#0B1F40]">
-                {formatPaise(fin.totalReferralAccruedPaise)}
-              </span>
-            </div>
-          </div>
-          <p className="mt-3 rounded-lg bg-violet-50 px-3 py-2 text-[11px] text-slate-700">Contribution for the selected period: invoice value {formatPaise(fin.totalInvoicedPaise)} − expenses {formatPaise(fin.totalExpensesPaise)} − payroll accrued {formatPaise(fin.totalPayrollAccruedPaise)} − referral commissions accrued {formatPaise(fin.totalReferralAccruedPaise)} = <strong className={fin.netProfitPaise < 0 ? "text-rose-700" : "text-slate-900"}>{formatPaise(fin.netProfitPaise)}</strong>. Receivables above are a current as-of balance, not period activity.</p>
-        </div>
+      {activeView === "overview" && cashData && <div className="mt-3 grid gap-3 xl:grid-cols-2">
+        {division === "COMBINED" && cashDivisions && <section className="rounded-xl border border-slate-200 bg-white p-4"><h2 className="text-sm font-bold text-[#0B1F40]">Division comparison</h2><p className="mt-1 text-xs text-slate-500">Eligible receipts and paid costs for the selected dates.</p><div className="mt-3 overflow-x-auto"><table className="w-full min-w-[480px] text-left text-xs"><thead className="text-slate-500"><tr><th className="py-2">Division</th><th className="py-2 text-right">Collections</th><th className="py-2 text-right">Paid costs</th><th className="py-2 text-right">Cash profit</th></tr></thead><tbody>{[{ name: "Web Development", cash: cashDivisions.web }, { name: "Digital Marketing", cash: cashDivisions.digital }].map(({ name, cash }) => <tr key={name} className="border-t border-slate-100"><td className="py-2.5 font-semibold">{name}</td><td className="py-2.5 text-right tabular-nums">{formatPaise(cash.taxInvoiceCollections.netReceivedPaise + cash.cashProfit.unallocatedProjectSettlementsPaise)}</td><td className="py-2.5 text-right tabular-nums">{formatPaise(cash.cashProfit.totalPaidCostsPaise)}</td><td className={`py-2.5 text-right font-semibold tabular-nums ${cash.cashProfit.netCashProfitPaise < 0 ? "text-rose-700" : "text-emerald-700"}`}>{formatPaise(cash.cashProfit.netCashProfitPaise)}</td></tr>)}</tbody></table></div><p className="mt-2 text-[11px] text-slate-500">Shared paid expenses use the saved division allocation percentages.</p></section>}
+        <section className="rounded-xl border border-slate-200 bg-white p-4"><h2 className="text-sm font-bold text-[#0B1F40]">Receivable aging</h2><p className="mt-1 text-xs text-slate-500">Issued invoice balances as of {cashData.outstanding.asOfDate}; current invoices are separated from overdue balances.</p><div className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-3"><Metric label="Total outstanding" amount={cashData.outstanding.totalPaise}/><Metric label="Not yet due" amount={cashData.outstanding.notYetDuePaise}/><Metric label="Overdue" amount={cashData.outstanding.overduePaise}/><Metric label="1–30 days" amount={cashData.outstanding.overdue1To30Paise}/><Metric label="31–60 days" amount={cashData.outstanding.overdue31To60Paise}/><Metric label="61+ days" amount={cashData.outstanding.overdueOver60Paise}/></div></section>
       </div>}
 
       {activeView === "cash" && <CashBankWorkspace division={division} dateRange={dateRange} onMfaRequired={handleMfaRequired} />}
 
       {activeView === "ageing" && <ReceivablesWorkspace division={division} onMfaRequired={handleMfaRequired} />}
 
-      {(activeView === "profitability" || activeView === "customers") && data && <AnalyticsDepthPanels view={activeView} data={data} />}
+      {activeView === "profitability" && cashData && <section className="rounded-xl border border-slate-200 bg-white p-4"><h2 className="text-sm font-bold text-[#0B1F40]">Paid costs &amp; cash profit</h2><p className="mt-1 text-xs text-slate-500">Actual cash adjustments in the selected period. Accrued but unpaid expenses are not included here.</p><div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4"><Metric label="Business expenses paid" amount={cashData.cashProfit.operatingExpensesPaidPaise}/><Metric label="Payroll paid" amount={cashData.cashProfit.payrollPaidPaise}/><Metric label="Contractor payouts" amount={cashData.cashProfit.contractorPaidPaise}/><Metric label="Other paid costs" amount={cashData.cashProfit.otherRelevantPaidCostsPaise}/></div><div className="mt-4 rounded-lg bg-slate-50 p-3 text-xs"><div className="flex justify-between gap-3"><span>Eligible invoice collections</span><strong>{formatPaise(cashData.cashProfit.taxInvoiceReceivedPaise)}</strong></div><div className="mt-1 flex justify-between gap-3"><span>Project settlement receipts</span><strong>{formatPaise(cashData.cashProfit.unallocatedProjectSettlementsPaise)}</strong></div><div className="mt-1 flex justify-between gap-3"><span>Customer refunds</span><strong>−{formatPaise(cashData.cashProfit.customerRefundsPaise)}</strong></div><div className="mt-1 flex justify-between gap-3"><span>Eligible paid costs</span><strong>−{formatPaise(cashData.cashProfit.totalPaidCostsPaise)}</strong></div><div className="mt-2 flex justify-between gap-3 border-t border-slate-200 pt-2 text-sm font-bold"><span>Net cash profit</span><span>{formatPaise(cashData.cashProfit.netCashProfitPaise)}</span></div></div><p className="mt-3 text-[11px] text-slate-500">This is a cash-based management measure. Expense payment dates are not separately stored; expense dates are used where that is the available recorded date.</p></section>}
+      {activeView === "customers" && data && <AnalyticsDepthPanels view="customers" data={data} />}
 
       {activeView === "reports" && <Section83ReportExplorer division={division} onMfaRequired={handleMfaRequired} />}
 
@@ -329,3 +265,5 @@ export default function ReportsPage() {
     </AdminModulePage>
   );
 }
+
+function Metric({ label, amount }: { label: string; amount: number }) { return <div className="rounded-lg bg-slate-50 p-3"><span className="text-[11px] text-slate-500">{label}</span><strong className={`mt-1 block tabular-nums ${amount < 0 ? "text-rose-700" : "text-slate-900"}`}>{formatPaise(amount)}</strong></div>; }

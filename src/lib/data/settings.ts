@@ -37,6 +37,8 @@ function mapSettingsRow(row: Record<string, unknown>): AgencySettingsEntity {
     bankName: row.bank_name ? String(row.bank_name) : "",
     accountNumber: row.account_number ? String(row.account_number) : "",
     ifscCode: row.ifsc_code ? String(row.ifsc_code) : "",
+    bankBranch: row.bank_branch ? String(row.bank_branch) : "",
+    gpayNumber: row.gpay_number ? String(row.gpay_number) : "",
     upiId: row.upi_id ? String(row.upi_id) : "",
     invoicePrefix: String(row.invoice_prefix || "INV"),
     customerPrefix: String(row.customer_prefix || "CUS"),
@@ -106,6 +108,8 @@ export async function updateAgencySettings(
   if (input.bankName !== undefined) patch.bank_name = input.bankName.trim();
   if (input.accountNumber !== undefined) patch.account_number = input.accountNumber.trim();
   if (input.ifscCode !== undefined) patch.ifsc_code = input.ifscCode.trim().toUpperCase();
+  if (input.bankBranch !== undefined) patch.bank_branch = input.bankBranch.trim();
+  if (input.gpayNumber !== undefined) patch.gpay_number = input.gpayNumber.trim();
   if (input.upiId !== undefined) patch.upi_id = input.upiId.trim();
   if (input.invoicePrefix !== undefined) patch.invoice_prefix = input.invoicePrefix.trim();
   if (input.customerPrefix !== undefined) patch.customer_prefix = input.customerPrefix.trim();

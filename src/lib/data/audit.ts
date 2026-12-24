@@ -12,7 +12,7 @@ const auditListSchema = z.object({
   page: z.number().int().min(1).max(100000).optional(), limit: z.number().int().min(1).max(200).optional(),
 });
 export type AuditListOptions = z.infer<typeof auditListSchema>;
-export interface AuditListRow { id: string; actorEmail: string; action: string; entityType: string; createdAt: string }
+export interface AuditListRow { id: string; actorEmail: string; action: string; entityType: string; entityId: string | null; metadata: Record<string, unknown>; createdAt: string }
 
 /** Reads the same authenticated audit source as getAuditLogs, without exposing raw metadata. */
 export async function getAuditLogPage(input: AuditListOptions = {}): Promise<{ logs: AuditListRow[]; total: number; totalPages: number }> {
@@ -26,7 +26,7 @@ export async function getAuditLogPage(input: AuditListOptions = {}): Promise<{ l
   const raw = (options.query || "").trim();
   const search = raw.replace(/[,*()\\"%_]/g, " ").replace(/\s+/g, " ").trim();
   if (raw && !search) return { logs: [], total: 0, totalPages: 1 };
-  let query = supabase.from("audit_logs").select("id, actor_email, action, entity_type, created_at", { count: "exact" }).order("created_at", { ascending: false }).order("id", { ascending: false });
+  let query = supabase.from("audit_logs").select("id, actor_email, action, entity_type, entity_id, metadata, created_at", { count: "exact" }).order("created_at", { ascending: false }).order("id", { ascending: false });
   if (options.entityType && options.entityType !== "ALL") query = query.eq("entity_type", options.entityType);
   if (bounds.from) query = query.gte("created_at", bounds.from);
   if (bounds.toExclusive) query = query.lt("created_at", bounds.toExclusive);
@@ -37,7 +37,7 @@ export async function getAuditLogPage(input: AuditListOptions = {}): Promise<{ l
   const { data, error, count } = await query.range((page - 1) * limit, page * limit - 1);
   if (error) throw new Error(`Failed to fetch audit logs: ${error.message}`);
   const total = count ?? 0;
-  return { logs: (data || []).map((row) => ({ id: String(row.id), actorEmail: String(row.actor_email), action: String(row.action), entityType: String(row.entity_type), createdAt: String(row.created_at) })), total, totalPages: Math.max(1, Math.ceil(total / limit)) };
+  return { logs: (data || []).map((row) => ({ id: String(row.id), actorEmail: String(row.actor_email), action: String(row.action), entityType: String(row.entity_type), entityId: row.entity_id ? String(row.entity_id) : null, metadata: row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata) ? row.metadata as Record<string, unknown> : {}, createdAt: String(row.created_at) })), total, totalPages: Math.max(1, Math.ceil(total / limit)) };
 }
 
 type AuditExportRow = Omit<AuditListRow, "id">;
@@ -45,7 +45,7 @@ export async function getAuditLogsForExport(input: AuditListOptions = {}): Promi
   const first = await getAuditLogPage({ ...input, page: 1, limit: 200 });
   const logs = [...first.logs];
   for (let page = 2; page <= first.totalPages; page += 1) logs.push(...(await getAuditLogPage({ ...input, page, limit: 200 })).logs);
-  return logs.map(({ actorEmail, action, entityType, createdAt }) => ({ actorEmail, action, entityType, createdAt }));
+  return logs.map(({ actorEmail, action, entityType, entityId, metadata, createdAt }) => ({ actorEmail, action, entityType, entityId, metadata, createdAt }));
 }
 
 export interface AuditEntry {

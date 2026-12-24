@@ -486,6 +486,8 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceE
     bankName: String(agRow.bank_name || ""),
     accountNumber: String(agRow.account_number || ""),
     ifscCode: String(agRow.ifsc_code || ""),
+    bankBranch: String(agRow.bank_branch || ""),
+    gpayNumber: String(agRow.gpay_number || ""),
     upiId: String(agRow.upi_id || ""),
     logoPath: agRow.logo_path ? String(agRow.logo_path) : "",
   };
@@ -614,7 +616,16 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceE
       p_actor_id: session.profile.id,
       p_idempotency_key: idempotencyKey,
     } as never)
-    : await rpcSupabase.rpc(parsed.reconcileProjectPayments ? "create_project_reconciled_invoice_atomic" : "create_invoice_with_issued_number_atomic", {
+    : parsed.reconcileProjectPayments
+      ? await rpcSupabase.rpc("create_project_reconciled_invoice_atomic", {
+    p_invoice: invoicePayload,
+    p_items: invoiceItems,
+    p_splits: paymentSplits,
+    p_advance_id: parsed.advanceId || null,
+    p_actor_id: session.profile.id,
+    p_idempotency_key: idempotencyKey,
+  } as never)
+      : await rpcSupabase.rpc("create_invoice_with_issued_number_atomic", {
     p_invoice: invoicePayload,
     p_items: invoiceItems,
     p_splits: paymentSplits,

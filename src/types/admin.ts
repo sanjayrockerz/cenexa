@@ -739,6 +739,8 @@ export interface AgencySettingsEntity {
   bankName?: string;
   accountNumber?: string;
   ifscCode?: string;
+  bankBranch?: string;
+  gpayNumber?: string;
   upiId?: string;
   invoicePrefix: string;
   customerPrefix?: string;

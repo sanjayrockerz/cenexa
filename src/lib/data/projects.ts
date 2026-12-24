@@ -377,14 +377,20 @@ export async function createProject(
   } as never);
   if (error || !projectId) return { success: false, error: error?.message || "Could not create project." };
 
+  const createdProject = await getProjectById(String(projectId));
   await recordAudit({
     action: "CREATE_PROJECT",
     entityType: "PROJECT",
     entityId: String(projectId),
-    metadata: { name: parsed.data.name, agreedValuePaise },
+    metadata: {
+      projectId: String(projectId), projectCode: createdProject?.code || "", projectName: createdProject?.name || parsed.data.name,
+      customerId: parsed.data.customerId, customerName: createdProject?.customerName || "",
+      projectValuePaise: agreedValuePaise, businessDivision: parsed.data.businessDivision,
+      projectManagerName: createdProject?.projectManagerName || "",
+    },
   });
 
-  return { success: true, project: (await getProjectById(String(projectId))) || undefined };
+  return { success: true, project: createdProject || undefined };
 }
 
 export async function updateProjectStatus(

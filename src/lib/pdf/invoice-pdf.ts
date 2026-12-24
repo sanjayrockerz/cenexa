@@ -5,6 +5,7 @@ import { sanitizePdfValue } from "./text";
 import { embedCenexaPdfFonts } from "./fonts";
 
 type InvoicePdfInput = InvoiceEntity & {
+  previewOnly?: boolean;
   projectReference?: string;
   agreementReference?: string;
   advanceRequestSnapshot?: { requestedPaise: number; receivedPaise: number; balancePaise: number; dueDate?: string };
@@ -218,7 +219,7 @@ export async function generateInvoicePdf(raw: InvoicePdfInput, logoBytes?: Uint8
       const metaWidth = bodyRight - metaX;
       const half = metaWidth / 2;
       const metaRows: Array<[string, string]> = [
-        [isAdvance ? "Advance No." : "Invoice No.", isDraft ? "Assigned on issue" : value(invoice.invoiceNumber)],
+        [isAdvance ? "Advance No." : "Invoice No.", invoice.previewOnly ? `${value(invoice.invoiceNumber)} (Expected)` : isDraft ? "Assigned on issue" : value(invoice.invoiceNumber)],
         ["Date", formatDate(invoice.issueDate)],
         ["Place of Supply", supply],
         ["Due Date", formatDate(invoice.dueDate)],

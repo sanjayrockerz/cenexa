@@ -8,6 +8,7 @@ export type DashboardMonthCashMetric = {
   start: string;
   end: string;
   invoiceCollectionsPaise: number;
+  unallocatedProjectSettlementsPaise: number;
   advanceReceiptsPaise: number;
   refundsPaise: number;
   expensesPaidPaise: number;
@@ -102,7 +103,7 @@ export function calculateDashboardCashAnalytics(input: DashboardCashInput, param
     const payroll = monthPayrollPayouts.filter((payout) => payout.engagementType !== "CONTRACT").reduce((sum, payout) => sum + payout.amountPaise, 0);
     const contractor = monthPayrollPayouts.filter((payout) => payout.engagementType === "CONTRACT").reduce((sum, payout) => sum + payout.amountPaise, 0);
     const other = division === "COMBINED" ? input.otherPayouts.filter((payout) => payout.payoutDate >= month.start && payout.payoutDate <= month.end).reduce((sum, payout) => sum + payout.amountPaise, 0) : 0;
-    return { ...month, invoiceCollectionsPaise: collections, advanceReceiptsPaise: advances, refundsPaise: refunds, expensesPaidPaise: expenses, payrollPaidPaise: payroll, contractorPaidPaise: contractor, otherPaidCostsPaise: other, netCashProfitPaise: collections + projectSettlements - refunds - expenses - payroll - contractor - other };
+    return { ...month, invoiceCollectionsPaise: collections, unallocatedProjectSettlementsPaise: projectSettlements, advanceReceiptsPaise: advances, refundsPaise: refunds, expensesPaidPaise: expenses, payrollPaidPaise: payroll, contractorPaidPaise: contractor, otherPaidCostsPaise: other, netCashProfitPaise: collections + projectSettlements - refunds - expenses - payroll - contractor - other };
   });
 
   return {
