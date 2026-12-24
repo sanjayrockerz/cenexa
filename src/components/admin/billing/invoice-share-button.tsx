@@ -25,13 +25,16 @@ interface InvoiceShareButtonProps {
 export function InvoiceShareButton(props: InvoiceShareButtonProps) {
   const [busy, setBusy] = useState(false);
   const [shareUrl, setShareUrl] = useState("");
+  const [sharedMessage, setSharedMessage] = useState("");
   const [fallbackWhatsAppUrl, setFallbackWhatsAppUrl] = useState("");
   const [copied, setCopied] = useState(false);
+  const [copiedMsg, setCopiedMsg] = useState(false);
   const [error, setError] = useState("");
 
   async function handleShare() {
     setError("");
     setCopied(false);
+    setCopiedMsg(false);
     setBusy(true);
     const popup = props.customerPhone ? window.open("about:blank", "_blank") : null;
     try {
@@ -51,6 +54,7 @@ export function InvoiceShareButton(props: InvoiceShareButtonProps) {
         issueDate: props.issueDate,
         shareUrl: url,
       });
+      setSharedMessage(message);
       const whatsappUrl = buildWhatsAppUrl(props.customerPhone, message);
       if (popup && whatsappUrl) {
         popup.opener = null;
@@ -79,6 +83,17 @@ export function InvoiceShareButton(props: InvoiceShareButtonProps) {
     }
   }
 
+  async function copyMessage() {
+    if (!sharedMessage) return;
+    try {
+      await navigator.clipboard.writeText(sharedMessage);
+      setCopiedMsg(true);
+      setError("");
+    } catch {
+      setError("Copy was unavailable in this browser.");
+    }
+  }
+
   return (
     <div className="flex min-w-0 flex-col items-center gap-1">
       <button
@@ -94,8 +109,13 @@ export function InvoiceShareButton(props: InvoiceShareButtonProps) {
       {shareUrl && <div className="flex max-w-full items-center gap-2 text-[11px]">
         <a href={shareUrl} target="_blank" rel="noreferrer" className="max-w-40 truncate text-blue-700 underline" title={shareUrl}>View invoice link</a>
         <button type="button" onClick={copyLink} className="inline-flex items-center gap-1 text-slate-600 hover:text-slate-900" aria-label="Copy secure invoice link">
-          {copied ? <Check size={13} /> : <Copy size={13} />}{copied ? "Copied" : "Copy"}
+          {copied ? <Check size={13} /> : <Copy size={13} />}{copied ? "Copied" : "Copy link"}
         </button>
+        {sharedMessage && (
+          <button type="button" onClick={copyMessage} className="inline-flex items-center gap-1 text-slate-600 hover:text-slate-900" aria-label="Copy WhatsApp message">
+            {copiedMsg ? <Check size={13} /> : <Copy size={13} />}{copiedMsg ? "Message copied" : "Copy message"}
+          </button>
+        )}
         {fallbackWhatsAppUrl && <a href={fallbackWhatsAppUrl} target="_blank" rel="noreferrer" className="font-semibold text-emerald-700">Open WhatsApp</a>}
       </div>}
       {error && <p role="status" className="max-w-56 text-center text-[10px] leading-4 text-rose-700">{error}</p>}
