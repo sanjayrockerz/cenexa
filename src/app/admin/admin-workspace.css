@@ -49,11 +49,11 @@
 @media (max-width: 640px) { .admin-filter-toolbar button, .admin-root .admin-status-badge:is(button, select) { min-height: 44px; } }
 .admin-chart-card { display: flex; min-width: 0; height: 100%; flex-direction: column; gap: var(--space-3); padding: var(--space-5); border: 1px solid var(--admin-line); border-radius: 12px; background: white; box-shadow: 0 2px 8px rgb(15 35 65 / 4%); }
 .admin-dashboard { min-height: 100vh; background: var(--admin-paper); }
-.admin-dashboard-header { position: sticky; z-index: 30; top: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 72px; padding: var(--space-3) var(--space-6); border-bottom: 1px solid var(--admin-line); background: white; }
-.admin-dashboard-header :is(button, select, a) { min-height: 40px; }
+.admin-dashboard-header { position: sticky; z-index: 30; top: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 64px; padding: 12px 24px; border-bottom: 1px solid var(--admin-line); background: white; }
+.admin-dashboard-header :is(button, select, a) { min-height: 38px; }
 .admin-dashboard-divisions { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: var(--space-1); border: 1px solid var(--admin-line); border-radius: 10px; background: white; font-size: 13px; font-weight: 600; }
-.admin-dashboard-content { display: flex; max-width: 1480px; flex-direction: column; gap: var(--space-4); margin-inline: auto; padding: var(--space-6); }
-.admin-dashboard-metric, .admin-dashboard-panel { min-width: 0; padding: var(--space-5); border: 1px solid var(--admin-line); border-radius: 12px; background: white; box-shadow: 0 2px 8px rgb(15 35 65 / 4%); }
+.admin-dashboard-content { display: flex; max-width: 1600px; flex-direction: column; gap: 16px; margin-inline: auto; padding: 20px 24px; }
+.admin-dashboard-metric, .admin-dashboard-panel { min-width: 0; padding: 16px; border: 1px solid var(--admin-line); border-radius: 12px; background: white; box-shadow: 0 1px 4px rgb(15 35 65 / 4%); }
 .admin-dashboard-metric__icon { display: grid; width: 36px; height: 36px; place-items: center; border-radius: 9px; color: var(--stat-ink, var(--admin-blue)); background: var(--stat-surface, var(--admin-blue-soft)); }
 .admin-dashboard-metric[data-tone="mint"] { --stat-ink: var(--admin-green); --stat-surface: var(--admin-green-soft); }
 .admin-dashboard-metric[data-tone="peach"] { --stat-ink: var(--admin-orange); --stat-surface: var(--admin-orange-soft); }
@@ -66,6 +66,7 @@
 .admin-dashboard-metric__trend[data-direction="down"] { color: var(--admin-red); }
 .admin-dashboard-panel__heading { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-4); }
 .admin-dashboard-panel__heading h2 { font-size: 16px; font-weight: 700; letter-spacing: -.02em; }
+.admin-dashboard-panel__heading p:empty { display: none; }
 .admin-root :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="color"]), select) { min-height: 40px; color: var(--admin-ink); font-size: 14px; border-radius: 9px; }
 .admin-root textarea { color: var(--admin-ink); font-size: 14px; border-radius: 9px; }
 .admin-root :is(input, select, textarea):focus-visible, .admin-root :is(button, a):focus-visible { outline: 2px solid var(--admin-blue); outline-offset: 2px; }

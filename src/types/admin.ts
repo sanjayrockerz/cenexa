@@ -433,7 +433,8 @@ export function rupeesToPaise(rupees: number): number {
 
 export function formatPaise(paise: number): string {
   const rupees = paise / 100;
-  return "₹" + rupees.toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  const formatted = Math.abs(rupees).toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  return rupees < 0 ? `-₹${formatted}` : `₹${formatted}`;
 }
 
 // ------------------------------------------------------------------------------
