@@ -1,332 +1,411 @@
-import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
+import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import type { InvoiceEntity } from "@/types/admin";
 import { numberToIndianRupeesWords } from "@/lib/utils/currency";
 import { sanitizePdfValue } from "./text";
+import { embedCenexaPdfFonts } from "./fonts";
 
 type InvoicePdfInput = InvoiceEntity & {
   projectReference?: string;
   agreementReference?: string;
+  advanceRequestSnapshot?: { requestedPaise: number; receivedPaise: number; balancePaise: number; dueDate?: string };
   companySnapshot?: Record<string, unknown>;
   customerSnapshot?: Record<string, unknown>;
 };
 
 const PAGE_W = 595.28;
 const PAGE_H = 841.89;
-const OUTER = 28;
-const NAVY = rgb(23 / 255, 33 / 255, 43 / 255);
-const GREY = rgb(99 / 255, 109 / 255, 121 / 255);
-const RULE = rgb(167 / 255, 176 / 255, 190 / 255);
-const WHITE = rgb(1, 1, 1);
+const MARGIN = 32;
+const INK = rgb(0.08, 0.09, 0.11);
+const MUTED = rgb(0.27, 0.29, 0.32);
+const RULE = rgb(0.67, 0.69, 0.72);
 
-function textValue(value: unknown): string {
-  return String(value ?? "").trim();
-}
-
-function money(paise: number): string {
-  return `Rs. ${(Number(paise || 0) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
+const value = (input: unknown) => String(input ?? "").trim();
+const money = (paise: number) => `₹${(Number(paise || 0) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 function formatDate(raw: string): string {
-  if (!raw) return "";
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw);
-  if (!match) return raw;
-  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
-  return new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }).format(date);
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw || "");
+  if (!match) return raw || "";
+  return new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" })
+    .format(new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))));
 }
 
-function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
-  const words = text.trim().split(/\s+/).filter(Boolean);
+function wrap(text: string, font: PDFFont, size: number, maxWidth: number): string[] {
   const lines: string[] = [];
-  let line = "";
-  for (const word of words) {
-    if (font.widthOfTextAtSize(word, size) > width) {
-      if (line) lines.push(line);
-      let remaining = word;
-      while (font.widthOfTextAtSize(remaining, size) > width) {
-        let splitAt = 1;
-        while (splitAt < remaining.length && font.widthOfTextAtSize(remaining.slice(0, splitAt + 1), size) <= width) splitAt += 1;
-        lines.push(remaining.slice(0, splitAt));
-        remaining = remaining.slice(splitAt);
+  for (const paragraph of text.split(/\r?\n/)) {
+    const words = paragraph.trim().split(/\s+/).filter(Boolean);
+    let line = "";
+    for (const word of words) {
+      if (font.widthOfTextAtSize(word, size) > maxWidth) {
+        if (line) lines.push(line);
+        line = "";
+        let part = "";
+        for (const character of word) {
+          if (part && font.widthOfTextAtSize(part + character, size) > maxWidth) {
+            lines.push(part);
+            part = character;
+          } else part += character;
+        }
+        line = part;
+        continue;
       }
-      line = remaining;
-      continue;
+      const next = line ? `${line} ${word}` : word;
+      if (font.widthOfTextAtSize(next, size) <= maxWidth) line = next;
+      else { if (line) lines.push(line); line = word; }
     }
-    const candidate = line ? `${line} ${word}` : word;
-    if (font.widthOfTextAtSize(candidate, size) <= width) line = candidate;
-    else { if (line) lines.push(line); line = word; }
+    if (line) lines.push(line);
+    if (!words.length && paragraph === "") lines.push("");
   }
-  if (line) lines.push(line);
   return lines.length ? lines : [""];
 }
 
-function drawCell(page: PDFPage, x: number, top: number, width: number, height: number, font: PDFFont, size: number, text: string, options: { bold?: boolean; color?: typeof NAVY; align?: "left" | "center" | "right"; padding?: number } = {}) {
-  const pad = options.padding ?? 7;
-  const lines = wrap(text, font, size, Math.max(2, width - pad * 2));
-  const lineHeight = size + 2.5;
-  const blockHeight = lines.length * lineHeight;
-  const start = top - Math.max(pad + size, (height - blockHeight) / 2 + size);
-  lines.forEach((line, index) => {
-    const lineWidth = font.widthOfTextAtSize(line, size);
-    const drawX = options.align === "right" ? x + width - pad - lineWidth : options.align === "center" ? x + (width - lineWidth) / 2 : x + pad;
-    page.drawText(line, { x: drawX, y: start - index * lineHeight, size, font, color: options.color ?? NAVY, maxWidth: width - pad * 2 });
-  });
+function hline(page: PDFPage, x1: number, x2: number, y: number, thickness = 0.5) {
+  page.drawLine({ start: { x: x1, y }, end: { x: x2, y }, thickness, color: RULE });
 }
 
-function rect(page: PDFPage, x: number, top: number, width: number, height: number, fill?: typeof NAVY, border = RULE) {
-  page.drawRectangle({ x, y: top - height, width, height, ...(fill ? { color: fill } : {}), borderColor: border, borderWidth: 0.55 });
+function vline(page: PDFPage, x: number, y1: number, y2: number, thickness = 0.5) {
+  page.drawLine({ start: { x, y: y1 }, end: { x, y: y2 }, thickness, color: RULE });
+}
+
+function drawWrapped(page: PDFPage, lines: string[], x: number, top: number, font: PDFFont, size: number, leading: number, color = INK, maxWidth?: number) {
+  lines.forEach((line, index) => page.drawText(line, {
+    x,
+    y: top - size - index * leading,
+    size,
+    font,
+    color,
+    ...(maxWidth ? { maxWidth } : {}),
+  }));
 }
 
 function stateNameFromGstin(gstin: string): string {
-  const code = gstin.slice(0, 2);
   const states: Record<string, string> = {
     "01": "Jammu and Kashmir", "02": "Himachal Pradesh", "03": "Punjab", "04": "Chandigarh", "05": "Uttarakhand", "06": "Haryana", "07": "Delhi", "08": "Rajasthan", "09": "Uttar Pradesh", "10": "Bihar", "11": "Sikkim", "12": "Arunachal Pradesh", "13": "Nagaland", "14": "Manipur", "15": "Mizoram", "16": "Tripura", "17": "Meghalaya", "18": "Assam", "19": "West Bengal", "20": "Jharkhand", "21": "Odisha", "22": "Chhattisgarh", "23": "Madhya Pradesh", "24": "Gujarat", "26": "Dadra and Nagar Haveli and Daman and Diu", "27": "Maharashtra", "29": "Karnataka", "30": "Goa", "31": "Lakshadweep", "32": "Kerala", "33": "Tamil Nadu", "34": "Puducherry", "35": "Andaman and Nicobar Islands", "36": "Telangana", "37": "Andhra Pradesh", "38": "Ladakh",
   };
+  const code = gstin.slice(0, 2);
   return states[code] ? `${code} - ${states[code]}` : "";
 }
 
-export async function generateInvoicePdf(raw: InvoicePdfInput, logoBytes?: Uint8Array): Promise<Uint8Array> {
-  const invoice = sanitizePdfValue(raw) as InvoicePdfInput;
-  if (!logoBytes?.length) throw new Error("The approved Cenexa logo is required to render an invoice.");
-  const pdf = await PDFDocument.create();
-  const regular = await pdf.embedFont(StandardFonts.Helvetica);
-  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-  const logo = await pdf.embedPng(logoBytes);
-  const logoScale = Math.min(150 / logo.width, 48 / logo.height);
-  const logoWidth = logo.width * logoScale;
-  const logoHeight = logo.height * logoScale;
+function tableWidths(width: number) {
+  return [0.045, 0.58, 0.14, 0.075, 0.16].map((fraction) => width * fraction);
+}
 
+export async function generateInvoicePdf(raw: InvoicePdfInput, logoBytes?: Uint8Array): Promise<Uint8Array> {
+  const invoice = sanitizePdfValue(raw, true) as InvoicePdfInput;
+  if (!logoBytes?.length) throw new Error("The approved Cenexa symbol is required to render an invoice.");
+
+  const pdf = await PDFDocument.create();
+  const { regular, bold } = await embedCenexaPdfFonts(pdf);
+  const logo = await pdf.embedPng(logoBytes);
   const company = invoice.companySnapshot ?? {};
   const customer = invoice.customerSnapshot ?? {};
-  const companyName = textValue(company.legalName || company.companyName);
-  const customerName = textValue(customer.companyName || invoice.customerName);
-  if (!companyName || !customerName) throw new Error("Invoice company and customer snapshots are required.");
-  const address = textValue(company.address);
-  const customerAddress = textValue(customer.billingAddress);
-  const gstin = textValue(customer.gstin || invoice.customerGstin);
-  const supply = stateNameFromGstin(gstin);
+  const companyName = value(company.legalName || company.companyName);
+  const customerName = value(customer.companyName || invoice.customerName);
+  if (!companyName || !customerName) throw new Error("Verified company and customer names are required to render an invoice.");
+
+  const left = MARGIN;
+  const right = PAGE_W - MARGIN;
+  const docWidth = right - left;
+  const bodyLeft = left + 1;
+  const bodyRight = right - 1;
+  const bodyWidth = bodyRight - bodyLeft;
+  const title = invoice.invoiceType === "ADVANCE_INVOICE" ? "ADVANCE INVOICE" : "TAX INVOICE";
   const isDraft = invoice.status === "DRAFT";
-  const title = invoice.invoiceType === "ADVANCE_INVOICE" ? "ADVANCE INVOICE" : isDraft ? "DRAFT TAX INVOICE" : "TAX INVOICE";
-  const x = OUTER;
-  const width = PAGE_W - OUTER * 2;
-  const right = x + width;
-  const companyW = 310;
-  const metaW = width - companyW;
-  const col = [26, 282, 85, 42, 90];
-  const tableBottom = 150;
-  const pages: PDFPage[] = [];
-  const brandName = textValue(company?.companyName) || "Cenexa Systems";
+  const customerGstin = value(customer.gstin || invoice.customerGstin);
+  const supply = stateNameFromGstin(customerGstin);
+  const items = invoice.items || [];
+  const columns = tableWidths(bodyWidth);
 
-  const drawOuter = (page: PDFPage) => {
-    page.drawRectangle({ x: OUTER - 5, y: 14, width: PAGE_W - (OUTER - 5) * 2, height: PAGE_H - 28, borderColor: rgb(0.91, 0.92, 0.94), borderWidth: 6 });
-    page.drawRectangle({ x, y: 28, width, height: PAGE_H - 56, borderColor: RULE, borderWidth: 0.65 });
-  };
-  const drawFooter = (page: PDFPage, pageNumber: number, totalPages: number) => {
-    page.drawLine({ start: { x: x + 8, y: 48 }, end: { x: right - 8, y: 48 }, color: RULE, thickness: 0.45 });
-    page.drawText(`Page ${pageNumber} / ${totalPages}`, { x: x + 8, y: 34, size: 7.2, font: regular, color: GREY });
-    page.drawText(brandName.toUpperCase(), { x: right - 128, y: 34, size: 6.5, font: bold, color: GREY, maxWidth: 118 });
-  };
-  const drawTop = (page: PDFPage, continued: boolean) => {
-    const top = PAGE_H - 38;
-    const titleH = 27;
-    rect(page, x + 7, top, width - 14, titleH, WHITE);
-    const label = continued ? `${title} - CONTINUED` : title;
-    const titleSize = 12;
-    page.drawText(label, { x: x + 7 + (width - 14 - bold.widthOfTextAtSize(label, titleSize)) / 2, y: top - 18, size: titleSize, font: bold, color: NAVY });
-    page.drawText("ORIGINAL FOR RECIPIENT", { x: right - 115, y: top - 17, size: 6.8, font: regular, color: GREY });
-    const blockTop = top - titleH;
-    const headerH = continued ? 54 : 116;
-    rect(page, x + 7, blockTop, companyW, headerH, WHITE);
-    rect(page, x + 7 + companyW, blockTop, metaW - 14, headerH, WHITE);
-    if (!continued) {
-      page.drawImage(logo, { x: x + 16, y: blockTop - 13 - logoHeight, width: logoWidth, height: logoHeight });
-      let cy = blockTop - 15;
-      const tx = x + 16;
-      const textX = tx + logoWidth + 10;
-      const textW = companyW - logoWidth - 36;
-      const companyLines = [companyName, textValue(company.gstin) ? `GSTIN: ${textValue(company.gstin)}` : "", address, textValue(company.phone) ? `Mobile: ${textValue(company.phone)}` : "", textValue(company.email) ? `Email: ${textValue(company.email)}` : ""].filter(Boolean);
-      companyLines.forEach((line, index) => {
-        const size = index === 0 ? 11.5 : 7.5;
-        const lines = wrap(line, index === 0 ? bold : regular, size, textW);
-        lines.forEach((part) => {
-          if (cy > blockTop - headerH + 4) {
-            page.drawText(part, { x: textX, y: cy - size, size, font: index === 0 ? bold : regular, color: index === 0 ? NAVY : GREY, maxWidth: textW });
-            cy -= size + 3;
-          }
-        });
-      });
-    } else {
-      drawCell(page, x + 16, blockTop - 1, companyW - 18, headerH - 2, bold, 8, `${companyName}  |  ${invoice.invoiceNumber}`, { color: NAVY });
-    }
-    if (!continued) {
-      const mx = x + 7 + companyW;
-      const mw = metaW - 14;
-      const split = mw / 2;
-      const rows: [string, string][] = [["Invoice #", invoice.invoiceNumber], ["Invoice Date", formatDate(invoice.issueDate)], ["Place of Supply", supply], ["Payment Status", invoice.balancePaise <= 0 ? "PAID" : invoice.paidPaise > 0 ? "PARTIALLY PAID" : "UNPAID"]];
-      rows.forEach(([label, value], index) => {
-        const row = Math.floor(index / 2);
-        const column = index % 2;
-        const cx = mx + column * split;
-        const cy = blockTop - row * (headerH / 2);
-        if (column === 1) page.drawLine({ start: { x: cx, y: cy }, end: { x: cx, y: cy - headerH / 2 }, thickness: 0.45, color: RULE });
-        if (row === 1) page.drawLine({ start: { x: mx, y: cy }, end: { x: mx + mw, y: cy }, thickness: 0.45, color: RULE });
-        drawCell(page, cx, cy, split, headerH / 2, regular, 7.2, `${label}: ${value}`, { bold: true, padding: 6 });
-      });
-    }
-    const customerTop = blockTop - headerH;
-    const customerH = 70;
-    rect(page, x + 7, customerTop, companyW, customerH, WHITE);
-    rect(page, x + 7 + companyW, customerTop, metaW - 14, customerH, WHITE);
-    if (!continued) {
-      let cy = customerTop - 8;
-      page.drawText("CUSTOMER DETAILS", { x: x + 16, y: cy - 7, size: 7.2, font: bold, color: NAVY }); cy -= 17;
-      page.drawText(customerName, { x: x + 16, y: cy - 10, size: 9.3, font: bold, color: NAVY }); cy -= 13;
-      const detail = [textValue(customer.contactPerson), customerAddress, textValue(customer.phone) ? `Mobile: ${textValue(customer.phone)}` : "", gstin ? `GSTIN: ${gstin}` : ""].filter(Boolean).join(" | ");
-      const lines = wrap(detail, regular, 7, companyW - 30).slice(0, 4);
-      for (const line of lines) { page.drawText(line, { x: x + 16, y: cy - 7, size: 7, font: regular, color: GREY }); cy -= 9; }
-    } else drawCell(page, x + 16, customerTop - 1, companyW - 18, customerH - 2, regular, 7.5, `${customerName} | ${invoice.invoiceNumber}`, { color: GREY });
-    const tableTop = customerTop - customerH;
-    const headerHeight = 23;
-    const tx = x + 7;
-    const tableW = width - 14;
-    rect(page, tx, tableTop, tableW, headerHeight, WHITE);
-    const labels = ["#", "Service Description", "Rate", "Qty", "Amount"];
-    let cx = tx;
-    labels.forEach((label, i) => {
-      const w = col[i];
-      drawCell(page, cx, tableTop, w, headerHeight, bold, 7.3, label, { align: i === 0 || i === 3 ? "center" : i > 1 ? "right" : "left", color: NAVY, padding: 5 });
-      if (i > 0) page.drawLine({ start: { x: cx, y: tableTop }, end: { x: cx, y: tableTop - headerHeight }, thickness: 0.4, color: RULE });
-      cx += w;
-    });
-    return { y: tableTop - headerHeight, tableX: tx, tableW, col, headerHeight };
-  };
+  const bankFields = [
+    value(company.bankAccountHolder) ? ["Account Name", value(company.bankAccountHolder)] : null,
+    value(company.bankName) ? ["Bank", value(company.bankName)] : null,
+    value(company.accountNumber) ? ["Account Number", value(company.accountNumber)] : null,
+    value(company.ifscCode) ? ["IFSC", value(company.ifscCode)] : null,
+    value(company.bankBranch) ? ["Branch", value(company.bankBranch)] : null,
+    value(company.gpayNumber) ? ["GPay", value(company.gpayNumber)] : null,
+    value(company.upiId) ? ["UPI ID", value(company.upiId)] : null,
+  ].filter((row): row is [string, string] => Boolean(row));
+  const completeBank = bankFields.some(([label]) => label === "Account Name") &&
+    bankFields.some(([label]) => label === "Bank") && bankFields.some(([label]) => label === "Account Number") &&
+    bankFields.some(([label]) => label === "IFSC");
+  const verifiedBankRows = completeBank ? bankFields : bankFields.filter(([label]) => label === "GPay" || label === "UPI ID");
+  const showBank = verifiedBankRows.length > 0;
 
-  let page = pdf.addPage([PAGE_W, PAGE_H]); pages.push(page); drawOuter(page);
-  let table = drawTop(page, false);
-  let serviceTableStartY = table.y;
-  const bodyBottom = tableBottom;
-  const items = invoice.items ?? [];
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i];
-    const desc = textValue(item.description);
-    const itemDiscount = Number(item.discountPaise || 0);
-    const description = itemDiscount > 0 ? `${desc} (discount ${money(itemDiscount)})` : desc;
-    const lines = wrap(description, regular, 7.8, table.col[1] - 14);
-    let rowHeight = Math.max(27, lines.length * 10 + 12);
-    if (rowHeight > PAGE_H - 2 * OUTER - 130) rowHeight = PAGE_H - 2 * OUTER - 130;
-    if (table.y - rowHeight < bodyBottom) {
-      page = pdf.addPage([PAGE_W, PAGE_H]); pages.push(page); drawOuter(page); table = drawTop(page, true); serviceTableStartY = table.y;
-    }
-    const rowTop = table.y;
-    page.drawRectangle({ x: table.tableX, y: rowTop - rowHeight, width: table.tableW, height: rowHeight, borderColor: RULE, borderWidth: 0.45 });
-    let cx = table.tableX;
-    for (let j = 0; j < table.col.length - 1; j++) { cx += table.col[j]; page.drawLine({ start: { x: cx, y: rowTop }, end: { x: cx, y: rowTop - rowHeight }, thickness: 0.4, color: RULE }); }
-    let colX = table.tableX;
-    drawCell(page, colX, rowTop, table.col[0], rowHeight, regular, 7.5, String(i + 1), { align: "center", padding: 4 }); colX += table.col[0];
-    const descLines = wrap(description, regular, 7.8, table.col[1] - 14);
-    descLines.forEach((line, index) => page.drawText(line, { x: colX + 7, y: rowTop - 12 - index * 10, size: 7.8, font: regular, color: NAVY, maxWidth: table.col[1] - 14 }));
-    colX += table.col[1];
-    drawCell(page, colX, rowTop, table.col[2], rowHeight, regular, 7.1, money(item.ratePaise), { align: "right", padding: 5 }); colX += table.col[2];
-    drawCell(page, colX, rowTop, table.col[3], rowHeight, regular, 7.1, String(item.quantity), { align: "center", padding: 4 }); colX += table.col[3];
-    drawCell(page, colX, rowTop, table.col[4], rowHeight, bold, 7.1, money(item.amountPaise), { align: "right", padding: 5 });
-    table.y -= rowHeight;
-  }
-
-  // Keep the totals, amount in words, payment information, bank details and signatory together.
-  const discount = Number(invoice.discountPaise || 0);
-  const taxable = Math.max(0, Number(invoice.subtotalPaise || 0) - discount);
-  const totalRows: [string, string, boolean?][] = [
-    ["Total Services / Qty", `${items.length} / ${items.reduce((n, it) => n + Number(it.quantity || 0), 0)}`],
-    ["Subtotal", money(invoice.subtotalPaise)],
+  const totals: Array<{ label: string; amount: string; emphasis?: "total" | "balance"; separator?: boolean }> = [
+    { label: "Subtotal", amount: money(invoice.subtotalPaise) },
   ];
-  if (discount > 0) totalRows.push(["Discount", `- ${money(discount)}`]);
+  if (invoice.discountPaise > 0) totals.push({ label: "Discount", amount: `-${money(invoice.discountPaise)}` });
   if (invoice.gstEnabled) {
-    totalRows.push(["Taxable Value", money(taxable)]);
-    if (invoice.gstType === "INTER_STATE") totalRows.push([`IGST (${invoice.gstRatePercent ?? 18}%)`, money(invoice.igstPaise || 0)]);
+    totals.push({ label: "Taxable amount", amount: money(Math.max(0, invoice.subtotalPaise - invoice.discountPaise)) });
+    if (invoice.gstType === "INTER_STATE") totals.push({ label: `IGST (${invoice.gstRatePercent ?? 18}%)`, amount: money(invoice.igstPaise) });
     else {
-      totalRows.push([`CGST (${((invoice.gstRatePercent ?? 18) / 2).toFixed(1)}%)`, money(invoice.cgstPaise || 0)]);
-      totalRows.push([`SGST (${((invoice.gstRatePercent ?? 18) / 2).toFixed(1)}%)`, money(invoice.sgstPaise || 0)]);
+      totals.push({ label: `CGST (${((invoice.gstRatePercent ?? 18) / 2).toFixed(1)}%)`, amount: money(invoice.cgstPaise) });
+      totals.push({ label: `SGST (${((invoice.gstRatePercent ?? 18) / 2).toFixed(1)}%)`, amount: money(invoice.sgstPaise) });
     }
   }
-  totalRows.push(["Total", money(invoice.totalPaise), true]);
-  const paid = Math.max(0, Number(invoice.paidPaise || 0));
-  const advanceApplied = Math.max(0, Number(invoice.advanceAppliedPaise || 0));
-  if (advanceApplied > 0) totalRows.push(["Advance applied", money(advanceApplied)]);
-  totalRows.push(["Amount received", money(paid)]);
-  totalRows.push(["Outstanding", money(Math.max(0, Number(invoice.balancePaise || 0))), true]);
-  const bankLines = [
-    textValue(company.bankAccountHolder) ? `Account Name: ${textValue(company.bankAccountHolder)}` : "",
-    textValue(company.bankName) ? `Bank: ${textValue(company.bankName)}` : "",
-    textValue(company.accountNumber) ? `Account Number: ${textValue(company.accountNumber)}` : "",
-    textValue(company.ifscCode) ? `IFSC Code: ${textValue(company.ifscCode)}` : "",
-    textValue(company.upiId) ? `UPI ID: ${textValue(company.upiId)}` : "",
-  ].filter(Boolean);
-  const detailsHeight = (111 + (bankLines.length > 0 ? 81 : 0)) + totalRows.length * 14;
-  if (table.y - detailsHeight < 75) { page = pdf.addPage([PAGE_W, PAGE_H]); pages.push(page); drawOuter(page); table = drawTop(page, true); serviceTableStartY = table.y; }
-  const minServiceBodyHeight = 150;
-  const currentServiceBodyHeight = serviceTableStartY - table.y;
-  if (currentServiceBodyHeight < minServiceBodyHeight && table.y - minServiceBodyHeight > detailsHeight + 75) {
-    const emptyHeight = minServiceBodyHeight - currentServiceBodyHeight;
-    const tableX = table.tableX;
-    page.drawRectangle({ x: tableX, y: table.y - emptyHeight, width: table.tableW, height: emptyHeight, borderColor: RULE, borderWidth: 0.45 });
-    let lineX = tableX;
-    for (let index = 0; index < table.col.length - 1; index++) { lineX += table.col[index]; page.drawLine({ start: { x: lineX, y: table.y }, end: { x: lineX, y: table.y - emptyHeight }, thickness: 0.4, color: RULE }); }
-    table.y -= emptyHeight;
-  }
-  let y = table.y - 7;
-  const totalTop = y;
-  const summaryWidth = 218;
-  const summaryX = right - 7 - summaryWidth;
-  const sumHeight = totalRows.length * 14 + 5;
-  rect(page, table.tableX, totalTop, table.tableW, sumHeight, WHITE);
-  const leftY = totalTop - 15;
-  page.drawText(`Total Services / Qty: ${items.length} / ${items.reduce((n, it) => n + Number(it.quantity || 0), 0)}`, { x: table.tableX + 8, y: leftY, size: 7.3, font: regular, color: GREY });
-  let sy = totalTop - 14;
-  totalRows.slice(1).forEach(([label, value, isTotal]) => {
-    const font = isTotal ? bold : regular;
-    const size = isTotal ? 9.5 : 7.4;
-    page.drawText(label, { x: summaryX + 5, y: sy - size, size, font, color: isTotal ? NAVY : GREY });
-    const amountWidth = font.widthOfTextAtSize(value, size);
-    page.drawText(value, { x: table.tableX + table.tableW - amountWidth - 7, y: sy - size, size, font, color: NAVY });
-    sy -= isTotal ? 18 : 14;
-  });
-  y = totalTop - sumHeight;
+  totals.push({ label: "Invoice total", amount: money(invoice.totalPaise), emphasis: "total", separator: true });
+  if ((invoice.advanceAppliedPaise || 0) > 0) totals.push({ label: "Advance adjustment", amount: money(invoice.advanceAppliedPaise || 0) });
+  totals.push({ label: "Amount received", amount: money(invoice.paidPaise) });
+  totals.push({ label: "Balance due", amount: money(invoice.balancePaise), emphasis: "balance", separator: true });
 
-  const wordsHeight = 31;
-  rect(page, table.tableX, y, table.tableW, wordsHeight, WHITE);
-  const words = `INR ${numberToIndianRupeesWords(invoice.totalPaise / 100)}`;
-  drawCell(page, table.tableX, y, table.tableW, wordsHeight, regular, 7.2, `Total amount (in words): ${words}`, { color: NAVY });
+  const terms = value(invoice.termsAndConditions || invoice.paymentTerms || invoice.notes);
+  const termsWidth = bodyWidth * 0.41 - 18;
+  const termLines = terms ? wrap(terms, regular, 8, termsWidth) : [];
+  const pageList: PDFPage[] = [];
+  const frame = (page: PDFPage) => page.drawRectangle({ x: left, y: 43, width: docWidth, height: PAGE_H - 75, borderColor: RULE, borderWidth: 0.65 });
+  const footer = (page: PDFPage, pageNumber: number, totalPages: number) => {
+    page.drawText(`Page ${pageNumber} of ${totalPages}`, { x: left, y: 25, size: 7, font: regular, color: MUTED });
+    const brand = companyName.toUpperCase();
+    page.drawText(brand, { x: right - bold.widthOfTextAtSize(brand, 7), y: 25, size: 7, font: bold, color: MUTED });
+  };
+
+  const drawHeading = (page: PDFPage, continued: boolean) => {
+    frame(page);
+    let top = PAGE_H - 38;
+    const titleHeight = 27;
+    const titleText = continued ? `${title} - CONTINUED` : title;
+    const titleSize = 14;
+    page.drawText(titleText, { x: left + (docWidth - bold.widthOfTextAtSize(titleText, titleSize)) / 2, y: top - 19, size: titleSize, font: bold, color: INK });
+    if (!continued && isDraft) {
+      const previewLabel = "UNISSUED PREVIEW";
+      page.drawText(previewLabel, { x: right - 10 - regular.widthOfTextAtSize(previewLabel, 7), y: top - 18, size: 7, font: regular, color: MUTED });
+    }
+    top -= titleHeight;
+    hline(page, bodyLeft, bodyRight, top);
+
+    if (continued) {
+      const compactHeight = 31;
+      page.drawText(companyName, { x: bodyLeft + 10, y: top - 18, size: 9.5, font: bold, color: INK, maxWidth: bodyWidth * 0.55 - 20 });
+      page.drawText(`Invoice ${isDraft ? "Preview" : value(invoice.invoiceNumber)}`, { x: bodyLeft + bodyWidth * 0.6 + 10, y: top - 18, size: 8.5, font: regular, color: INK, maxWidth: bodyWidth * 0.4 - 20 });
+      top -= compactHeight;
+      hline(page, bodyLeft, bodyRight, top);
+      const referenceHeight = 25;
+      page.drawText(`Customer: ${customerName}`, { x: bodyLeft + 10, y: top - 16, size: 8.5, font: bold, color: INK, maxWidth: bodyWidth - 20 });
+      top -= referenceHeight;
+      hline(page, bodyLeft, bodyRight, top);
+    } else {
+      const headerHeight = 106;
+      const splitX = bodyLeft + bodyWidth * 0.6;
+      const iconMaxWidth = 84;
+      const iconMaxHeight = 88;
+      const scale = Math.min(iconMaxWidth / logo.width, iconMaxHeight / logo.height);
+      const iconWidth = logo.width * scale;
+      const iconHeight = logo.height * scale;
+      const iconX = bodyLeft + 10;
+      const iconY = top - (headerHeight + iconHeight) / 2;
+      page.drawImage(logo, { x: iconX, y: iconY, width: iconWidth, height: iconHeight });
+
+      const companyX = iconX + iconWidth + 13;
+      const companyWidth = splitX - companyX - 9;
+      let companyTop = top - 10;
+      const companyDetails: Array<{ text: string; size: number; font: PDFFont; color: typeof INK }> = [
+        { text: companyName, size: 13.5, font: bold, color: INK },
+        ...(value(company.gstin) ? [{ text: `GSTIN: ${value(company.gstin)}`, size: 8.8, font: regular, color: INK }] : []),
+        ...(value(company.address) ? [{ text: value(company.address), size: 8.8, font: regular, color: INK }] : []),
+        ...(value(company.phone) ? [{ text: `Mobile: ${value(company.phone)}`, size: 8.8, font: regular, color: INK }] : []),
+        ...(value(company.email) ? [{ text: value(company.email), size: 8.8, font: regular, color: INK }] : []),
+      ];
+      for (const detail of companyDetails) {
+        const lines = wrap(detail.text, detail.font, detail.size, companyWidth);
+        drawWrapped(page, lines, companyX, companyTop, detail.font, detail.size, detail.size + 2, detail.color, companyWidth);
+        companyTop -= lines.length * (detail.size + 2) + 2;
+      }
+
+      vline(page, splitX, top, top - headerHeight);
+      const metaX = splitX;
+      const metaWidth = bodyRight - metaX;
+      const half = metaWidth / 2;
+      const metaRows: Array<[string, string]> = [
+        ["Invoice No.", isDraft ? "Assigned on issue" : value(invoice.invoiceNumber)],
+        ["Date", formatDate(invoice.issueDate)],
+        ["Place of Supply", supply],
+        ["Due Date", formatDate(invoice.dueDate)],
+      ];
+      vline(page, metaX + half, top, top - headerHeight);
+      hline(page, metaX, bodyRight, top - headerHeight / 2);
+      metaRows.forEach(([label, content], index) => {
+        const row = Math.floor(index / 2);
+        const col = index % 2;
+        const cellX = metaX + col * half;
+        const cellTop = top - row * headerHeight / 2;
+        page.drawText(label, { x: cellX + 8, y: cellTop - 17, size: 8, font: regular, color: MUTED, maxWidth: half - 16 });
+        drawWrapped(page, wrap(content, bold, 9.3, half - 16).slice(0, 3), cellX + 8, cellTop - 24, bold, 9.3, 11, INK, half - 16);
+      });
+      top -= headerHeight;
+      hline(page, bodyLeft, bodyRight, top);
+
+      const addressLines = value(customer.billingAddress) ? wrap(value(customer.billingAddress), regular, 8.5, bodyWidth - 20) : [];
+      const customerRows = [
+        ...(addressLines.length ? [{ label: "Address", lines: addressLines }] : []),
+        ...(value(customer.phone) ? [{ label: "Mobile", lines: wrap(value(customer.phone), regular, 8.5, bodyWidth - 64) }] : []),
+        ...(value(customer.email) ? [{ label: "Email", lines: wrap(value(customer.email), regular, 8.5, bodyWidth - 64) }] : []),
+        ...(customerGstin ? [{ label: "GSTIN", lines: wrap(customerGstin, regular, 8.5, bodyWidth - 64) }] : []),
+      ];
+      const rowHeight = customerRows.reduce((height, row) => height + Math.max(13, row.lines.length * 10 + 3), 0);
+      const customerHeight = 47 + rowHeight;
+      page.drawText("Customer Details", { x: bodyLeft + 10, y: top - 15, size: 8.5, font: bold, color: INK });
+      page.drawText(customerName, { x: bodyLeft + 10, y: top - 31, size: 11, font: bold, color: INK, maxWidth: bodyWidth - 20 });
+      let customerY = top - 46;
+      for (const row of customerRows) {
+        const labelWidth = 42;
+        page.drawText(`${row.label}:`, { x: bodyLeft + 10, y: customerY - 8.5, size: 8.5, font: bold, color: INK, maxWidth: labelWidth });
+        drawWrapped(page, row.lines, bodyLeft + 10 + labelWidth, customerY, regular, 8.5, 10, INK, bodyWidth - labelWidth - 20);
+        customerY -= Math.max(13, row.lines.length * 10 + 3);
+      }
+      top -= customerHeight;
+      hline(page, bodyLeft, bodyRight, top);
+    }
+
+    const tableTop = top;
+    const tableHeaderHeight = 25;
+    const tableBottomHeader = tableTop - tableHeaderHeight;
+    let colX = bodyLeft;
+    vline(page, bodyLeft, tableTop, tableBottomHeader);
+    const headers = ["#", "Service Description", "Rate", "Qty", "Amount"];
+    headers.forEach((header, index) => {
+      const align = index === 0 || index === 3 ? "center" : index > 1 ? "right" : "left";
+      const size = 8.5;
+      const textWidth = bold.widthOfTextAtSize(header, size);
+      const tx = align === "center" ? colX + (columns[index] - textWidth) / 2 : align === "right" ? colX + columns[index] - 8 - textWidth : colX + 8;
+      page.drawText(header, { x: tx, y: tableTop - 16, size, font: bold, color: INK });
+      colX += columns[index];
+      if (index < columns.length - 1) vline(page, colX, tableTop, tableBottomHeader);
+    });
+    hline(page, bodyLeft, bodyRight, tableBottomHeader);
+    vline(page, bodyRight, tableTop, tableBottomHeader);
+    return { y: tableBottomHeader, tableTop, tableBottomHeader };
+  };
+
+  let page = pdf.addPage([PAGE_W, PAGE_H]);
+  pageList.push(page);
+  let table = drawHeading(page, false);
+  let pageBodyStart = table.y;
+  const rowHeights: number[] = [];
+  const descriptions = items.map((item) => {
+    const desc = value(item.description);
+    const discountText = Number(item.discountPaise || 0) > 0 ? ` (line discount ${money(item.discountPaise || 0)})` : "";
+    const lines = wrap(`${desc}${discountText}`, regular, 8.4, columns[1] - 16);
+    const height = Math.max(27, lines.length * 10.5 + 13);
+    rowHeights.push(height);
+    return lines;
+  });
+
+  const countText = `Total Services / Qty: ${items.length} / ${items.reduce((sum, item) => sum + Number(item.quantity || 0), 0)}`;
+  const summaryHeight = 27 + totals.reduce((height, row) => height + (row.emphasis ? 18 : 15), 0);
+  const amountInWords = numberToIndianRupeesWords(invoice.totalPaise / 100)
+    .replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
+  const words = `Amount in words: INR ${amountInWords}`;
+  const wordsLines = wrap(words, regular, 8.4, bodyWidth - 20);
+  const wordsHeight = Math.max(31, wordsLines.length * 10 + 14);
+  const bankHeight = showBank ? Math.max(68, 30 + verifiedBankRows.length * 11) : 0;
+  const paymentHeight = Math.max(55, 34 + termLines.length * 9);
+  const finalBlockHeight = 20 + summaryHeight + wordsHeight + bankHeight + paymentHeight + 2;
+  const contentFloor = 43 + finalBlockHeight;
+
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index];
+    const rowHeight = rowHeights[index];
+    const isLastItem = index === items.length - 1;
+    const reserve = isLastItem ? finalBlockHeight : Math.max(54, rowHeights[index + 1] || 0);
+    if (table.y - rowHeight < 43 + reserve) {
+      page = pdf.addPage([PAGE_W, PAGE_H]);
+      pageList.push(page);
+      table = drawHeading(page, true);
+      pageBodyStart = table.y;
+    }
+    const top = table.y;
+    const bottom = top - rowHeight;
+    let x = bodyLeft;
+    const cellTexts = [String(index + 1), "", money(item.ratePaise), String(item.quantity), money(item.amountPaise)];
+    for (let col = 0; col < columns.length; col += 1) {
+      if (col === 1) drawWrapped(page, descriptions[index], x + 8, top - 7, regular, 8.4, 10.5, INK, columns[col] - 16);
+      else {
+        const size = 8.4;
+        const textWidth = regular.widthOfTextAtSize(cellTexts[col], size);
+        const tx = col === 0 ? x + (columns[col] - textWidth) / 2 : col === 3 ? x + (columns[col] - textWidth) / 2 : x + columns[col] - 8 - textWidth;
+        page.drawText(cellTexts[col], { x: tx, y: top - (rowHeight + size) / 2, size, font: regular, color: INK });
+      }
+      x += columns[col];
+      if (col < columns.length - 1) vline(page, x, top, bottom);
+    }
+    hline(page, bodyLeft, bodyRight, bottom);
+    table.y = bottom;
+  }
+
+  if (!items.length) {
+    const emptyHeight = 32;
+    const bottom = table.y - emptyHeight;
+    hline(page, bodyLeft, bodyRight, bottom);
+    table.y = bottom;
+  }
+
+  // A single shared grid area balances short invoices without adding empty rows per item.
+  const usedBodyHeight = pageBodyStart - table.y;
+  const availableBodyHeight = Math.max(0, pageBodyStart - contentFloor);
+  const targetBodyHeight = Math.min(240, availableBodyHeight);
+  if (usedBodyHeight < targetBodyHeight) {
+    const emptyBottom = pageBodyStart - targetBodyHeight;
+    let dividerX = bodyLeft;
+    for (const width of columns.slice(0, -1)) {
+      dividerX += width;
+      vline(page, dividerX, table.tableBottomHeader, emptyBottom);
+    }
+    hline(page, bodyLeft, bodyRight, emptyBottom);
+    table.y = emptyBottom;
+  }
+
+  hline(page, bodyLeft, bodyRight, table.y);
+  page.drawText(countText, { x: bodyLeft + 9, y: table.y - 14, size: 8.4, font: regular, color: INK, maxWidth: bodyWidth * 0.5 - 18 });
+  hline(page, bodyLeft, bodyRight, table.y - 21);
+  let summaryY = table.y - 27;
+  const summaryX = bodyLeft + bodyWidth * 0.53;
+  const summaryRight = bodyRight - 10;
+  const amountFontSize = 9;
+  const labelFontSize = 9;
+  const labelWidth = bodyWidth * 0.31;
+  for (const row of totals) {
+    const rowHeight = row.emphasis ? 18 : 15;
+    if (row.separator) hline(page, summaryX, summaryRight, summaryY - 1, row.emphasis === "total" ? 0.65 : 0.5);
+    const font = row.emphasis ? bold : regular;
+    const size = row.emphasis === "total" ? 11.5 : row.emphasis === "balance" ? 10.5 : labelFontSize;
+    page.drawText(row.label, { x: summaryX + 4, y: summaryY - size - 2, size, font, color: INK, maxWidth: labelWidth });
+    const amountWidth = font.widthOfTextAtSize(row.amount, row.emphasis ? size : amountFontSize);
+    page.drawText(row.amount, { x: summaryRight - amountWidth, y: summaryY - size - 2, size: row.emphasis ? size : amountFontSize, font, color: INK });
+    summaryY -= rowHeight;
+  }
+  let y = table.y - summaryHeight;
+
+  hline(page, bodyLeft, bodyRight, y);
+  drawWrapped(page, wordsLines, bodyLeft + 10, y - 8, regular, 8.4, 10, INK, bodyWidth - 20);
   y -= wordsHeight;
 
-  const bankX = table.tableX;
-  const bankW = table.tableW * 0.58;
-  const signW = table.tableW - bankW;
-  const bankH = 81;
-  if (bankLines.length > 0) {
-    rect(page, bankX, y, bankW, bankH, WHITE);
-    rect(page, bankX + bankW, y, signW, bankH, WHITE);
-    page.drawText("Bank Details", { x: bankX + 8, y: y - 15, size: 7.8, font: bold, color: NAVY });
-    bankLines.slice(0, 5).forEach((line, index) => page.drawText(line, { x: bankX + 8, y: y - 29 - index * 10, size: 6.8, font: regular, color: GREY, maxWidth: bankW - 16 }));
-    page.drawText(`For ${companyName}`, { x: bankX + bankW + 8, y: y - 16, size: 7.4, font: bold, color: NAVY, maxWidth: signW - 16 });
-    page.drawText("Authorised Signatory", { x: bankX + bankW + 8, y: y - bankH + 13, size: 7, font: regular, color: GREY });
-    y -= bankH;
+  if (showBank) {
+    hline(page, bodyLeft, bodyRight, y);
+    const splitX = bodyLeft + bodyWidth * 0.59;
+    vline(page, splitX, y, y - bankHeight);
+    page.drawText("Bank Details", { x: bodyLeft + 10, y: y - 15, size: 9.5, font: bold, color: INK });
+    verifiedBankRows.forEach(([label, content], index) => {
+      const rowY = y - 30 - index * 11;
+      page.drawText(`${label}:`, { x: bodyLeft + 10, y: rowY, size: 8.3, font: bold, color: INK, maxWidth: 82 });
+      page.drawText(content, { x: bodyLeft + 94, y: rowY, size: 8.3, font: regular, color: INK, maxWidth: splitX - bodyLeft - 104 });
+    });
+    page.drawText(`For ${companyName}`, { x: splitX + 10, y: y - 16, size: 9.2, font: bold, color: INK, maxWidth: bodyRight - splitX - 20 });
+    page.drawText("Authorised Signatory", { x: splitX + 10, y: y - bankHeight + 13, size: 8.5, font: regular, color: INK });
+    y -= bankHeight;
   }
 
-  const paymentH = 68;
-  const payW = table.tableW * 0.58;
-  rect(page, bankX, y, payW, paymentH, WHITE);
-  rect(page, bankX + payW, y, table.tableW - payW, paymentH, WHITE);
-  page.drawText("Payment Details", { x: bankX + 8, y: y - 15, size: 7.8, font: bold, color: NAVY });
-  const paymentStatus = invoice.balancePaise <= 0 ? "Fully paid" : paid > 0 ? "Partially paid" : "Unpaid";
-  page.drawText(`Status: ${paymentStatus}`, { x: bankX + 8, y: y - 29, size: 7.2, font: regular, color: NAVY });
-  if (invoice.paymentMode) page.drawText(`Method: ${textValue(invoice.paymentMode)}`, { x: bankX + 8, y: y - 42, size: 7.2, font: regular, color: NAVY });
-  page.drawText("Terms and Conditions", { x: bankX + payW + 8, y: y - 15, size: 7.8, font: bold, color: NAVY });
-  const terms = textValue(invoice.termsAndConditions || invoice.paymentTerms || invoice.notes);
-  if (terms) {
-    wrap(terms, regular, 6.7, table.tableW - payW - 18).slice(0, 3).forEach((line, index) => page.drawText(line, { x: bankX + payW + 8, y: y - 29 - index * 9, size: 6.7, font: regular, color: GREY, maxWidth: table.tableW - payW - 16 }));
-  }
-  y -= paymentH;
+  hline(page, bodyLeft, bodyRight, y);
+  const paySplitX = bodyLeft + bodyWidth * 0.59;
+  vline(page, paySplitX, y, y - paymentHeight);
+  page.drawText("Payment Details", { x: bodyLeft + 10, y: y - 16, size: 9.5, font: bold, color: INK });
+  const status = invoice.balancePaise <= 0 ? "Fully paid" : invoice.paidPaise > 0 ? "Partially paid" : "Unpaid";
+  page.drawText(`Status: ${status}`, { x: bodyLeft + 10, y: y - 31, size: 8.4, font: regular, color: INK });
+  if (invoice.paymentMode) page.drawText(`Payment mode: ${value(invoice.paymentMode).replaceAll("_", " ")}`, { x: bodyLeft + 10, y: y - 44, size: 8.4, font: regular, color: INK });
+  page.drawText("Terms and Conditions", { x: paySplitX + 10, y: y - 16, size: 9.5, font: bold, color: INK });
+  if (termLines.length) drawWrapped(page, termLines, paySplitX + 10, y - 26, regular, 8, 9, INK, termsWidth);
+  y -= paymentHeight;
+  hline(page, bodyLeft, bodyRight, y);
 
   const totalPages = pdf.getPageCount();
-  pages.forEach((p, index) => drawFooter(p, index + 1, totalPages));
+  pageList.forEach((current, index) => footer(current, index + 1, totalPages));
   return pdf.save();
 }

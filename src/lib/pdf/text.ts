@@ -1,7 +1,7 @@
-/** Normalize user-entered text to the character set supported by pdf-lib's standard Helvetica fonts. */
-export function sanitizePdfValue<T>(value: T): T {
+/** Normalize punctuation for PDF text; legacy Helvetica documents keep the safe Rs. fallback. */
+export function sanitizePdfValue<T>(value: T, preserveRupee = false): T {
   if (typeof value === "string") {
-    const normalized = value
+    let normalized = value
       .normalize("NFKD")
       .replace(/[\u0300-\u036f]/g, "")
       .replace(/\u00c2\u00b7/g, " | ")
@@ -16,14 +16,14 @@ export function sanitizePdfValue<T>(value: T): T {
       .replace(/[\u2018\u2019]/g, "'")
       .replace(/[\u201c\u201d]/g, '"')
       .replace(/[\u2022\u00b7]/g, "|")
-      .replace(/\u20b9\s*/g, "Rs. ")
-      .replace(/\u2026/g, "...")
+    if (!preserveRupee) normalized = normalized.replace(/\u20b9\s*/g, "Rs. ");
+    normalized = normalized.replace(/\u2026/g, "...");
     return normalized as T;
   }
-  if (Array.isArray(value)) return value.map((item) => sanitizePdfValue(item)) as T;
+  if (Array.isArray(value)) return value.map((item) => sanitizePdfValue(item, preserveRupee)) as T;
   if (value && typeof value === "object") {
     return Object.fromEntries(
-      Object.entries(value as Record<string, unknown>).map(([key, item]) => [key, sanitizePdfValue(item)])
+      Object.entries(value as Record<string, unknown>).map(([key, item]) => [key, sanitizePdfValue(item, preserveRupee)])
     ) as T;
   }
   return value;

@@ -47,7 +47,7 @@ export default async function SharedInvoicePage({ params, searchParams }: {
         </header>
         <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
           <p className="flex items-center gap-2 border-b border-slate-200 px-4 py-3 text-xs text-slate-500"><ShieldCheck size={14} /> Private invoice content is available through this secure link.</p>
-          <iframe title={`Invoice ${invoice.invoiceNumber}`} src={pdfUrl} className="h-[calc(100vh-150px)] min-h-[620px] w-full bg-slate-100" />
+          <iframe title={`Invoice ${invoice.invoiceNumber}`} src={`${pdfUrl}#view=FitH`} className="h-[calc(100vh-150px)] min-h-[620px] w-full bg-slate-100" />
         </section>
       </div>
     </main>

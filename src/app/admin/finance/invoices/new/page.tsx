@@ -854,7 +854,7 @@ export default function NewInvoiceWorkspacePage() {
           </div>
           {previewError && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-2 text-xs text-rose-800">{previewError}</p>}
           <div className={previewExpanded ? "min-h-0 flex-1 overflow-hidden rounded-xl border border-slate-300 bg-white" : "h-[min(75vh,900px)] min-h-[560px] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"}>
-            {previewUrl ? <iframe title="Generated invoice PDF preview" src={previewUrl} className="h-full w-full" /> : <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center"><p className="text-sm font-semibold text-slate-800">Preview uses the generated invoice document.</p><button type="button" disabled={previewing} onClick={handlePreviewInvoice} className="h-10 rounded-lg bg-[#17212b] px-4 text-sm font-semibold text-white disabled:opacity-60">{previewing ? "Preparing…" : "Generate preview"}</button></div>}
+            {previewUrl ? <iframe title="Generated invoice PDF preview" src={`${previewUrl}#view=FitH`} className="h-full w-full" /> : <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center"><p className="text-sm font-semibold text-slate-800">Preview uses the generated invoice document.</p><button type="button" disabled={previewing} onClick={handlePreviewInvoice} className="h-10 rounded-lg bg-[#17212b] px-4 text-sm font-semibold text-white disabled:opacity-60">{previewing ? "Preparing…" : "Generate preview"}</button></div>}
           </div>
         </div>
       </div>

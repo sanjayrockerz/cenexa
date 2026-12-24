@@ -11,14 +11,18 @@ const generator = read('src/lib/pdf/invoice-pdf.ts');
 
 for (const [name, source] of [['admin PDF', adminPdf], ['admin preview', previewPdf], ['customer PDF', publicPdf]]) {
   assert.match(source, /generateInvoicePdf/, `${name} uses canonical invoice generator`);
-  assert.doesNotMatch(source, /invoice-pdf-legacy/);
 }
+assert.match(adminPdf, /documentFormatVersion/);
+assert.match(publicPdf, /documentFormatVersion/);
+assert.match(adminPdf, /invoice-pdf-legacy/, 'older issued snapshots keep their historic PDF rendering');
+assert.match(publicPdf, /invoice-pdf-legacy/, 'older customer-facing snapshots keep their historic PDF rendering');
 assert.match(customerPage, /api\/public\/invoices/);
 assert.match(customerPage, /<iframe/);
 assert.match(customerPage, /openGraph:[\s\S]*cenexa-og\.png/);
 assert.match(customerPage, /robots: \{ index: false/);
 assert.match(generator, /ADVANCE INVOICE/);
-assert.match(generator, /DRAFT TAX INVOICE/);
+assert.match(generator, /UNISSUED PREVIEW/);
+assert.doesNotMatch(generator, /DRAFT TAX INVOICE/);
 
 const og = await sharp('public/images/cenexa-og.png').metadata();
 assert.equal(og.width, 1200);
