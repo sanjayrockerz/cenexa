@@ -32,7 +32,7 @@ export async function getAuditLogPage(input: AuditListOptions = {}): Promise<{ l
   if (bounds.toExclusive) query = query.lt("created_at", bounds.toExclusive);
   if (search) {
     const pattern = `%${search.replace(/\s+/g, "%")}%`;
-    query = query.or(`actor_email.ilike.${pattern},action.ilike.${pattern},entity_type.ilike.${pattern}`);
+    query = query.or(`actor_email.ilike.${pattern},action.ilike.${pattern},entity_type.ilike.${pattern},entity_id.ilike.${pattern},metadata->>customerName.ilike.${pattern},metadata->>companyName.ilike.${pattern},metadata->>projectName.ilike.${pattern},metadata->>projectCode.ilike.${pattern},metadata->>invoiceNumber.ilike.${pattern},metadata->>advanceNumber.ilike.${pattern},metadata->>paymentNumber.ilike.${pattern},metadata->>expenseNumber.ilike.${pattern},metadata->>reference.ilike.${pattern}`);
   }
   const { data, error, count } = await query.range((page - 1) * limit, page * limit - 1);
   if (error) throw new Error(`Failed to fetch audit logs: ${error.message}`);
