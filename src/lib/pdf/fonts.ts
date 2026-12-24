@@ -1,3 +1,4 @@
+import "regenerator-runtime/runtime";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import fontkit from "@pdf-lib/fontkit";
@@ -9,8 +10,8 @@ async function loadFontBytes(): Promise<[Uint8Array, Uint8Array]> {
   if (!fontBytesPromise) {
     const fontDirectory = path.join(process.cwd(), "public", "fonts");
     fontBytesPromise = Promise.all([
-      readFile(path.join(fontDirectory, "cenexa-pdf-regular.ttf")),
-      readFile(path.join(fontDirectory, "cenexa-pdf-bold.ttf")),
+      readFile(path.join(fontDirectory, "noto-sans-tamil-regular.ttf")),
+      readFile(path.join(fontDirectory, "noto-sans-tamil-bold.ttf")),
     ])
       .then(([regular, bold]) => [new Uint8Array(regular), new Uint8Array(bold)] as [Uint8Array, Uint8Array])
       .catch((error) => {

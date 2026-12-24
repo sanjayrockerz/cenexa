@@ -21,7 +21,7 @@ const MUTED = rgb(0.27, 0.29, 0.32);
 const RULE = rgb(0.67, 0.69, 0.72);
 
 const value = (input: unknown) => String(input ?? "").trim();
-const money = (paise: number) => `₹${(Number(paise || 0) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const money = (paise: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(paise || 0) / 100);
 
 function formatDate(raw: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw || "");

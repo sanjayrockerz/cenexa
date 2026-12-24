@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
+import Link from "next/link";
 import { formatPaise } from "@/types/admin";
-import { getFinancialReportsData } from "@/lib/data/dashboard-metrics";
+import { getFinancialReportsData, getFinancialReportsDataSafe } from "@/lib/data/dashboard-metrics";
 import { MfaStepUpDialog } from "@/components/admin/mfa-stepup-dialog";
 import { Section83ReportExplorer } from "@/components/admin/reports/section83-report-explorer";
 import { Lock } from "lucide-react";
@@ -22,15 +23,18 @@ export default function ReportsPage() {
   const [cashDivisions, setCashDivisions] = useState<{ web: Awaited<ReturnType<typeof getDashboardCashAnalytics>>; digital: Awaited<ReturnType<typeof getDashboardCashAnalytics>> } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [mfaRequired, setMfaRequired] = useState(false);
+  const [mfaEnrollmentRequired, setMfaEnrollmentRequired] = useState(false);
   const [showMfaDialog, setShowMfaDialog] = useState(false);
   const [preset, setPreset] = useState<AdminDatePreset>("THIS_MONTH");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [loading, setLoading] = useState(false);
   const [activeView, setActiveView] = useState<"overview" | "cash" | "ageing" | "profitability" | "customers" | "reports">("overview");
-  const handleMfaRequired = useCallback(() => {
+  const requestSequence = useRef(0);
+  const handleMfaRequired = useCallback((requiresEnrollment = false) => {
     setMfaRequired(true);
-    setShowMfaDialog(true);
+    setMfaEnrollmentRequired(requiresEnrollment);
+    setShowMfaDialog(!requiresEnrollment);
   }, []);
 
   const dateRange = useMemo(() => {
@@ -43,26 +47,41 @@ export default function ReportsPage() {
   const invalidDateRange = preset === "CUSTOM" && Boolean(fromDate && toDate && fromDate > toDate);
 
   const loadReports = useCallback(async (div: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT", range = dateRange) => {
+    const requestId = ++requestSequence.current;
     setError(null);
     setMfaRequired(false);
+    setMfaEnrollmentRequired(false);
+    setCashData(null);
+    setCashDivisions(null);
     setData(null);
     setLoading(true);
     try {
-      const [res, cash, webCash, digitalCash] = await Promise.all([getFinancialReportsData(div, range), getDashboardCashAnalytics({ division: div, from: range.from, to: range.to }), getDashboardCashAnalytics({ division: "WEB_DEV", from: range.from, to: range.to }), getDashboardCashAnalytics({ division: "DIGITAL_MKT", from: range.from, to: range.to })]);
-      setData(res);
+      const [reportResult, cash, webCash, digitalCash] = await Promise.all([getFinancialReportsDataSafe(div, range), getDashboardCashAnalytics({ division: div, from: range.from, to: range.to }), getDashboardCashAnalytics({ division: "WEB_DEV", from: range.from, to: range.to }), getDashboardCashAnalytics({ division: "DIGITAL_MKT", from: range.from, to: range.to })]);
+      if (requestId !== requestSequence.current) return;
+      if (!reportResult.ok) {
+        setMfaRequired(true);
+        setMfaEnrollmentRequired(reportResult.reason === "MFA_ENROLLMENT_REQUIRED");
+        setShowMfaDialog(reportResult.reason === "MFA_STEP_UP_REQUIRED");
+        return;
+      }
+      setData(reportResult.data);
       setCashData(cash);
       setCashDivisions({ web: webCash, digital: digitalCash });
     } catch (err) {
+      if (requestId !== requestSequence.current) return;
       const msg = err instanceof Error ? err.message : "Failed to load reports.";
-      if (msg.includes("MFA_STEP_UP_REQUIRED")) {
+      if (msg.includes("MFA_STEP_UP_REQUIRED") || msg.includes("MFA_ENROLLMENT_REQUIRED")) {
+        const requiresEnrollment = msg.includes("MFA_ENROLLMENT_REQUIRED");
         setMfaRequired(true);
-        setShowMfaDialog(true);
+        setMfaEnrollmentRequired(requiresEnrollment);
+        setShowMfaDialog(!requiresEnrollment);
       } else {
-        console.error("Analytics load failed", err);
-        setError("Analytics are temporarily unavailable. Retry to load the latest authorized data.");
+        const reference = `FIN-RPT-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+        console.error("Financial reports request failed", { reference, error: err });
+        setError(`We couldn't retrieve your financial information. Please try again. Reference: ${reference}`);
       }
     } finally {
-      setLoading(false);
+      if (requestId === requestSequence.current) setLoading(false);
     }
   }, [dateRange]);
 
@@ -166,19 +185,17 @@ export default function ReportsPage() {
           <div className="flex items-center gap-3">
             <Lock size={18} className="text-[#124BFF] shrink-0" />
             <div>
-              <p className="font-bold">Confidential P&amp;L Reports Locked</p>
+              <p className="font-bold">{mfaEnrollmentRequired ? "Set up two-factor authentication" : "Confidential financial reports locked"}</p>
               <p className="text-[11px] opacity-80">
-                Two-factor TOTP verification is required to access financial analytics.
+                {mfaEnrollmentRequired ? "Enroll an authenticator before viewing financial analytics." : "Verify your authenticator to access financial analytics."}
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowMfaDialog(true)}
-            className="px-4 py-2 rounded-lg bg-[#124BFF] text-white font-bold shrink-0 cursor-pointer"
-          >
-            Verify MFA
-          </button>
+          {mfaEnrollmentRequired ? (
+            <Link href="/admin/system/security" className="px-4 py-2 rounded-lg bg-[#124BFF] text-white font-bold shrink-0">Set up MFA</Link>
+          ) : (
+            <button type="button" onClick={() => setShowMfaDialog(true)} className="px-4 py-2 rounded-lg bg-[#124BFF] text-white font-bold shrink-0 cursor-pointer">Verify MFA</button>
+          )}
         </div>
       )}
 
@@ -189,7 +206,7 @@ export default function ReportsPage() {
         </div>
       )}
 
-      {loading && <div className="mb-4 rounded-xl border border-[#dce8ff] bg-[#f4f8ff] p-4 text-xs font-medium text-[#526182]">Loading authorized financial dataâ€¦</div>}
+      {loading && <div className="mb-4 rounded-xl border border-[#dce8ff] bg-[#f4f8ff] p-4 text-xs font-medium text-[#526182]">Loading authorized financial data…</div>}
 
       <div className="mb-4 flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1">
         {[['overview','Overview'],['cash','Cash & Bank'],['ageing','Outstanding'],['profitability','Expenses & Profit'],['customers','Customers & Divisions']].map(([key,label]) => <button key={key} type="button" onClick={() => setActiveView(key as typeof activeView)} className={`rounded-lg px-3 py-2 text-xs font-semibold ${activeView === key ? 'bg-[#155dfc] text-white' : 'text-slate-600 hover:bg-slate-50'}`}>{label}</button>)}
@@ -209,14 +226,14 @@ export default function ReportsPage() {
           <div><p className="text-[11px] text-slate-500">Invoices raised</p><p className="mt-0.5 text-base font-semibold tabular-nums">{data?.invoiceCount ?? 0}</p></div>
           <div><p className="text-[11px] text-slate-500">Average invoice</p><p className="mt-0.5 text-base font-semibold tabular-nums">{data?.invoiceCount ? formatPaise(data!.averageInvoiceValuePaise) : formatPaise(0)}</p></div>
           <div><p className="text-[11px] text-slate-500">Refunds processed</p><p className="mt-0.5 text-base font-semibold tabular-nums">{formatPaise(fin!.totalRefundsPaise)}</p></div>
-          <div><p className="text-[11px] text-slate-500">Profit margin</p><p className="mt-0.5 text-base font-semibold tabular-nums">{fin!.totalInvoicedPaise ? `${(fin!.netProfitPaise / fin!.totalInvoicedPaise * 100).toFixed(1)}%` : "â€”"}</p></div>
+          <div><p className="text-[11px] text-slate-500">Profit margin</p><p className="mt-0.5 text-base font-semibold tabular-nums">{fin!.totalInvoicedPaise ? `${(fin!.netProfitPaise / fin!.totalInvoicedPaise * 100).toFixed(1)}%` : "—"}</p></div>
         </div>}
       </>}
 
       {activeView === "overview" && fin && <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <section className="rounded-xl border border-slate-200 bg-white p-4 lg:col-span-2">
           <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-            <div><h2 className="text-sm font-bold text-[#0B1F40]">Cash-based financial performance</h2><p className="mt-1 text-xs text-slate-500">Twelve consecutive calendar months through the current month Â· INR.</p></div>
+            <div><h2 className="text-sm font-bold text-[#0B1F40]">Cash-based financial performance</h2><p className="mt-1 text-xs text-slate-500">Twelve consecutive calendar months through the current month · INR.</p></div>
             <span className="text-xs text-slate-500">Rolling 12 months</span>
           </div>
           {groupedActivity.length === 0 ? <div className="grid min-h-64 place-items-center rounded-lg bg-slate-50 text-sm text-slate-500">Monthly cash activity is unavailable.</div> : <div className="overflow-x-auto"><svg role="img" aria-label="Twelve month cash revenue, paid costs and cash profit chart" viewBox={`0 0 ${Math.max(820, groupedActivity.length * 86 + 72)} 330`} className="h-[280px] w-full">
@@ -234,7 +251,7 @@ export default function ReportsPage() {
                   const values = [point.collectionsPaise / 100, point.costsPaise / 100, point.profitPaise / 100];
                   const colors = ["#2864ed", "#54b77a", "#f1854b"];
                   const label = new Date(`${point.key}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "short", year: "2-digit", timeZone: "UTC" });
-                  return <g key={point.key}>{values.map((value, bar) => { const yy = y(value); const height = Math.max(1, Math.abs(zeroY - yy)); return <rect key={bar} x={center + (bar - 1) * (barWidth + 3) - barWidth / 2} y={Math.min(yy, zeroY)} width={barWidth} height={height} rx="3" fill={colors[bar]}><title>{`${label} Â· ${["Eligible collected revenue", "Actual paid costs", "Net cash profit"][bar]}: ${formatPaise(Math.round(value * 100))}`}</title></rect>; })}<text x={center} y="292" textAnchor="middle" fontSize="10" fill="#526182">{label}</text></g>;
+                  return <g key={point.key}>{values.map((value, bar) => { const yy = y(value); const height = Math.max(1, Math.abs(zeroY - yy)); return <rect key={bar} x={center + (bar - 1) * (barWidth + 3) - barWidth / 2} y={Math.min(yy, zeroY)} width={barWidth} height={height} rx="3" fill={colors[bar]}><title>{`${label} · ${["Eligible collected revenue", "Actual paid costs", "Net cash profit"][bar]}: ${formatPaise(Math.round(value * 100))}`}</title></rect>; })}<text x={center} y="292" textAnchor="middle" fontSize="10" fill="#526182">{label}</text></g>;
                 })}
                 <g transform={`translate(${Math.max(190, width / 2 - 165)} 318)`}><circle cx="0" cy="0" r="5" fill="#2864ed"/><text x="9" y="4" fontSize="11" fill="#526182">Collected revenue</text><circle cx="125" cy="0" r="5" fill="#54b77a"/><text x="134" y="4" fontSize="11" fill="#526182">Paid costs</text><circle cx="230" cy="0" r="5" fill="#f1854b"/><text x="239" y="4" fontSize="11" fill="#526182">Cash profit</text></g>
               </>;

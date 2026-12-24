@@ -1,8 +1,9 @@
-import { PDFDocument, rgb, StandardFonts, type PDFPage, type PDFFont } from "pdf-lib";
+import { PDFDocument, rgb, type PDFPage, type PDFFont } from "pdf-lib";
 import { InvoiceEntity } from "@/types/admin";
 import { numberToIndianRupeesWords } from "@/lib/utils/currency";
 import { drawCompanyBadgeOrLogo } from "./logo-helper";
 import { sanitizePdfValue } from "./text";
+import { embedCenexaPdfFonts } from "./fonts";
 
 interface SnapshotInvoice extends InvoiceEntity {
   projectReference?: string;
@@ -33,7 +34,7 @@ interface SnapshotInvoice extends InvoiceEntity {
 }
 
 function fmtRs(paise: number): string {
-  return `Rs. ${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
+  return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(paise / 100);
 }
 
 function wrapText(text: string, font: PDFFont, size: number, maxWidth: number): string[] {
@@ -63,8 +64,7 @@ export async function generateInvoicePdf(
   const PAGE_H = 841.89;
   const MARGIN = 40;
 
-  const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
-  const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+  const { regular: font, bold: fontBold } = await embedCenexaPdfFonts(pdfDoc);
 
   const navy = rgb(11 / 255, 31 / 255, 64 / 255);
   const blue = rgb(18 / 255, 75 / 255, 255 / 255);

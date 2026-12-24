@@ -51,7 +51,7 @@ export async function GET(
     // immutable snapshot written at issue time, not a date heuristic that can rewrite old records.
     let logoBytes: Uint8Array;
     if (formatVersion === "CENEXA_A4_RECTANGULAR_V1") {
-      logoBytes = new Uint8Array(await readFile(path.join(process.cwd(), "public", "images", "cenexa-symbol.png")));
+      logoBytes = new Uint8Array(await readFile(path.join(process.cwd(), "public", "images", "cenexa-symbol-original.png")));
     } else {
       const compSnap = (invoice as unknown as { companySnapshot?: { logoPath?: string } }).companySnapshot;
       let logoPath = compSnap?.logoPath || "";

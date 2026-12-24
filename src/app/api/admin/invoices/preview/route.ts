@@ -1,3 +1,4 @@
+import { invoiceCompanyContact } from "@/lib/company-contact";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { readFile } from "node:fs/promises";
@@ -76,16 +77,8 @@ export async function POST(request: NextRequest) {
       documentFormatVersion: "CENEXA_A4_RECTANGULAR_V1",
       companyName: String(settings.company_name || settings.agency_name || companyName).trim(),
       legalName: companyName,
-      address: [settings.address_line1, settings.address_city, settings.address_state, settings.address_pincode, settings.address_country].filter(Boolean).join(", "),
-      email: String(settings.billing_email || settings.support_email || ""),
-      phone: String(settings.phone || ""), gstin: String(settings.gstin || ""),
-      bankAccountHolder: String(settings.bank_account_holder || ""),
-      bankName: String(settings.bank_name || ""),
-      accountNumber: String(settings.account_number || ""),
-      ifscCode: String(settings.ifsc_code || ""),
-      bankBranch: String(settings.bank_branch || ""),
-      gpayNumber: String(settings.gpay_number || ""),
-      upiId: String(settings.upi_id || ""),
+      ...invoiceCompanyContact(settings as Record<string, unknown>),
+      gstin: String(settings.gstin || ""),
     };
     const customerSnapshot = {
       code: String(customer.code || ""), companyName: String(customer.company_name || ""),
@@ -117,7 +110,7 @@ export async function POST(request: NextRequest) {
       } : undefined,
       createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
     };
-    const logoBytes = new Uint8Array(await readFile(path.join(process.cwd(), "public", "images", "cenexa-symbol.png")));
+    const logoBytes = new Uint8Array(await readFile(path.join(process.cwd(), "public", "images", "cenexa-symbol-original.png")));
     const bytes = await generateInvoicePdf(invoice, logoBytes);
     return new NextResponse(Buffer.from(bytes), { status: 200, headers: { "Content-Type": "application/pdf", "Content-Disposition": "inline; filename=Invoice-Draft-Preview.pdf", "Cache-Control": "no-store", "X-Invoice-Preview": "unissued" } });
   } catch (error) {

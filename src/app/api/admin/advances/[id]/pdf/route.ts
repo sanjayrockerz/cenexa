@@ -54,7 +54,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     createdAt: advance.createdAt, updatedAt: advance.updatedAt,
   };
   try {
-    const logo = new Uint8Array(await readFile(path.join(process.cwd(), "public", "images", "cenexa-symbol.png")));
+    const logo = new Uint8Array(await readFile(path.join(process.cwd(), "public", "images", "cenexa-symbol-original.png")));
     const bytes = await generateInvoicePdf(document, logo);
     return new NextResponse(Buffer.from(bytes), { status: 200, headers: {
       "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${advance.advanceNumber}.pdf"`, "Cache-Control": "no-store",

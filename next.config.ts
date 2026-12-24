@@ -10,21 +10,21 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/admin/invoices/preview": [
       "./public/fonts/**/*",
-      "./public/images/cenexa-symbol.png",
+      "./public/images/cenexa-symbol-original.png",
       "./public/images/cenexa-horizontal.png",
     ],
     "/api/admin/invoices/[id]/pdf": [
       "./public/fonts/**/*",
-      "./public/images/cenexa-symbol.png",
+      "./public/images/cenexa-symbol-original.png",
       "./public/images/cenexa-horizontal.png",
     ],
     "/api/admin/advances/[id]/pdf": [
       "./public/fonts/**/*",
-      "./public/images/cenexa-symbol.png",
+      "./public/images/cenexa-symbol-original.png",
     ],
     "/api/public/invoices/[invoiceNumber]/pdf": [
       "./public/fonts/**/*",
-      "./public/images/cenexa-symbol.png",
+      "./public/images/cenexa-symbol-original.png",
       "./public/images/cenexa-horizontal.png",
     ],
     "/api/admin/payments/[id]/receipt": [
@@ -48,3 +48,4 @@ const nextConfig: NextConfig = {
 };
 
 export default nextConfig;
+

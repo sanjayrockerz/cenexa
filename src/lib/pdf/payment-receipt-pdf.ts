@@ -1,6 +1,7 @@
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { numberToIndianRupeesWords } from "@/lib/utils/currency";
 import { sanitizePdfValue } from "./text";
+import { embedCenexaPdfFonts } from "./fonts";
 
 export interface PaymentReceiptPdfInput {
   companyName: string;
@@ -27,7 +28,7 @@ export interface PaymentReceiptPdfInput {
 
 const PAGE_W = 595.28;
 const PAGE_H = 841.89;
-const money = (paise: number) => `Rs. ${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const money = (paise: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(paise / 100);
 const text = (value: unknown) => String(value ?? "").trim();
 const BLUE = rgb(18 / 255, 75 / 255, 255 / 255);
 const NAVY = rgb(23 / 255, 33 / 255, 43 / 255);
@@ -67,8 +68,7 @@ export async function generatePaymentReceiptPdf(raw: PaymentReceiptPdfInput, log
   if (!logoBytes?.length) throw new Error("The approved Cenexa logo is required to render a payment receipt.");
   const pdf = await PDFDocument.create();
   const page = pdf.addPage([PAGE_W, PAGE_H]);
-  const regular = await pdf.embedFont(StandardFonts.Helvetica);
-  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const { regular, bold } = await embedCenexaPdfFonts(pdf);
   const png = logoBytes[0] === 0x89 && logoBytes[1] === 0x50 && logoBytes[2] === 0x4e && logoBytes[3] === 0x47;
   const jpg = logoBytes[0] === 0xff && logoBytes[1] === 0xd8;
   if (!png && !jpg) throw new Error("The approved Cenexa logo is not a supported image.");

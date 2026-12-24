@@ -31,7 +31,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const isCurrentFormat = String(snapshot?.documentFormatVersion || "") === "CENEXA_A4_RECTANGULAR_V1";
     let logoBytes: Uint8Array;
     if (isCurrentFormat) {
-      try { logoBytes = new Uint8Array(await readFile(path.join(process.cwd(), "public", "images", "cenexa-symbol.png"))); }
+      try { logoBytes = new Uint8Array(await readFile(path.join(process.cwd(), "public", "images", "cenexa-symbol-original.png"))); }
       catch { return NextResponse.json({ error: "The Cenexa symbol is temporarily unavailable." }, { status: 503 }); }
     } else {
       let logoPath = String(snapshot?.logoPath || "");

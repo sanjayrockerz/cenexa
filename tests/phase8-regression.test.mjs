@@ -1,0 +1,35 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import Module from "node:module";
+import { createRequire } from "node:module";
+import ts from "typescript";
+const r=createRequire(import.meta.url);
+r.extensions[".ts"]=(mod,filename)=>{const text=fs.readFileSync(filename,"utf8");const js=ts.transpileModule(text,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;mod._compile(js,filename)};
+const original=Module.prototype.require;
+Module.prototype.require=function(request){if(request==="@/lib/whatsapp")return original.call(this,path.resolve("src/lib/whatsapp.ts"));return original.call(this,request)};
+const {formatPaise}=r(path.resolve("src/types/admin.ts"));
+const {createWhatsAppUrl,DEFAULT_WHATSAPP_NUMBER}=r(path.resolve("src/lib/whatsapp.ts"));
+const {sanitizePdfValue}=r(path.resolve("src/lib/pdf/text.ts"));
+const {PDFDocument}=r("pdf-lib");
+const {embedCenexaPdfFonts}=r(path.resolve("src/lib/pdf/fonts.ts"));
+const {invoiceCompanyContact}=r(path.resolve("src/lib/company-contact.ts"));
+const rupee=String.fromCodePoint(0x20b9), emoji=String.fromCodePoint(0x2705,0x20,0x1f4b0,0x20,0x1f4c4,0x20,0x2728), tamil=String.fromCodePoint(0x0bb5,0x0ba3,0x0b95,0x0bcd,0x0b95,0x0bae);
+const cases=["Loading financial data"+String.fromCodePoint(0x2026),rupee+"1,25,000.00","Payment received "+String.fromCodePoint(0x2014)+" settled",emoji,tamil,"A & B, 50% + GST / UPI"];
+assert.deepEqual(JSON.parse(JSON.stringify(cases)),cases,"JSON round-trip preserves Unicode");
+assert.equal(formatPaise(12500000),rupee+"1,25,000");
+assert.equal(formatPaise(-200000),"-"+rupee+"2,000");
+const company=invoiceCompanyContact({});assert.equal(company.address,"Mahalakshmi Nagar, GNT Road, Red Hills, Naravarikuppam, Tamil Nadu - 600052");assert.equal(company.bankName,"IDFC FIRST Bank");assert.equal(company.accountNumber,"89253064340");assert.equal(company.ifscCode,"IDFB0080132");
+assert.equal(sanitizePdfValue(cases[1]),cases[1]); assert.equal(sanitizePdfValue(cases[4]),cases[4]);
+const pdf=await PDFDocument.create();const fonts=await embedCenexaPdfFonts(pdf);pdf.addPage().drawText(cases[1]+" "+cases[4],{font:fonts.regular});assert.ok((await pdf.save()).length>1000,"PDF embeds Tamil-capable Unicode font");
+const message=emoji+" Cenexa Systems\n\n"+rupee+"10,000.00\n"+tamil;
+const url=createWhatsAppUrl(DEFAULT_WHATSAPP_NUMBER,message); assert.ok(url);
+assert.equal(new URL(url).searchParams.get("text"),message,"WhatsApp decoded text matches source");
+assert.equal((url.match(/%25/g)||[]).length,0,"WhatsApp message is encoded once");
+const page=fs.readFileSync("src/app/admin/finance/reports/page.tsx","utf8");
+assert.ok(page.includes("MFA_ENROLLMENT_REQUIRED"),"Reports recognize MFA enrollment requirement");
+const workspace=fs.readFileSync("src/components/admin/reports/cash-bank-workspace.tsx","utf8");
+assert.ok(workspace.includes("We couldn't retrieve your financial information."),"Reports show safe error state");
+console.log("PASS phase8-regression: formatting, contact/banking configuration, JSON, Unicode PDF, WhatsApp, analytics MFA/errors");
+
+

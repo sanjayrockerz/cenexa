@@ -1,6 +1,7 @@
-import { PDFDocument, rgb, StandardFonts, type PDFPage, type PDFFont } from "pdf-lib";
+import { PDFDocument, rgb, type PDFPage, type PDFFont } from "pdf-lib";
 import { drawCompanyBadgeOrLogo } from "./logo-helper";
 import { sanitizePdfValue } from "./text";
+import { embedCenexaPdfFonts } from "./fonts";
 
 export interface AgreementPdfComponent {
   title: string;
@@ -47,7 +48,7 @@ export interface AgreementPdfInput {
 }
 
 const fmtRs = (p: number) =>
-  `Rs. ${(p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(p / 100);
 
 function wrapText(text: string, font: PDFFont, size: number, maxW: number): string[] {
   const words = (text || "").split(/\s+/).filter(Boolean);
@@ -76,8 +77,7 @@ export async function generateAgreementPdf(
   const PAGE_H = 841.89;
   const MARGIN = 40;
 
-  const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
-  const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+  const { regular: font, bold: fontBold } = await embedCenexaPdfFonts(pdfDoc);
 
   const navy = rgb(11 / 255, 31 / 255, 64 / 255);
   const blue = rgb(18 / 255, 75 / 255, 255 / 255);

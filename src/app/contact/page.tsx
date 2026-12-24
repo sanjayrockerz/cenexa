@@ -4,7 +4,7 @@ import { CorporatePage } from "@/components/corporate-page";
 import { ConsultationForm } from "@/components/consultation-form";
 import { getWebsitePublicSettings } from "@/lib/data/website-content";
 import { buildWhatsAppUrl, DEFAULT_WHATSAPP_NUMBER, GENERAL_PUBLIC_WHATSAPP_MESSAGE } from "@/lib/whatsapp";
-import { COMPANY_PUBLIC_EMAIL } from "@/lib/company-contact";
+import { COMPANY_PUBLIC_EMAIL, COMPANY_RED_HILLS_ADDRESS } from "@/lib/company-contact";
 
 export const dynamic = "force-dynamic";
 
@@ -124,7 +124,7 @@ export default async function ContactPage() {
                         <MapPin size={14} className="text-slate-400 shrink-0 mt-0.5" />
                         <div>
                           <strong className="text-slate-700 block text-[11px]">Secondary Office:</strong>
-                          <p className="text-slate-500 text-[11px]">Mahalakshmi Nagar, GNT Road, Red Hills, Naravarikuppam, Tamil Nadu - 600052</p>
+                          <p className="text-slate-500 text-[11px]">{COMPANY_RED_HILLS_ADDRESS}</p>
                         </div>
                       </div>
                     </div>

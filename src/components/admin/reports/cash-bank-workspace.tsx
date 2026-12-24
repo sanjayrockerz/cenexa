@@ -22,7 +22,7 @@ export function CashBankWorkspace({
 }: {
   division: AnalyticsDivision;
   dateRange: AdminDateRange;
-  onMfaRequired: () => void;
+  onMfaRequired: (requiresEnrollment?: boolean) => void;
 }) {
   const [data, setData] = useState<CashBankWorkspaceData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -54,9 +54,11 @@ export function CashBankWorkspace({
       if (seq !== seqRef.current) return;
       const msg = err instanceof Error ? err.message : "Failed to load Cash & Bank analytics.";
       if (msg.includes("MFA_STEP_UP_REQUIRED") || msg.includes("MFA_ENROLLMENT_REQUIRED")) {
-        onMfaRequired();
+        onMfaRequired(msg.includes("MFA_ENROLLMENT_REQUIRED"));
       } else {
-        setError(msg);
+        console.error("Cash & Bank analytics request failed", err);
+        setData(null);
+        setError("We couldn't retrieve your financial information. Please try again.");
       }
     } finally {
       if (seq === seqRef.current) setLoading(false);

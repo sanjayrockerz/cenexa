@@ -481,3 +481,26 @@ export async function getFinancialReportsData(
     })(),
   };
 }
+
+
+/** Converts expected MFA access denials into a normal server-action response. */
+export async function getFinancialReportsDataSafe(
+  division: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT" = "COMBINED",
+  dateRange: AdminDateRange = {}
+): Promise<
+  | { ok: true; data: Awaited<ReturnType<typeof getFinancialReportsData>> }
+  | { ok: false; reason: "MFA_ENROLLMENT_REQUIRED" | "MFA_STEP_UP_REQUIRED" }
+> {
+  try {
+    return { ok: true, data: await getFinancialReportsData(division, dateRange) };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message.includes("MFA_ENROLLMENT_REQUIRED")) {
+      return { ok: false, reason: "MFA_ENROLLMENT_REQUIRED" };
+    }
+    if (message.includes("MFA_STEP_UP_REQUIRED")) {
+      return { ok: false, reason: "MFA_STEP_UP_REQUIRED" };
+    }
+    throw error;
+  }
+}

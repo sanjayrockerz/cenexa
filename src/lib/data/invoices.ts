@@ -1,5 +1,6 @@
 "use server";
 
+import { invoiceCompanyContact } from "@/lib/company-contact";
 import { z } from "zod";
 import type { InvoiceEntity, InvoiceItemEntity, SplitPaymentDetail } from "@/types/admin";
 import { requireAdminSession, requireAdminRpcSession } from "@/lib/auth/require-admin";
@@ -472,23 +473,8 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceE
     documentFormatVersion: "CENEXA_A4_RECTANGULAR_V1",
     companyName: String(agRow.company_name || agRow.agency_name || "Cenexa Systems"),
     legalName: String(agRow.legal_name || agRow.company_name || "Cenexa Systems"),
-    address: String(
-      agRow.address ||
-        [agRow.address_line1, agRow.address_city, agRow.address_state, agRow.address_pincode]
-          .filter(Boolean)
-          .join(", ") ||
-        ""
-    ),
-    email: String(agRow.email || agRow.billing_email || agRow.support_email || ""),
-    phone: String(agRow.phone || ""),
+    ...invoiceCompanyContact(agRow),
     gstin: String(agRow.gstin || ""),
-    bankAccountHolder: String(agRow.bank_account_holder || ""),
-    bankName: String(agRow.bank_name || ""),
-    accountNumber: String(agRow.account_number || ""),
-    ifscCode: String(agRow.ifsc_code || ""),
-    bankBranch: String(agRow.bank_branch || ""),
-    gpayNumber: String(agRow.gpay_number || ""),
-    upiId: String(agRow.upi_id || ""),
     logoPath: agRow.logo_path ? String(agRow.logo_path) : "",
   };
   const customerSnapshot = {
