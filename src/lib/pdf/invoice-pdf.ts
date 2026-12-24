@@ -341,7 +341,7 @@ export async function generateInvoicePdf(raw: InvoicePdfInput, logoBytes?: Uint8
   // A single shared grid area balances short invoices without adding empty rows per item.
   const usedBodyHeight = pageBodyStart - table.y;
   const availableBodyHeight = Math.max(0, pageBodyStart - contentFloor);
-  const targetBodyHeight = Math.min(240, availableBodyHeight);
+  const targetBodyHeight = pageList.length === 1 ? Math.min(240, availableBodyHeight) : 0;
   if (usedBodyHeight < targetBodyHeight) {
     const emptyBottom = pageBodyStart - targetBodyHeight;
     let dividerX = bodyLeft;
