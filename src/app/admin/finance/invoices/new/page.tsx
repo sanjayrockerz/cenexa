@@ -73,8 +73,6 @@ export default function NewInvoiceWorkspacePage() {
       timeline: "One-time" | "Weekly" | "Monthly" | "Yearly";
       startDate?: string;
       endDate?: string;
-      discountType?: "NONE" | "FLAT_RUPEE" | "PERCENTAGE";
-      discountValue?: number;
       quantity: number;
       rate: number;
     }[]
@@ -83,17 +81,13 @@ export default function NewInvoiceWorkspacePage() {
       id: "item-1",
       description: "",
       timeline: "One-time",
-      discountType: "NONE",
-      discountValue: 0,
       quantity: 1,
       rate: 0,
     },
   ]);
 
 
-  // Discounts & Tax
-  const [discountType, setDiscountType] = useState<"NONE" | "FLAT" | "PERCENT">("NONE");
-  const [discountValue, setDiscountValue] = useState<number>(0);
+  // Tax settings
   const [gstMode, setGstMode] = useState<"NONE" | "INTRA_STATE" | "INTER_STATE">("NONE");
   const [gstRatePercent, setGstRatePercent] = useState<number>(18);
   const [notes, setNotes] = useState("");
@@ -133,8 +127,6 @@ export default function NewInvoiceWorkspacePage() {
             setInvoiceType(draft.invoiceType === "ADVANCE_INVOICE" ? "ADVANCE_INVOICE" : "TAX_INVOICE");
             setIssueDate(draft.issueDate);
             setDueDate(draft.dueDate);
-            setDiscountType(draft.discountType === "FLAT_RUPEE" ? "FLAT" : draft.discountType === "PERCENTAGE" ? "PERCENT" : "NONE");
-            setDiscountValue(draft.discountValue || 0);
             setGstMode(draft.gstEnabled ? (draft.gstType === "INTER_STATE" ? "INTER_STATE" : "INTRA_STATE") : "NONE");
             setNotes(draft.notes || "");
             if (draft.items.length > 0) {
@@ -146,8 +138,6 @@ export default function NewInvoiceWorkspacePage() {
                   timeline: it.billingTimeline === "MONTHLY" ? "Monthly" : it.billingTimeline === "YEARLY" ? "Yearly" : it.billingTimeline === "WEEKLY" ? "Weekly" : "One-time",
                   startDate: it.startDate || "",
                   endDate: it.endDate || "",
-                  discountType: it.discountType || "NONE",
-                  discountValue: it.discountValue || 0,
                   quantity: it.quantity,
                   rate: it.ratePaise / 100,
                 }))
@@ -223,32 +213,16 @@ export default function NewInvoiceWorkspacePage() {
   };
 
 
-  // Financial Calculations (line-level discount -> subtotal -> invoice discount -> GST)
-  const getLineNet = (itm: (typeof items)[number]) => {
-    const gross = (itm.rate || 0) * (itm.quantity || 1);
-    const dType = itm.discountType || "NONE";
-    const dVal = itm.discountValue || 0;
-    const dAmt =
-      dType === "FLAT_RUPEE" ? dVal : dType === "PERCENTAGE" ? Math.round((gross * dVal) / 100) : 0;
-    return Math.max(0, gross - Math.min(dAmt, gross));
-  };
+  // New invoice calculations start from the full line value; historical discount data remains stored.
+  const getLineNet = (itm: (typeof items)[number]) => (itm.rate || 0) * (itm.quantity || 1);
   const subtotal = items.reduce((sum, itm) => sum + getLineNet(itm), 0);
-
-  let discount = 0;
-  if (discountType === "FLAT") {
-    discount = discountValue;
-  } else if (discountType === "PERCENT") {
-    discount = Math.round((subtotal * discountValue) / 100);
-  }
-  discount = Math.min(discount, subtotal);
-  const discountedSubtotal = subtotal - discount;
 
   let gstAmount = 0;
   if (gstMode !== "NONE") {
-    gstAmount = Math.round((discountedSubtotal * gstRatePercent) / 100);
+    gstAmount = Math.round((subtotal * gstRatePercent) / 100);
   }
 
-  const invoiceTotal = discountedSubtotal + gstAmount;
+  const invoiceTotal = subtotal + gstAmount;
   const invoiceTotalPaise = Math.round(invoiceTotal * 100);
   const expectedAdvancePaise = Math.round(expectedAdvance * 100);
   useEffect(() => {
@@ -278,11 +252,9 @@ export default function NewInvoiceWorkspacePage() {
         body: JSON.stringify({
           customerId: selectedCustomerId, invoiceType, expectedAdvancePaise, advanceDueDate, issueDate, dueDate, gstEnabled: gstMode !== "NONE",
           gstType: gstMode === "INTER_STATE" ? "INTER_STATE" : "INTRA_STATE", gstRatePercent,
-          discountType: discountType === "FLAT" ? "FLAT_RUPEE" : discountType === "PERCENT" ? "PERCENTAGE" : "NONE",
-          discountValue, notes,
+          notes,
           items: items.map((item) => ({
             description: item.description, ratePaise: Math.round(item.rate * 100), quantity: item.quantity,
-            discountType: item.discountType || "NONE", discountValue: item.discountValue || 0,
           })),
         }),
       });
@@ -350,11 +322,7 @@ export default function NewInvoiceWorkspacePage() {
           billingTimeline: (i.timeline === "One-time" ? "ONE_TIME" : i.timeline === "Monthly" ? "MONTHLY" : i.timeline === "Yearly" ? "YEARLY" : "WEEKLY") as "ONE_TIME" | "WEEKLY" | "MONTHLY" | "YEARLY",
           startDate: i.startDate || undefined,
           endDate: i.endDate || undefined,
-          discountType: i.discountType || "NONE",
-          discountValue: i.discountValue || 0,
         })),
-        discountType: discountType === "FLAT" ? ("FLAT_RUPEE" as const) : discountType === "PERCENT" ? ("PERCENTAGE" as const) : undefined,
-        discountValue: discountType !== "NONE" ? discountValue : undefined,
         gstEnabled: gstMode !== "NONE",
         gstType: gstMode === "INTER_STATE" ? ("INTER_STATE" as const) : ("INTRA_STATE" as const),
         gstRatePercent: gstMode !== "NONE" ? gstRatePercent : 0,
@@ -660,40 +628,13 @@ export default function NewInvoiceWorkspacePage() {
 
           </div>
 
-          {/* Summary Breakdown Inputs */}
+          {/* Invoice summary and tax */}
           <div className="pt-4 border-t border-slate-100 space-y-3 text-xs">
             <div className="flex justify-between items-center text-slate-600">
               <span>Subtotal</span>
               <span className="font-mono font-bold text-slate-800">
                 ₹{subtotal.toLocaleString("en-IN")}
               </span>
-            </div>
-
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(110px,1fr)_auto] sm:items-center">
-              <span className="text-slate-600">Discount</span>
-              <div className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">
-                <select
-                  value={discountType}
-                  onChange={(e) => setDiscountType(e.target.value as "NONE" | "FLAT" | "PERCENT")}
-                  className="h-8 max-w-full px-2 rounded-lg border border-slate-200 text-xs text-slate-700 bg-white"
-                >
-                  <option value="NONE">No discount</option>
-                  <option value="FLAT">Flat ₹</option>
-                  <option value="PERCENT">Percent %</option>
-                </select>
-                {discountType !== "NONE" && (
-                  <NumericInput
-                    min="0"
-                    value={discountValue}
-                    onValueChange={setDiscountValue}
-                    placeholder="Value"
-                    className="admin-field--small h-10 px-2 rounded-lg border border-slate-200 text-xs text-right font-mono"
-                  />
-                )}
-                <span className="font-mono font-bold text-slate-800 w-24 shrink-0 text-right">
-                  {discount > 0 ? `-₹${discount.toLocaleString("en-IN")}` : "₹0"}
-                </span>
-              </div>
             </div>
 
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(110px,1fr)_auto] sm:items-center">

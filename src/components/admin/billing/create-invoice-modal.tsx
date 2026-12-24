@@ -57,9 +57,6 @@ export function CreateInvoiceModal({
     },
   ]);
 
-  const [discountType, setDiscountType] = useState<"NONE" | "FLAT_RUPEE" | "PERCENTAGE">("NONE");
-  const [discountValue, setDiscountValue] = useState<number>(0);
-
   const [gstEnabled, setGstEnabled] = useState(true);
   const [gstType, setGstType] = useState<"INTRA_STATE" | "INTER_STATE">("INTRA_STATE");
   const [gstRatePercent] = useState(18);
@@ -94,22 +91,13 @@ export function CreateInvoiceModal({
     0
   );
 
-  let discountPaise = 0;
-  if (discountType === "FLAT_RUPEE") {
-    discountPaise = rupeesToPaise(discountValue);
-  } else if (discountType === "PERCENTAGE") {
-    discountPaise = Math.round((subtotalPaise * (discountValue || 0)) / 100);
-  }
-  discountPaise = Math.min(discountPaise, subtotalPaise);
-  const discountedSubtotal = subtotalPaise - discountPaise;
-
   let totalTaxPaise = 0;
   let cgstPaise = 0;
   let sgstPaise = 0;
   let igstPaise = 0;
 
   if (gstEnabled) {
-    totalTaxPaise = Math.round((discountedSubtotal * gstRatePercent) / 100);
+    totalTaxPaise = Math.round((subtotalPaise * gstRatePercent) / 100);
     if (gstType === "INTER_STATE") {
       igstPaise = totalTaxPaise;
     } else {
@@ -118,7 +106,7 @@ export function CreateInvoiceModal({
     }
   }
 
-  const grandTotalPaise = discountedSubtotal + totalTaxPaise;
+  const grandTotalPaise = subtotalPaise + totalTaxPaise;
 
   const handleServiceChange = (index: number, serviceId: string) => {
     const srv = services.find((s) => s.id === serviceId);
@@ -187,8 +175,6 @@ export function CreateInvoiceModal({
           quantity: itm.quantity,
           billingTimeline: itm.billingTimeline,
         })),
-        discountType: discountType === "NONE" ? undefined : discountType,
-        discountValue: discountType === "NONE" ? undefined : discountValue,
         gstEnabled,
         gstType: gstEnabled ? gstType : undefined,
         gstRatePercent: gstEnabled ? gstRatePercent : 18,
@@ -500,61 +486,8 @@ export function CreateInvoiceModal({
             </div>
           </div>
 
-          {/* Taxes & Discounts Row */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 p-4 rounded-xl bg-slate-50 border border-slate-200/80">
-            {/* Discount Section */}
-            <div className="space-y-3">
-              <label className="block text-xs font-bold text-slate-800">Discount</label>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setDiscountType("NONE")}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${
-                    discountType === "NONE" ? "bg-white text-slate-900 border-slate-400 shadow-sm" : "text-slate-500 border-slate-200"
-                  }`}
-                >
-                  None
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDiscountType("FLAT_RUPEE")}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${
-                    discountType === "FLAT_RUPEE" ? "bg-white text-slate-900 border-slate-400 shadow-sm" : "text-slate-500 border-slate-200"
-                  }`}
-                >
-                  Flat ₹
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDiscountType("PERCENTAGE")}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${
-                    discountType === "PERCENTAGE" ? "bg-white text-slate-900 border-slate-400 shadow-sm" : "text-slate-500 border-slate-200"
-                  }`}
-                >
-                  Percentage %
-                </button>
-              </div>
-
-              {discountType !== "NONE" && (
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-slate-600">
-                    {discountType === "FLAT_RUPEE" ? "Discount in ₹:" : "Discount in %:"}
-                  </span>
-                  <NumericInput
-                    fieldSize={discountType === "PERCENTAGE" ? "compact" : "medium"}
-                    min={0}
-                    max={discountType === "PERCENTAGE" ? 100 : undefined}
-                    value={discountValue}
-                    onValueChange={setDiscountValue}
-                    className="w-28 text-xs px-2.5 py-1.5 bg-white rounded-lg border border-slate-200"
-                  />
-                  <span className="text-xs text-emerald-600 font-bold">
-                    -{formatPaise(discountPaise)}
-                  </span>
-                </div>
-              )}
-            </div>
-
+          {/* Tax settings */}
+          <div className="grid grid-cols-1 gap-6 p-4 rounded-xl bg-slate-50 border border-slate-200/80">
             {/* GST Section */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
@@ -688,12 +621,6 @@ export function CreateInvoiceModal({
               <span>Subtotal:</span>
               <span className="font-mono">{formatPaise(subtotalPaise)}</span>
             </div>
-            {discountPaise > 0 && (
-              <div className="flex justify-between text-xs text-emerald-400">
-                <span>Discount:</span>
-                <span className="font-mono">-{formatPaise(discountPaise)}</span>
-              </div>
-            )}
             {gstEnabled && (
               <>
                 {gstType === "INTRA_STATE" ? (

@@ -22,6 +22,7 @@ const invoiceItemSchema = z
     discountType: z.enum(["NONE", "FLAT_RUPEE", "PERCENTAGE"]).optional().default("NONE"),
     discountValue: z.number().nonnegative().optional().default(0),
   })
+  .refine((it) => it.discountValue === 0, "Discounts are not available for new billing.")
   .refine(
     (it) => !it.startDate || !it.endDate || it.endDate >= it.startDate,
     "Line end date cannot be earlier than line start date"
@@ -73,6 +74,8 @@ const createInvoiceSchema = z.object({
   }).optional(),
   isDraft: z.boolean().optional(),
   notes: z.string().optional(),
+}).superRefine((input, context) => {
+  if ((input.discountValue || 0) > 0) context.addIssue({ code: "custom", path: ["discountValue"], message: "Discounts are not available for new billing." });
 });
 
 export type CreateInvoiceInput = z.input<typeof createInvoiceSchema>;

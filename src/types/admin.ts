@@ -597,6 +597,7 @@ export interface RefundEntity {
   id: string;
   refundNumber: string; // REF-0001
   invoiceId: string;
+  advanceId?: string;
   invoiceNumber: string;
   customerId: string;
   customerName: string;

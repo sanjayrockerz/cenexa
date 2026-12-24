@@ -19,11 +19,11 @@ const schema = z.object({
     description: z.string().trim().min(1).max(500),
     ratePaise: z.number().int().nonnegative().max(100_000_000_000),
     quantity: z.number().positive().max(1_000_000),
-    discountType: z.enum(["NONE", "FLAT_RUPEE", "PERCENTAGE"]).default("NONE"),
-    discountValue: z.number().nonnegative().default(0),
+    discountType: z.enum(["NONE", "FLAT_RUPEE", "PERCENTAGE"]).default("NONE").refine((value) => value === "NONE", "Discounts are not available for new billing."),
+    discountValue: z.number().nonnegative().default(0).refine((value) => value === 0, "Discounts are not available for new billing."),
   })).min(1).max(100),
-  discountType: z.enum(["NONE", "FLAT_RUPEE", "PERCENTAGE"]).default("NONE"),
-  discountValue: z.number().nonnegative().default(0),
+  discountType: z.enum(["NONE", "FLAT_RUPEE", "PERCENTAGE"]).default("NONE").refine((value) => value === "NONE", "Discounts are not available for new billing."),
+  discountValue: z.number().nonnegative().default(0).refine((value) => value === 0, "Discounts are not available for new billing."),
   gstEnabled: z.boolean().default(false),
   gstType: z.enum(["INTRA_STATE", "INTER_STATE"]).default("INTRA_STATE"),
   gstRatePercent: z.number().min(0).max(28).default(18),
@@ -69,25 +69,20 @@ export async function POST(request: NextRequest) {
     };
     const items = parsed.items.map((item, index) => {
       const gross = Math.round(item.ratePaise * item.quantity);
-      const requestedDiscount = item.discountType === "FLAT_RUPEE" ? Math.round(item.discountValue * 100) : item.discountType === "PERCENTAGE" ? Math.round(gross * item.discountValue / 100) : 0;
-      const discountPaise = Math.min(gross, requestedDiscount);
-      return { id: `preview-service-${index + 1}`, invoiceId: "preview", description: item.description, ratePaise: item.ratePaise, quantity: item.quantity, billingTimeline: "ONE_TIME" as const, discountType: item.discountType, discountValue: item.discountValue, discountPaise, amountPaise: gross - discountPaise };
+      return { id: `preview-service-${index + 1}`, invoiceId: "preview", description: item.description, ratePaise: item.ratePaise, quantity: item.quantity, billingTimeline: "ONE_TIME" as const, amountPaise: gross };
     });
     const subtotalPaise = items.reduce((sum, item) => sum + item.amountPaise, 0);
-    const discountRequested = parsed.discountType === "FLAT_RUPEE" ? Math.round(parsed.discountValue * 100) : parsed.discountType === "PERCENTAGE" ? Math.round(subtotalPaise * parsed.discountValue / 100) : 0;
-    const discountPaise = Math.min(subtotalPaise, discountRequested);
-    const taxable = subtotalPaise - discountPaise;
-    const tax = parsed.gstEnabled ? Math.round(taxable * parsed.gstRatePercent / 100) : 0;
+    const tax = parsed.gstEnabled ? Math.round(subtotalPaise * parsed.gstRatePercent / 100) : 0;
     const cgstPaise = parsed.gstType === "INTRA_STATE" ? Math.floor(tax / 2) : 0;
     const sgstPaise = parsed.gstType === "INTRA_STATE" ? tax - cgstPaise : 0;
     const igstPaise = parsed.gstType === "INTER_STATE" ? tax : 0;
     const invoice = {
       id: "unissued-preview", invoiceNumber: "DRAFT PREVIEW", customerId: parsed.customerId,
       customerName: String(customer.company_name || ""), customerGstin: String(customer.gstin || ""), businessDivision: "WEB_DEV" as const,
-      invoiceType: parsed.invoiceType, status: "DRAFT" as const, subtotalPaise, discountPaise,
+      invoiceType: parsed.invoiceType, status: "DRAFT" as const, subtotalPaise, discountPaise: 0,
       gstEnabled: parsed.gstEnabled, gstType: parsed.gstType, gstRatePercent: parsed.gstRatePercent,
-      cgstPaise, sgstPaise, igstPaise, totalTaxPaise: tax, totalPaise: taxable + tax,
-      paidPaise: 0, balancePaise: taxable + tax, issueDate: parsed.issueDate, dueDate: parsed.dueDate || parsed.issueDate,
+      cgstPaise, sgstPaise, igstPaise, totalTaxPaise: tax, totalPaise: subtotalPaise + tax,
+      paidPaise: 0, balancePaise: subtotalPaise + tax, issueDate: parsed.issueDate, dueDate: parsed.dueDate || parsed.issueDate,
       termsAndConditions: parsed.notes, items, companySnapshot, customerSnapshot,
       advanceRequestSnapshot: parsed.invoiceType === "ADVANCE_INVOICE" ? {
         requestedPaise: parsed.expectedAdvancePaise,

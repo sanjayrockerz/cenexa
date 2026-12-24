@@ -128,6 +128,7 @@ async function mapRefundRows(supabase: Awaited<ReturnType<typeof requireAdminSes
     id: String(r.id),
     refundNumber: String(r.refund_number),
     invoiceId: r.invoice_id ? String(r.invoice_id) : "",
+    advanceId: r.advance_order_id ? String(r.advance_order_id) : undefined,
     invoiceNumber: r.invoice_id ? invMap.get(String(r.invoice_id)) || "Unknown" : "Advance refund",
     customerId: String(r.customer_id),
     customerName: cusMap.get(String(r.customer_id)) || "Unknown Customer",

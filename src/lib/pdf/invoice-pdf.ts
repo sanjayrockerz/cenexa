@@ -108,7 +108,7 @@ export async function generateInvoicePdf(raw: InvoicePdfInput, logoBytes?: Uint8
   const bodyLeft = left + 1;
   const bodyRight = right - 1;
   const bodyWidth = bodyRight - bodyLeft;
-  const title = invoice.invoiceType === "ADVANCE_INVOICE" ? "ADVANCE INVOICE" : "TAX INVOICE";
+  const title = invoice.invoiceType === "ADVANCE_INVOICE" ? "ADVANCE INVOICE" : invoice.invoiceType === "CREDIT" ? "CREDIT NOTE" : "TAX INVOICE";
   const isDraft = invoice.status === "DRAFT";
   const customerGstin = value(customer.gstin || invoice.customerGstin);
   const supply = stateNameFromGstin(customerGstin);
@@ -239,6 +239,8 @@ export async function generateInvoicePdf(raw: InvoicePdfInput, logoBytes?: Uint8
         ...(value(customer.phone) ? [{ label: "Mobile", lines: wrap(value(customer.phone), regular, 8.5, bodyWidth - 64) }] : []),
         ...(value(customer.email) ? [{ label: "Email", lines: wrap(value(customer.email), regular, 8.5, bodyWidth - 64) }] : []),
         ...(customerGstin ? [{ label: "GSTIN", lines: wrap(customerGstin, regular, 8.5, bodyWidth - 64) }] : []),
+        ...(value(invoice.projectReference) ? [{ label: "Project", lines: wrap(value(invoice.projectReference), regular, 8.5, bodyWidth - 64) }] : []),
+        ...(value(invoice.agreementReference) ? [{ label: "Agreement", lines: wrap(value(invoice.agreementReference), regular, 8.5, bodyWidth - 64) }] : []),
       ];
       const rowHeight = customerRows.reduce((height, row) => height + Math.max(13, row.lines.length * 10 + 3), 0);
       const customerHeight = 47 + rowHeight;

@@ -286,6 +286,60 @@ export async function getAdvanceOrderById(id: string): Promise<AdvanceOrderEntit
   return list.find((a) => a.id === id) || null;
 }
 
+export interface ProjectAdvanceAllocation {
+  id: string;
+  advanceId: string;
+  invoiceId: string;
+  invoiceProjectId?: string;
+  amountPaise: number;
+  allocatedAt: string;
+}
+
+/** Reads existing advance allocations for one project without changing receipt or invoice records. */
+export async function getProjectAdvanceAllocations(projectId: string): Promise<ProjectAdvanceAllocation[]> {
+  const id = z.string().uuid().parse(projectId);
+  const { supabase } = await requireAdminSession();
+  const [{ data: advances, error: advanceError }, { data: invoices, error: invoiceError }] = await Promise.all([
+    supabase.from("advance_orders").select("id").eq("project_id", id),
+    supabase.from("invoices").select("id").eq("project_id", id),
+  ]);
+  if (advanceError || invoiceError) throw new Error("Unable to load project advance allocations.");
+  const invoiceIds = (invoices || []).map((row) => String(row.id));
+  const linkedAdvances = invoiceIds.length
+    ? await supabase.from("advance_orders").select("id").in("invoice_id", invoiceIds)
+    : { data: [], error: null };
+  if (linkedAdvances.error) throw new Error("Unable to load project advance allocations.");
+  const advanceIds = [...new Set([...(advances || []), ...(linkedAdvances.data || [])].map((row) => String(row.id)))];
+  if (!advanceIds.length) return [];
+  const { data, error } = await supabase
+    .from("advance_allocations")
+    .select("id, advance_id, invoice_id, amount_paise, allocated_at")
+    .in("advance_id", advanceIds)
+    .order("allocated_at", { ascending: true })
+    .order("id", { ascending: true });
+  if (error) throw new Error("Unable to load project advance allocations.");
+  const invoiceProjectIds = new Set(invoiceIds);
+  const allocationInvoiceIds = [...new Set((data || []).map((row) => String(row.invoice_id)))];
+  const otherInvoices = allocationInvoiceIds.filter((invoiceId) => !invoiceProjectIds.has(invoiceId));
+  let otherProjectByInvoice = new Map<string, string>();
+  if (otherInvoices.length) {
+    const { data: relatedInvoices, error: relatedError } = await supabase.from("invoices").select("id, project_id").in("id", otherInvoices);
+    if (relatedError) throw new Error("Unable to verify project advance allocation relationships.");
+    otherProjectByInvoice = new Map((relatedInvoices || []).map((row) => [String(row.id), row.project_id ? String(row.project_id) : ""]));
+  }
+  return (data || []).map((row) => {
+    const invoiceId = String(row.invoice_id);
+    return {
+      id: String(row.id),
+      advanceId: String(row.advance_id),
+      invoiceId,
+      invoiceProjectId: invoiceProjectIds.has(invoiceId) ? id : otherProjectByInvoice.get(invoiceId) || undefined,
+      amountPaise: Number(row.amount_paise || 0),
+      allocatedAt: String(row.allocated_at),
+    };
+  });
+}
+
 export async function createAdvanceOrder(
   input: CreateAdvanceOrderInput
 ): Promise<void> {

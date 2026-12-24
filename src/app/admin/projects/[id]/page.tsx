@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { AdminDialog } from "@/components/admin/admin-dialog";
 import { ProjectAgreementField } from "@/components/admin/project-agreement-field";
-import { ProjectEntity, WorkerEntity, formatPaise } from "@/types/admin";
+import { ProjectEntity, WorkerEntity, AdvanceOrderEntity, RefundEntity, formatPaise } from "@/types/admin";
 import {
   getProjectById,
   updateProject,
@@ -19,6 +19,9 @@ import {
 import { getWorkers } from "@/lib/data/workers";
 import { getInvoices } from "@/lib/data/invoices";
 import { getPayments } from "@/lib/data/payments";
+import { getAdvanceOrders, getProjectAdvanceAllocations } from "@/lib/data/advances";
+import { getRefunds } from "@/lib/data/refunds";
+import { reconcileProjectBilling } from "@/lib/admin-controls/project-reconciliation";
 import { getExpenses } from "@/lib/data/expenses";
 import { getWorkerPayrollLedger, type WorkerPayrollEntryEntity } from "@/lib/data/payroll";
 import { getCustomerResponsibilityHistory } from "@/lib/data/agreements";
@@ -28,6 +31,7 @@ import {
   AlertCircle,
   Pencil,
   X,
+  CheckCircle2,
 } from "lucide-react";
 import { displayLabel } from "@/lib/admin-controls/display-labels";
 
@@ -41,6 +45,9 @@ export default function ProjectDetailPage() {
   const [pmHistory, setPmHistory] = useState<Record<string, unknown>[]>([]);
   const [projectInvoices, setProjectInvoices] = useState<Awaited<ReturnType<typeof getInvoices>>>([]);
   const [projectPayments, setProjectPayments] = useState<Awaited<ReturnType<typeof getPayments>>>([]);
+  const [projectAdvances, setProjectAdvances] = useState<AdvanceOrderEntity[]>([]);
+  const [projectRefunds, setProjectRefunds] = useState<RefundEntity[]>([]);
+  const [advanceAllocations, setAdvanceAllocations] = useState<Awaited<ReturnType<typeof getProjectAdvanceAllocations>>>([]);
   const [projectExpenses, setProjectExpenses] = useState<Awaited<ReturnType<typeof getExpenses>>>([]);
   const [projectPayroll, setProjectPayroll] = useState<WorkerPayrollEntryEntity[]>([]);
   const [selectedPmId, setSelectedPmId] = useState("");
@@ -80,10 +87,13 @@ export default function ProjectDetailPage() {
     setWorkers(wrks);
     if (p) {
       setSelectedPmId(p.projectManagerId || wrks[0]?.id || "");
-      const [hist, invs, pays, exps, payroll] = await Promise.all([
+      const [hist, invs, pays, advances, refunds, allocations, exps, payroll] = await Promise.all([
         getCustomerResponsibilityHistory(p.customerId).catch(() => []),
         getInvoices({ projectId: p.id }),
         getPayments(undefined, p.customerId),
+        getAdvanceOrders(undefined, p.customerId),
+        getRefunds(undefined, p.customerId),
+        getProjectAdvanceAllocations(p.id),
         getExpenses(undefined, undefined, [p.id]),
         getWorkerPayrollLedger({ projectId: p.id }),
       ]);
@@ -93,8 +103,13 @@ export default function ProjectDetailPage() {
         )
       );
       const invoiceIds = new Set(invs.map((invoice) => invoice.id));
+      const relatedAdvances = advances.filter((advance) => advance.projectId === p.id || Boolean(advance.invoiceId && invoiceIds.has(advance.invoiceId)));
+      const advanceIds = new Set(relatedAdvances.map((advance) => advance.id));
       setProjectInvoices(invs);
-      setProjectPayments(pays.filter((payment) => Boolean(payment.invoiceId && invoiceIds.has(payment.invoiceId))));
+      setProjectAdvances(relatedAdvances);
+      setProjectPayments(pays.filter((payment) => Boolean((payment.invoiceId && invoiceIds.has(payment.invoiceId)) || (payment.advanceId && advanceIds.has(payment.advanceId)))));
+      setProjectRefunds(refunds.filter((refund) => Boolean((refund.invoiceId && invoiceIds.has(refund.invoiceId)) || (refund.advanceId && advanceIds.has(refund.advanceId)))));
+      setAdvanceAllocations(allocations);
       setProjectExpenses(exps.filter((expense) => expense.projectId === p.id));
       setProjectPayroll(payroll);
     }
@@ -271,12 +286,59 @@ export default function ProjectDetailPage() {
     );
   }
 
-  const issuedPaise = projectInvoices.filter((invoice) => invoice.status !== "CANCELLED" && invoice.status !== "DRAFT").reduce((sum, invoice) => sum + invoice.totalPaise, 0);
-  const collectedPaise = projectPayments.reduce((sum, payment) => sum + payment.amountPaise, 0);
-  const receivablePaise = projectInvoices.filter((invoice) => invoice.status !== "CANCELLED" && invoice.status !== "DRAFT").reduce((sum, invoice) => sum + invoice.balancePaise, 0);
+  const reconciliation = reconcileProjectBilling({
+    projectId: project.id,
+    contractValuePaise: project.agreedValuePaise,
+    invoices: projectInvoices.map((invoice) => ({ id: invoice.id, invoiceType: invoice.invoiceType, status: invoice.status, totalPaise: invoice.totalPaise, balancePaise: invoice.balancePaise })),
+    payments: projectPayments.map((payment) => ({ id: payment.id, invoiceId: payment.invoiceId, advanceId: payment.advanceId, amountPaise: payment.amountPaise })),
+    advances: projectAdvances.map((advance) => ({ id: advance.id, receivedPaise: advance.receivedPaise })),
+    refunds: projectRefunds.map((refund) => ({ invoiceId: refund.invoiceId, advanceId: refund.advanceId, refundAmountPaise: refund.refundAmountPaise, refundMode: refund.refundMode, status: refund.status })),
+    allocations: advanceAllocations.map((allocation) => ({ advanceId: allocation.advanceId, invoiceProjectId: allocation.invoiceProjectId, amountPaise: allocation.amountPaise })),
+  });
+  const issuedPaise = reconciliation.normalInvoiceTotalPaise;
+  const collectedPaise = reconciliation.receivedPaise;
+  const receivablePaise = reconciliation.invoiceOutstandingPaise;
   const earnedCompensationPaise = projectPayroll.filter((entry) => ["PROJECT_COMPENSATION", "INCENTIVE_ACCRUAL", "ADJUSTMENT"].includes(entry.entryType)).reduce((sum, entry) => sum + entry.amountPaise, 0);
   const paidCompensationPaise = projectPayroll.filter((entry) => entry.entryType === "PAYOUT").reduce((sum, entry) => sum + entry.amountPaise, 0);
-  const directExpensesPaise = projectExpenses.filter((expense) => expense.paymentStatus !== "REVERSED").reduce((sum, expense) => sum + expense.amountPaise, 0);
+  const invoiceById = new Map(projectInvoices.map((invoice) => [invoice.id, invoice]));
+  const advanceById = new Map(projectAdvances.map((advance) => [advance.id, advance]));
+  const historyEvents = [
+    ...projectPayments.map((payment) => {
+      const invoice = payment.invoiceId ? invoiceById.get(payment.invoiceId) : undefined;
+      const advance = payment.advanceId ? advanceById.get(payment.advanceId) : undefined;
+      const isAdvanceReceipt = Boolean(advance || invoice?.invoiceType === "ADVANCE_INVOICE");
+      return {
+        id: `payment-${payment.id}`,
+        date: payment.paymentDate,
+        reference: advance?.advanceNumber || payment.invoiceNumber || payment.paymentNumber,
+        type: isAdvanceReceipt ? "Advance received" : "Invoice payment",
+        method: payment.paymentMode.replaceAll("_", " "),
+        amountPaise: payment.amountPaise,
+        paymentId: payment.id,
+        invoiceId: invoice?.id,
+        advanceId: advance?.id,
+      };
+    }),
+    ...projectRefunds.filter((refund) => refund.status === "PROCESSED").map((refund) => ({
+      id: `refund-${refund.id}`,
+      date: refund.processedAt,
+      reference: refund.refundNumber,
+      type: refund.refundMode === "CREDIT_NOTE" ? "Credit note" : "Refund",
+      method: refund.refundMode.replaceAll("_", " "),
+      amountPaise: -refund.refundAmountPaise,
+      paymentId: undefined,
+      invoiceId: refund.invoiceId || undefined,
+      advanceId: refund.advanceId,
+    })),
+  ].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  const historyNetPaise = historyEvents.reduce((sum, event) => sum + (event.type === "Credit note" ? 0 : event.amountPaise), 0);
+  const historyBalancesReconcile = historyNetPaise === collectedPaise;
+  let runningReceivedPaise = 0;
+  const historyRows = historyEvents.map((event) => {
+    runningReceivedPaise = Math.max(0, runningReceivedPaise + event.amountPaise);
+    return { ...event, remainingPaise: historyBalancesReconcile ? Math.max(0, project.agreedValuePaise - runningReceivedPaise) : null };
+  }).reverse();
+  const invoiceDocuments = projectInvoices.filter((invoice) => invoice.invoiceType !== "ADVANCE_INVOICE");
 
   return (
     <div className="space-y-6">
@@ -336,18 +398,64 @@ export default function ProjectDetailPage() {
         </div>
       </div>
 
-      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {[
-          ["Issued invoice value", formatPaise(issuedPaise), "bg-[#e7f0ff] text-[#155dfc]"],
-          ["Actual collections", formatPaise(collectedPaise), "bg-[#e5f8ef] text-emerald-700"],
-          ["Outstanding receivables", formatPaise(receivablePaise), "bg-[#fff0e3] text-orange-700"],
-          ["Contribution · issued invoice basis", formatPaise(issuedPaise - earnedCompensationPaise - directExpensesPaise), "bg-[#efe8ff] text-violet-700"],
-        ].map(([label, value, tone]) => (
-          <div key={label} className={`rounded-xl border border-white p-4 ${tone}`}>
-            <p className="text-[11px] font-semibold opacity-80">{label}</p>
-            <p className="mt-2 text-2xl font-extrabold tabular-nums text-[#0B1F40]">{value}</p>
+      <section id="project-billing" className="scroll-mt-24 rounded-xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-extrabold text-[#0B1F40]">Project financial summary</h2>
+            <p className="mt-1 text-[11px] text-slate-500">Contract balance, issued invoices, and cash receipts are tracked separately.</p>
           </div>
-        ))}
+          <div className="flex items-center gap-2">
+            {reconciliation.fullyReconciled && <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800"><CheckCircle2 size={13} /> Project Payments Completed</span>}
+          </div>
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-2.5 xl:grid-cols-5">
+          {[
+            ["Project value", formatPaise(project.agreedValuePaise)],
+            ["Received", formatPaise(collectedPaise)],
+            ["Remaining", formatPaise(reconciliation.remainingProjectPaise)],
+            ["Issued invoice value", formatPaise(issuedPaise)],
+            ["Invoice balance", formatPaise(receivablePaise)],
+          ].map(([label, value]) => <div key={label} className="rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2.5"><p className="text-[11px] font-medium text-slate-500">{label}</p><p className="mt-1 text-base font-bold tabular-nums text-slate-900">{value}</p></div>)}
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-slate-100 pt-3 text-[11px]">
+          <span className="text-slate-500">Payment status: <strong className="text-slate-800">{displayLabel(reconciliation.paymentStatus)}</strong></span>
+          <span className="text-slate-500">Advance received: <strong className="tabular-nums text-slate-800">{formatPaise(reconciliation.advanceReceivedPaise)}</strong></span>
+          <span className="text-slate-500">Advance applied here: <strong className="tabular-nums text-slate-800">{formatPaise(reconciliation.appliedAdvancePaise)}</strong></span>
+          <span className="text-slate-500">Unapplied advance: <strong className="tabular-nums text-slate-800">{formatPaise(reconciliation.unappliedAdvancePaise)}</strong></span>
+        </div>
+        {reconciliation.allocatedOutsideProjectPaise > 0 && <p role="status" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">{formatPaise(reconciliation.allocatedOutsideProjectPaise)} from this project&apos;s advances is allocated to another project&apos;s invoice. Review the allocation before closing this project.</p>}
+        {reconciliation.cashRefundPaise > 0 && <p className="mt-2 text-[11px] text-slate-500">Processed cash refunds: <strong className="tabular-nums text-slate-700">{formatPaise(reconciliation.cashRefundPaise)}</strong></p>}
+      </section>
+
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5">
+          <div className="mb-3 flex items-center justify-between gap-3"><div><h2 className="text-sm font-extrabold text-[#0B1F40]">Advances</h2><p className="mt-1 text-[11px] text-slate-500">Receipts and allocations tied to this project.</p></div><Link href="/admin/finance/advances" className="shrink-0 text-xs font-bold text-[#124BFF] hover:underline">Open advances</Link></div>
+          {projectAdvances.length === 0 ? <p className="rounded-lg bg-slate-50 px-3 py-4 text-xs text-slate-500">No advance orders are linked to this project.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[590px] text-xs"><thead><tr className="border-b border-slate-200 text-left text-[10px] font-semibold uppercase tracking-wide text-slate-500"><th className="py-2 pr-3">Reference</th><th className="px-2 py-2 text-right">Value</th><th className="px-2 py-2 text-right">Received</th><th className="px-2 py-2 text-right">Applied</th><th className="px-2 py-2 text-right">Available</th><th className="py-2 pl-2">Status</th><th className="py-2 pl-2">Actions</th></tr></thead><tbody className="divide-y divide-slate-100">{projectAdvances.map((advance) => {
+            const applied = advanceAllocations.filter((allocation) => allocation.advanceId === advance.id).reduce((sum, allocation) => sum + allocation.amountPaise, 0);
+            const available = Math.max(0, advance.receivedPaise - applied);
+            return <tr key={advance.id}><td className="py-2.5 pr-3 font-semibold text-slate-900">{advance.advanceNumber}<span className="mt-0.5 block text-[10px] font-normal text-slate-500">Order {displayLabel(advance.status)}</span></td><td className="px-2 py-2.5 text-right tabular-nums">{formatPaise(advance.totalOrderValuePaise)}</td><td className="px-2 py-2.5 text-right tabular-nums">{formatPaise(advance.receivedPaise)}</td><td className="px-2 py-2.5 text-right tabular-nums">{formatPaise(applied)}</td><td className="px-2 py-2.5 text-right tabular-nums">{formatPaise(available)}</td><td className="py-2.5 pl-2 text-slate-600">{displayLabel(advance.status)}</td><td className="py-2.5 pl-2"><Link className="font-semibold text-[#124BFF] hover:underline" href={`/admin/finance/advances?advanceId=${encodeURIComponent(advance.id)}`}>View</Link>{advance.invoiceId && <a className="ml-2 font-semibold text-[#124BFF] hover:underline" href={`/api/admin/invoices/${encodeURIComponent(advance.invoiceId)}/pdf`} download={`Advance-${advance.advanceNumber}.pdf`}>PDF</a>}</td></tr>;
+          })}</tbody></table></div>}
+          {reconciliation.allocatedOutsideProjectPaise > 0 && <p className="mt-3 text-[11px] text-amber-800">Available amounts above exclude allocations made to other project invoices.</p>}
+        </section>
+
+        <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5">
+          <div className="mb-3"><h2 className="text-sm font-extrabold text-[#0B1F40]">Project invoices</h2><p className="mt-1 text-[11px] text-slate-500">Advance documents are listed in the Advances section.</p></div>
+          {invoiceDocuments.length === 0 ? <p className="rounded-lg bg-slate-50 px-3 py-4 text-xs text-slate-500">No invoice documents are linked to this project.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[470px] text-xs"><thead><tr className="border-b border-slate-200 text-left text-[10px] font-semibold uppercase tracking-wide text-slate-500"><th className="py-2 pr-3">Invoice</th><th className="px-2 py-2">Date</th><th className="px-2 py-2 text-right">Total</th><th className="px-2 py-2 text-right">Balance</th><th className="px-2 py-2">Status</th><th className="py-2 pl-2">Actions</th></tr></thead><tbody className="divide-y divide-slate-100">{invoiceDocuments.map((invoice) => <tr key={invoice.id}><td className="py-2.5 pr-3 font-semibold text-slate-900">{invoice.invoiceNumber}<span className="mt-0.5 block text-[10px] font-normal text-slate-500">{displayLabel(invoice.invoiceType)}</span></td><td className="px-2 py-2.5 text-slate-600">{invoice.issueDate}</td><td className="px-2 py-2.5 text-right tabular-nums">{formatPaise(invoice.totalPaise)}</td><td className="px-2 py-2.5 text-right tabular-nums">{formatPaise(invoice.balancePaise)}</td><td className="px-2 py-2.5 text-slate-600">{displayLabel(invoice.status)}</td><td className="py-2.5 pl-2"><Link className="font-semibold text-[#124BFF] hover:underline" href={`/admin/finance/invoices?invoiceId=${encodeURIComponent(invoice.id)}`}>View</Link>{invoice.status !== "DRAFT" && <a className="ml-2 font-semibold text-[#124BFF] hover:underline" href={`/api/admin/invoices/${encodeURIComponent(invoice.id)}/pdf`} download={`Invoice-${invoice.invoiceNumber}.pdf`}>PDF</a>}</td></tr>)}</tbody></table></div>}
+        </section>
+      </div>
+
+      <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5">
+        <div className="mb-3 flex flex-wrap items-end justify-between gap-2"><div><h2 className="text-sm font-extrabold text-[#0B1F40]">Project payment history</h2><p className="mt-1 text-[11px] text-slate-500">Recorded receipts and refunds linked to this project, in date order.</p></div><span className="text-[11px] text-slate-500">{historyRows.length} records</span></div>
+        {!historyBalancesReconcile && <p role="status" className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">The advance register and linked payment records differ by {formatPaise(Math.abs(collectedPaise - historyNetPaise))}. Project totals use the authoritative advance and invoice records; remaining balance is omitted from individual history rows until details reconcile.</p>}
+        {historyRows.length === 0 ? <p className="rounded-lg bg-slate-50 px-3 py-4 text-xs text-slate-500">No linked payment or refund records have been recorded.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-xs"><thead><tr className="border-b border-slate-200 text-left text-[10px] font-semibold uppercase tracking-wide text-slate-500"><th className="py-2 pr-3">Date</th><th className="px-2 py-2">Document reference</th><th className="px-2 py-2">Payment type</th><th className="px-2 py-2">Method</th><th className="px-2 py-2 text-right">Amount</th><th className="px-2 py-2 text-right">Remaining</th><th className="py-2 pl-2">Actions</th></tr></thead><tbody className="divide-y divide-slate-100">{historyRows.map((row) => <tr key={row.id}><td className="py-2.5 pr-3 whitespace-nowrap text-slate-600">{row.date.slice(0, 10)}</td><td className="px-2 py-2.5 font-semibold text-slate-900">{row.reference}</td><td className="px-2 py-2.5 text-slate-700">{row.type}</td><td className="px-2 py-2.5 text-slate-600">{row.method}</td><td className={`px-2 py-2.5 text-right font-semibold tabular-nums ${row.amountPaise < 0 ? "text-rose-700" : "text-slate-900"}`}>{formatPaise(row.amountPaise)}</td><td className="px-2 py-2.5 text-right tabular-nums text-slate-700">{row.remainingPaise == null ? "—" : formatPaise(row.remainingPaise)}</td><td className="py-2.5 pl-2 whitespace-nowrap">{row.invoiceId && <Link className="font-semibold text-[#124BFF] hover:underline" href={`/admin/finance/invoices?invoiceId=${encodeURIComponent(row.invoiceId)}`}>Invoice</Link>}{row.advanceId && <Link className="font-semibold text-[#124BFF] hover:underline" href={`/admin/finance/advances?advanceId=${encodeURIComponent(row.advanceId)}`}>Advance</Link>}{row.paymentId && <a className="ml-2 font-semibold text-[#124BFF] hover:underline" href={`/api/admin/payments/${encodeURIComponent(row.paymentId)}/receipt`} target="_blank" rel="noreferrer">Receipt PDF</a>}</td></tr>)}</tbody></table></div>}
+      </section>
+
+      <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5">
+        <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+          <div><h2 className="text-sm font-extrabold text-[#0B1F40]">Project expenses</h2><p className="mt-1 text-[11px] text-slate-500">Recorded project costs, paid amounts, and outstanding expense balances.</p></div>
+          <Link href="/admin/finance/expenses" className="text-xs font-bold text-[#124BFF] hover:underline">Open expense ledger</Link>
+        </div>
+        {projectExpenses.length === 0 ? <p className="rounded-lg bg-slate-50 px-3 py-4 text-xs text-slate-500">No expenses are linked to this project.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-xs"><thead><tr className="border-b border-slate-200 text-left text-[10px] font-semibold uppercase tracking-wide text-slate-500"><th className="py-2 pr-3">Date</th><th className="px-2 py-2">Expense / payee</th><th className="px-2 py-2">Status</th><th className="px-2 py-2 text-right">Incurred</th><th className="px-2 py-2 text-right">Paid</th><th className="px-2 py-2 text-right">Payable</th></tr></thead><tbody className="divide-y divide-slate-100">{projectExpenses.map((expense) => { const payablePaise = expense.paymentStatus === "REVERSED" ? 0 : Math.max(0, expense.amountPaise - expense.paidPaise); return <tr key={expense.id}><td className="py-2.5 pr-3 whitespace-nowrap text-slate-600">{expense.expenseDate.slice(0, 10)}</td><td className="px-2 py-2.5"><span className="font-semibold text-slate-900">{expense.vendorName}</span><span className="mt-0.5 block text-[10px] text-slate-500">{expense.expenseNumber} · {displayLabel(expense.category)}</span></td><td className="px-2 py-2.5 text-slate-600">{displayLabel(expense.paymentStatus)}</td><td className="px-2 py-2.5 text-right tabular-nums">{formatPaise(expense.amountPaise)}</td><td className="px-2 py-2.5 text-right tabular-nums">{formatPaise(expense.paidPaise)}</td><td className="px-2 py-2.5 text-right font-semibold tabular-nums">{formatPaise(payablePaise)}</td></tr>; })}</tbody></table></div>}
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
