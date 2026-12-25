@@ -5,7 +5,7 @@ export type ServiceHeroVisual = {
   alt: string;
   width?: number;
   height?: number;
-  variant?: "website-development-3d";
+  variant?: "website-development-3d" | "service-3d";
 };
 
 export const serviceHeroVisuals: Record<ServiceSlug, ServiceHeroVisual> = {
@@ -17,14 +17,18 @@ export const serviceHeroVisuals: Record<ServiceSlug, ServiceHeroVisual> = {
     variant: "website-development-3d",
   },
   "custom-billing-software": {
-    src: "/images/hero/custom-software.webp",
-    alt: "Custom software and billing workflow interface with operations table, customers, and launch pipeline",
+    src: "/images/illustrations/services/custom-billing-software-3d.webp",
+    alt: "3D point-of-sale billing and inventory illustration with stock management and receipt printing",
+    width: 1536,
+    height: 1024,
+    variant: "service-3d",
   },
   "ai-automation-whatsapp-chatbots": {
-    src: "/images/hero/ai-automation-workflow.webp",
-    alt: "AI automation workflow connecting new enquiry, AI processing, human approval, and completed tasks",
-    width: 1004,
-    height: 491,
+    src: "/images/illustrations/services/ai-automation-whatsapp-chatbots-3d.webp",
+    alt: "3D AI automation hub connecting chatbot, email, calendar, and task workflow tools",
+    width: 1536,
+    height: 1024,
+    variant: "service-3d",
   },
   "digital-marketing": {
     src: "/images/hero/digital-marketing-dashboard.webp",

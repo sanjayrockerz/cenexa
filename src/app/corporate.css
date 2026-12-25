@@ -4106,21 +4106,26 @@
 }
 
 /* Website Development uses the transparent 3D artwork as a direct hero image. */
-.cx-page-hero__grid--website-development-3d {
+.cx-page-hero__grid--website-development-3d,
+.cx-page-hero__grid--service-3d {
   grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr);
   gap: clamp(28px, 3vw, 48px);
 }
-.corporate-page .cx-page-hero__grid--website-development-3d {
+.corporate-page .cx-page-hero__grid--website-development-3d,
+.corporate-page .cx-page-hero__grid--service-3d {
   min-height: 0;
 }
-.cx-page-hero__art--website-development-3d {
+.cx-page-hero__art--website-development-3d,
+.cx-page-hero__art--service-3d {
   min-height: 0;
   width: 100%;
   aspect-ratio: 3 / 2;
   margin-inline: auto;
 }
-.cx-page-hero__art--website-development-3d .cx-page-hero__halo { display: none; }
-.cx-page-hero__art--website-development-3d .cx-page-hero__illustration {
+.cx-page-hero__art--website-development-3d .cx-page-hero__halo,
+.cx-page-hero__art--service-3d .cx-page-hero__halo { display: none; }
+.cx-page-hero__art--website-development-3d .cx-page-hero__illustration,
+.cx-page-hero__art--service-3d .cx-page-hero__illustration {
   display: block;
   width: 100%;
   max-width: 720px;
@@ -4129,10 +4134,14 @@
   object-fit: contain;
 }
 @media (max-width: 1100px) {
-  .cx-page-hero__grid--website-development-3d { grid-template-columns: minmax(0, 1fr); gap: 30px; }
-  .corporate-page .cx-page-hero__grid--website-development-3d { gap: 30px; }
-  .cx-page-hero__art--website-development-3d { max-width: 720px; min-height: 0; }
+  .cx-page-hero__grid--website-development-3d,
+  .cx-page-hero__grid--service-3d { grid-template-columns: minmax(0, 1fr); gap: 30px; }
+  .corporate-page .cx-page-hero__grid--website-development-3d,
+  .corporate-page .cx-page-hero__grid--service-3d { gap: 30px; }
+  .cx-page-hero__art--website-development-3d,
+  .cx-page-hero__art--service-3d { max-width: 720px; min-height: 0; }
 }
 @media (max-width: 620px) {
-  .cx-page-hero__grid--website-development-3d { gap: 24px; }
+  .cx-page-hero__grid--website-development-3d,
+  .cx-page-hero__grid--service-3d { gap: 24px; }
 }
