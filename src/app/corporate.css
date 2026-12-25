@@ -419,6 +419,7 @@
   .career-consultation { width: calc(100% - 36px); margin-top: 32px; }
   .career-page .cx-cta-band { margin-bottom: 32px; }
 }
+
 @media (max-width: 359px) {
   .career-hero__actions { align-items: stretch; flex-direction: column; }
   .career-hero__actions .career-button { width: fit-content; min-width: 180px; }
@@ -4102,4 +4103,36 @@
   #main-content .career-page .career-contact-card h2 { font-size: 21px !important; }
   #main-content .career-page .career-form-heading h2 { font-size: 24px !important; }
   #main-content .career-page .career-track-card h3 { font-size: 14px !important; }
+}
+
+/* Website Development uses the transparent 3D artwork as a direct hero image. */
+.cx-page-hero__grid--website-development-3d {
+  grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr);
+  gap: clamp(28px, 3vw, 48px);
+}
+.corporate-page .cx-page-hero__grid--website-development-3d {
+  min-height: 0;
+}
+.cx-page-hero__art--website-development-3d {
+  min-height: 0;
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  margin-inline: auto;
+}
+.cx-page-hero__art--website-development-3d .cx-page-hero__halo { display: none; }
+.cx-page-hero__art--website-development-3d .cx-page-hero__illustration {
+  display: block;
+  width: 100%;
+  max-width: 720px;
+  height: auto;
+  border-radius: 0;
+  object-fit: contain;
+}
+@media (max-width: 1100px) {
+  .cx-page-hero__grid--website-development-3d { grid-template-columns: minmax(0, 1fr); gap: 30px; }
+  .corporate-page .cx-page-hero__grid--website-development-3d { gap: 30px; }
+  .cx-page-hero__art--website-development-3d { max-width: 720px; min-height: 0; }
+}
+@media (max-width: 620px) {
+  .cx-page-hero__grid--website-development-3d { gap: 24px; }
 }

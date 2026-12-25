@@ -47,14 +47,14 @@ export function PageHero({
     <section className={`cx-page-hero cx-page-hero--${tone}`}>
       <div className="cx-container">
         <Breadcrumbs items={breadcrumbItems ?? [{ label: eyebrow }]} />
-        <div className="cx-page-hero__grid">
+        <div className={`cx-page-hero__grid${visual?.variant ? ` cx-page-hero__grid--${visual.variant}` : ""}`}>
           <div>
             <p className="cx-eyebrow">{eyebrow}</p>
             <h1>{title}</h1>
             <p className="cx-page-hero__description">{description}</p>
             {children && <div className="cx-page-hero__actions">{children}</div>}
           </div>
-          <div className={`cx-page-hero__art${visual ? " cx-page-hero__art--illustrated" : ""}${visualMode ? " cx-page-hero__art--native" : ""}${serviceLinks ? " cx-page-hero__art--services" : ""}`}>
+          <div className={`cx-page-hero__art${visual ? " cx-page-hero__art--illustrated" : ""}${visual?.variant ? ` cx-page-hero__art--${visual.variant}` : ""}${visualMode ? " cx-page-hero__art--native" : ""}${serviceLinks ? " cx-page-hero__art--services" : ""}`}>
             {visualMode === "industries" ? (
               <IndustriesHeroVisual />
             ) : visual ? (
@@ -64,7 +64,7 @@ export function PageHero({
                 width={visual.width ?? 1024}
                 height={visual.height ?? 768}
                 priority
-                sizes="(max-width: 767px) 92vw, (max-width: 1199px) 46vw, 560px"
+                sizes={visual?.variant === "website-development-3d" ? "(max-width: 1100px) min(92vw, 720px), (max-width: 1399px) 47vw, 680px" : "(max-width: 767px) 92vw, (max-width: 1199px) 46vw, 560px"}
                 className="cx-page-hero__illustration"
               />
             ) : (

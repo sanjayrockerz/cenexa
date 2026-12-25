@@ -5,14 +5,16 @@ export type ServiceHeroVisual = {
   alt: string;
   width?: number;
   height?: number;
+  variant?: "website-development-3d";
 };
 
 export const serviceHeroVisuals: Record<ServiceSlug, ServiceHeroVisual> = {
   "website-development": {
-    src: "/images/hero/website-development-preview.webp",
-    alt: "Responsive desktop and mobile website preview showing Haven Home storefront",
-    width: 1026,
-    height: 674,
+    src: "/images/illustrations/services/website-development-3d.webp",
+    alt: "Glossy 3D illustration of a responsive website interface on desktop and mobile devices",
+    width: 1536,
+    height: 1024,
+    variant: "website-development-3d",
   },
   "custom-billing-software": {
     src: "/images/hero/custom-software.webp",
