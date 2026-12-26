@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { internationalMarkets, services } from "@/data/site";
 import { HeroCharacterScene } from "./hero-scene";
+import { MobileMarketsCarousel } from "./markets-carousel";
 import { ConsultationLink, WhatsAppIcon } from "./shared";
 
 export function HeroSection() {
@@ -220,6 +221,7 @@ export function GlobalMarketsStrip() {
             </li>
           ))}
         </ul>
+        <MobileMarketsCarousel />
       </div>
     </section>
   );
