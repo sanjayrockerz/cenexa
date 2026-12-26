@@ -1,15 +1,19 @@
 "use client";
 
 import { useEffect } from "react";
-import { Download, X } from "lucide-react";
+import Link from "next/link";
+import { Download, Pencil, Send, Trash2, X, XCircle } from "lucide-react";
 import type { InvoiceEntity } from "@/types/admin";
 
 interface InvoicePrintModalProps {
   invoice: InvoiceEntity | null;
   onClose: () => void;
+  onIssueDraft?: (invoice: InvoiceEntity) => void;
+  onDeleteDraft?: (invoice: InvoiceEntity) => void;
+  onCancelInvoice?: (invoice: InvoiceEntity) => void;
 }
 
-export function InvoicePrintModal({ invoice, onClose }: InvoicePrintModalProps) {
+export function InvoicePrintModal({ invoice, onClose, onIssueDraft, onDeleteDraft, onCancelInvoice }: InvoicePrintModalProps) {
   useEffect(() => {
     if (!invoice) return;
     const closeOnEscape = (event: KeyboardEvent) => {
@@ -39,6 +43,17 @@ export function InvoicePrintModal({ invoice, onClose }: InvoicePrintModalProps) 
             <p className="truncate text-xs text-slate-500">{invoice.invoiceNumber}</p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
+            {invoice.status === "DRAFT" && <>
+              <Link
+                href={`/admin/finance/invoices/new?draftId=${encodeURIComponent(invoice.id)}`}
+                className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500"
+              >
+                <Pencil size={14} aria-hidden="true" /><span className="hidden sm:inline">Edit draft</span>
+              </Link>
+              {onIssueDraft && <button type="button" onClick={() => onIssueDraft(invoice)} className="inline-flex h-9 items-center gap-2 rounded-lg border border-emerald-200 px-3 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"><Send size={14} aria-hidden="true" /><span className="hidden sm:inline">Issue</span></button>}
+              {onDeleteDraft && <button type="button" onClick={() => onDeleteDraft(invoice)} aria-label={`Delete draft ${invoice.invoiceNumber}`} title="Delete draft" className="grid h-9 w-9 place-items-center rounded-lg text-rose-700 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"><Trash2 size={15} aria-hidden="true" /></button>}
+            </>}
+            {invoice.status !== "DRAFT" && invoice.status !== "CANCELLED" && invoice.status !== "PAID" && invoice.paidPaise === 0 && (invoice.advanceAppliedPaise || 0) === 0 && onCancelInvoice && <button type="button" onClick={() => onCancelInvoice(invoice)} className="inline-flex h-9 items-center gap-2 rounded-lg border border-rose-200 px-3 text-xs font-semibold text-rose-800 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"><XCircle size={14} aria-hidden="true" /><span className="hidden sm:inline">Cancel invoice</span></button>}
             <a
               href={pdfUrl}
               download={`Invoice-${invoice.invoiceNumber}.pdf`}

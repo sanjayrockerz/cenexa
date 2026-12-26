@@ -1,19 +1,13 @@
 "use client";
 
-import { Fragment, useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import {
   FileText,
   Eye,
-  Download,
   Plus,
-  ChevronDown,
-  ChevronRight,
   Receipt,
-  XCircle,
-  Send,
-  Copy,
-  Pencil,
+  Trash2,
   CircleDollarSign,
 } from "lucide-react";
 import { InvoiceEntity, CustomerEntity, ServiceEntity, AdvanceOrderEntity, formatPaise } from "@/types/admin";
@@ -24,7 +18,7 @@ import {
   createInvoice,
   cancelInvoice,
   issueDraftInvoice,
-  duplicateInvoiceToDraft,
+  deleteDraftInvoice,
   CreateInvoiceInput,
 } from "@/lib/data/invoices";
 import { getCustomers } from "@/lib/data/customers";
@@ -65,8 +59,7 @@ export default function InvoicesPage() {
   // Modals
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [previewInvoice, setPreviewInvoice] = useState<InvoiceEntity | null>(null);
-  const [expandedInvoiceId, setExpandedInvoiceId] = useState<string | null>(null);
-  const [confirmTarget, setConfirmTarget] = useState<{ type: "ISSUE" | "CANCEL"; invoice: InvoiceEntity } | null>(null);
+  const [confirmTarget, setConfirmTarget] = useState<{ type: "ISSUE" | "CANCEL" | "DELETE"; invoice: InvoiceEntity } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [confirmError, setConfirmError] = useState("");
 
@@ -85,7 +78,7 @@ export default function InvoicesPage() {
       const invData = result.invoices;
       setInvoices(invData); setTotal(result.total); setTotalPages(result.totalPages);
       const requestedInvoiceId = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("invoiceId") : null;
-      if (requestedInvoiceId && invData.some((invoice) => invoice.id === requestedInvoiceId)) setExpandedInvoiceId(requestedInvoiceId);
+      if (requestedInvoiceId && invData.some((invoice) => invoice.id === requestedInvoiceId)) setPreviewInvoice(invData.find((invoice) => invoice.id === requestedInvoiceId) || null);
     } catch (error) {
       if (requestId === listRequest.current) setLoadError(error instanceof Error ? error.message : "Invoice records could not be loaded.");
     } finally {
@@ -154,7 +147,8 @@ export default function InvoicesPage() {
     setConfirmBusy(true); setConfirmError("");
     try {
       if (confirmTarget.type === "CANCEL") await cancelInvoice(confirmTarget.invoice.id, reason || "");
-      else await issueDraftInvoice(confirmTarget.invoice.id);
+      else if (confirmTarget.type === "ISSUE") await issueDraftInvoice(confirmTarget.invoice.id);
+      else await deleteDraftInvoice(confirmTarget.invoice.id);
       setConfirmTarget(null);
       await loadData();
     } catch (error) {
@@ -235,13 +229,9 @@ export default function InvoicesPage() {
           <table className="w-full text-xs text-left">
             <thead>
               <tr className="text-[11px] font-semibold text-slate-400 border-b border-slate-100 bg-slate-50/50">
-                <th className="py-3 px-3 w-8"></th>
                 <th className="py-3 px-3">Invoice No.</th>
                 <th className="py-3 px-3">Customer</th>
-                <th className="py-3 px-3">Type</th>
-                <th className="py-3 px-3">Issue / Due</th>
-                <th className="py-3 px-3 text-right">Subtotal</th>
-                <th className="py-3 px-3 text-right">GST</th>
+                <th className="py-3 px-3">Date / Due</th>
                 <th className="py-3 px-3 text-right">Total</th>
                 <th className="py-3 px-3 text-right">Balance</th>
                 <th className="py-3 px-3 text-right">Status</th>
@@ -251,7 +241,7 @@ export default function InvoicesPage() {
             <tbody className="divide-y divide-slate-100">
               {visibleInvoices.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="py-10 text-center space-y-3">
+                  <td colSpan={7} className="py-10 text-center space-y-3">
                     <p className="text-slate-500">{loading ? "Loading invoices…" : loadError ? "Invoices could not be loaded." : "No invoices match the current filters."}</p>
                     <div>
                       <Link
@@ -264,26 +254,12 @@ export default function InvoicesPage() {
                   </td>
                 </tr>
               ) : (
-                visibleInvoices.map((inv) => {
-                  const isExpanded = expandedInvoiceId === inv.id;
-                  return (
-                    <Fragment key={inv.id}>
+                visibleInvoices.map((inv) => (
                       <tr
                         key={inv.id}
-                        className={`hover:bg-slate-50/70 transition-colors ${isExpanded ? "bg-blue-50/30" : ""
-                          }`}
+                        className="hover:bg-slate-50/70 transition-colors"
                       >
-                        <td className="py-3 px-3 text-center">
-                          <button
-                            type="button"
-                            onClick={() => setExpandedInvoiceId(isExpanded ? null : inv.id)}
-                            className="p-1 rounded text-slate-400 hover:text-slate-700"
-                            title="Expand line items"
-                          >
-                            {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                          </button>
-                        </td>
-                        <td className="py-3 px-3 font-mono font-bold text-[#124BFF] flex items-center gap-1.5">
+                        <td className="py-3 px-3 font-mono font-bold text-[#124BFF]">
                           <FileText size={13} /> {inv.invoiceNumber}
                         </td>
                         <td className="py-3 px-3">
@@ -292,20 +268,9 @@ export default function InvoicesPage() {
                             {inv.customerGstin || "Non-GST"}
                           </div>
                         </td>
-                        <td className="py-3 px-3">
-                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-bold text-slate-600">
-                            {displayLabel(inv.invoiceType)}
-                          </span>
-                        </td>
                         <td className="py-3 px-3 text-slate-500">
                           <div>{inv.issueDate}</div>
                           <div className="text-[10px] text-slate-400">Due: {inv.dueDate}</div>
-                        </td>
-                        <td className="py-3 px-3 text-right tabular-nums text-slate-600 font-mono">
-                          {formatPaise(inv.subtotalPaise)}
-                        </td>
-                        <td className="py-3 px-3 text-right tabular-nums text-slate-500 font-mono">
-                          {inv.gstEnabled ? formatPaise(inv.totalTaxPaise) : "₹0"}
                         </td>
                         <td className="py-3 px-3 text-right font-bold text-[#0B1F40] tabular-nums font-mono">
                           {formatPaise(inv.totalPaise)}
@@ -323,15 +288,7 @@ export default function InvoicesPage() {
                           </AdminStatusBadge>
                         </td>
                         <td className="py-3 px-3 text-center">
-                          <div className="flex items-center justify-center gap-1">
-                            <a
-                              href={`/api/admin/invoices/${inv.id}/pdf`}
-                              download={`Invoice-${inv.invoiceNumber}.pdf`}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-[#124BFF] hover:bg-blue-50 transition-colors"
-                              title="Download Official A4 PDF"
-                            >
-                              <Download size={14} />
-                            </a>
+                          <div className="flex flex-wrap items-center justify-center gap-1">
                             <button
                               type="button"
                               onClick={() => setPreviewInvoice(inv)}
@@ -341,111 +298,23 @@ export default function InvoicesPage() {
                             >
                               <Eye size={14} />
                             </button>
+                            {inv.status !== "DRAFT" && inv.status !== "CANCELLED" && (() => { const customer = customerById.get(inv.customerId); return <InvoiceShareButton compact invoiceId={inv.id} customerName={inv.customerName || customer?.companyName || "Customer"} customerPhone={customer?.phone} invoiceNumber={inv.invoiceNumber} amountPaise={inv.totalPaise} subtotalPaise={inv.subtotalPaise} taxPaise={inv.totalTaxPaise} amountReceivedPaise={inv.paidPaise} paymentMethod={inv.paymentMode ? paymentMethodLabel(inv.paymentMode) : undefined} balancePaise={inv.balancePaise} status={inv.status} description={inv.items[0]?.description} issueDate={inv.issueDate} />; })()}
+                            {inv.status !== "DRAFT" && <Link href={`/admin/finance/payments?invoiceId=${encodeURIComponent(inv.id)}`} className="rounded-lg px-1.5 py-1 text-[10px] font-bold text-[#155dfc] hover:bg-blue-50">Payments</Link>}
                             {inv.status === "DRAFT" && (
-                              <>
-                                <Link
-                                  href={`/admin/finance/invoices/new?draftId=${inv.id}`}
-                                  className="p-1.5 rounded-lg text-slate-400 hover:text-[#124BFF] hover:bg-blue-50 transition-colors"
-                                  title="Edit Draft Invoice"
-                                >
-                                  <Pencil size={14} />
-                                </Link>
-                                <button
-                                  type="button"
-                                  onClick={() => { setConfirmError(""); setConfirmTarget({ type: "ISSUE", invoice: inv }); }}
-                                  className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition-colors"
-                                  title="Issue Draft Invoice"
-                                >
-                                  <Send size={14} />
-                                </button>
-                              </>
-                            )}
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                try {
-                                  await duplicateInvoiceToDraft(inv.id);
-                                  await loadData();
-                                } catch (err) {
-                                  window.alert(err instanceof Error ? err.message : "Failed to duplicate invoice.");
-                                }
-                              }}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-[#124BFF] hover:bg-blue-50 transition-colors"
-                              title="Duplicate into Draft"
-                            >
-                              <Copy size={14} />
-                            </button>
-                            {(() => { const customer = customerById.get(inv.customerId); return <InvoiceShareButton compact invoiceId={inv.id} customerName={inv.customerName || customer?.companyName || "Customer"} customerPhone={customer?.phone} invoiceNumber={inv.invoiceNumber} amountPaise={inv.totalPaise} subtotalPaise={inv.subtotalPaise} taxPaise={inv.totalTaxPaise} amountReceivedPaise={inv.paidPaise} paymentMethod={inv.paymentMode ? paymentMethodLabel(inv.paymentMode) : undefined} balancePaise={inv.balancePaise} status={inv.status} description={inv.items[0]?.description} issueDate={inv.issueDate} />; })()}
-                            <Link href={`/admin/finance/payments?invoiceId=${encodeURIComponent(inv.id)}`} className="rounded-lg px-1.5 py-1 text-[10px] font-bold text-[#155dfc] hover:bg-blue-50">Payments</Link>
-                            {inv.paidPaise === 0 && inv.status !== "CANCELLED" && (
                               <button
                                 type="button"
-                              onClick={() => { setConfirmError(""); setConfirmTarget({ type: "CANCEL", invoice: inv }); }}
-                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
-                                title="Cancel Unpaid Invoice"
+                                onClick={() => { setPreviewInvoice(null); setConfirmError(""); setConfirmTarget({ type: "DELETE", invoice: inv }); }}
+                                className="grid h-8 w-8 place-items-center rounded-lg text-rose-700 hover:bg-rose-50 transition-colors"
+                                title="Delete draft invoice"
+                                aria-label={`Delete draft invoice ${inv.invoiceNumber}`}
                               >
-                                <XCircle size={14} />
+                                <Trash2 size={14} />
                               </button>
                             )}
                           </div>
                         </td>
                       </tr>
-
-                      {/* Expanded Line Items Detail Row */}
-                      {isExpanded && (
-                        <tr key={`${inv.id}-exp`} className="bg-slate-50/70 border-b border-slate-100">
-                          <td colSpan={11} className="p-4 pl-12">
-                            <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
-                              <div className="text-xs font-bold text-slate-700 flex justify-between">
-                                <span>Line Items Breakup</span>
-                                <span className="font-normal text-slate-500">
-                                  Settlement Mode:{" "}
-                                  <strong className="text-slate-800">{inv.paymentMode || "Standard"}</strong>
-                                </span>
-                              </div>
-                              <table className="w-full text-xs">
-                                <thead>
-                                  <tr className="text-slate-400 border-b border-slate-100 text-[10px] font-semibold">
-                                    <th className="py-1 text-left">Description</th>
-                                    <th className="py-1 text-right">Rate</th>
-                                    <th className="py-1 text-center">Qty</th>
-                                    <th className="py-1 text-right">Amount</th>
-                                  </tr>
-                                </thead>
-                                <tbody className="divide-y divide-slate-100">
-                                  {inv.items.map((itm) => (
-                                    <tr key={itm.id}>
-                                      <td className="py-2 text-slate-800 font-medium">{itm.description}</td>
-                                      <td className="py-2 text-right font-mono text-slate-600">
-                                        {formatPaise(itm.ratePaise)}
-                                      </td>
-                                      <td className="py-2 text-center font-mono">{itm.quantity}</td>
-                                      <td className="py-2 text-right font-mono font-bold text-slate-900">
-                                        {formatPaise(itm.amountPaise)}
-                                      </td>
-                                    </tr>
-                                  ))}
-                                </tbody>
-                              </table>
-
-                              {inv.splitDetails && inv.splitDetails.length > 0 && (
-                                <div className="mt-2 pt-2 border-t border-slate-100 text-xs">
-                                  <span className="font-semibold text-slate-700">Split Collections: </span>
-                                  {inv.splitDetails.map((s, idx) => (
-                                    <span key={idx} className="mr-3 font-mono text-slate-600">
-                                      {s.mode}: {formatPaise(s.amountPaise)}{" "}
-                                      {s.reference && `(${s.reference})`}
-                                    </span>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      )}
-                    </Fragment>
-                  );
-                })
+                ))
               )}
             </tbody>
           </table>
@@ -464,15 +333,23 @@ export default function InvoicesPage() {
         onSuccess={handleCreateSuccess}
       />
 
-      <InvoicePrintModal invoice={previewInvoice} onClose={() => setPreviewInvoice(null)} />
+      <InvoicePrintModal
+        invoice={previewInvoice}
+        onClose={() => setPreviewInvoice(null)}
+        onIssueDraft={(invoice) => { setPreviewInvoice(null); setConfirmError(""); setConfirmTarget({ type: "ISSUE", invoice }); }}
+        onDeleteDraft={(invoice) => { setPreviewInvoice(null); setConfirmError(""); setConfirmTarget({ type: "DELETE", invoice }); }}
+        onCancelInvoice={(invoice) => { setPreviewInvoice(null); setConfirmError(""); setConfirmTarget({ type: "CANCEL", invoice }); }}
+      />
       <ConfirmActionDialog
         open={Boolean(confirmTarget)}
-        action={confirmTarget?.type === "CANCEL" ? "Cancel" : "Issue"}
+        action={confirmTarget?.type === "CANCEL" ? "Cancel" : confirmTarget?.type === "DELETE" ? "Delete draft" : "Issue"}
         recordName="invoice"
         reference={confirmTarget?.invoice.invoiceNumber}
         consequence={confirmTarget?.type === "CANCEL"
           ? "This will cancel the unpaid invoice and release linked billing occurrences. Issued financial history remains preserved."
-          : "This will issue the draft invoice and make it part of the customer billing record."}
+          : confirmTarget?.type === "DELETE"
+            ? "This permanently deletes only this unissued draft. Issued invoices and financial records cannot be deleted."
+            : "This will issue the draft invoice and make it part of the customer billing record."}
         requiresReason={confirmTarget?.type === "CANCEL"}
         busy={confirmBusy}
         error={confirmError}

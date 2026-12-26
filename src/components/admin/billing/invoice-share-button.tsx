@@ -102,6 +102,7 @@ export function InvoiceShareButton(props: InvoiceShareButtonProps) {
         disabled={busy}
         className={`${props.compact ? "rounded-lg px-1.5 py-1 text-[10px] text-emerald-800 hover:bg-emerald-50" : "min-h-11 rounded-xl bg-emerald-600 px-4 text-sm text-white hover:bg-emerald-700"} inline-flex items-center justify-center gap-2 font-bold disabled:cursor-wait disabled:opacity-60`}
         title="Share a secure invoice link on WhatsApp"
+        aria-label={`Share invoice ${props.invoiceNumber}`}
       >
         {busy ? <LoaderCircle size={15} className="animate-spin" /> : <MessageCircle size={15} />}
         {busy ? "Preparing link" : props.compact ? "Share" : "Share invoice on WhatsApp"}

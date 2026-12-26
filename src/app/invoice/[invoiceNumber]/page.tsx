@@ -36,7 +36,7 @@ export default async function SharedInvoicePage({ params, searchParams }: {
       <div className="mx-auto flex max-w-6xl flex-col gap-4">
         <header className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 sm:px-5">
           <div className="flex items-center gap-3">
-            <Image src="/images/cenexa-horizontal.png" alt="Cenexa Systems" width={2300} height={560} unoptimized className="h-9 w-auto max-w-44 object-contain" />
+            <Image src="/cenexa-logo.svg" alt="Cenexa Systems" width={300} height={64} unoptimized className="h-9 w-auto max-w-44 object-contain" />
             <span className="hidden h-8 border-l border-slate-200 sm:block" aria-hidden="true" />
             <div className="hidden sm:block"><h1 className="text-sm font-semibold">Secure invoice</h1><p className="text-xs text-slate-500">{invoice.invoiceNumber}</p></div>
           </div>

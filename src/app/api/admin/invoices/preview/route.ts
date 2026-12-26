@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { verifyAdminApiRequest } from "@/lib/auth/verify-admin-api";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { generateInvoicePdf } from "@/lib/pdf/invoice-pdf";
+import { getCenexaInvoiceLogoBytes } from "@/lib/pdf/cenexa-invoice-logo";
 
 export const dynamic = "force-dynamic";
 
@@ -76,7 +75,7 @@ export async function POST(request: NextRequest) {
       documentFormatVersion: "CENEXA_A4_RECTANGULAR_V1",
       companyName: String(settings.company_name || settings.agency_name || companyName).trim(),
       legalName: companyName,
-      address: [settings.address_line1, settings.address_city, settings.address_state, settings.address_pincode, settings.address_country].filter(Boolean).join(", "),
+      address: String(settings.address_line1 || [settings.address_city, settings.address_state, settings.address_pincode, settings.address_country].filter(Boolean).join(", ")),
       email: String(settings.billing_email || settings.support_email || ""),
       phone: String(settings.phone || ""), gstin: String(settings.gstin || ""),
       bankAccountHolder: String(settings.bank_account_holder || ""),
@@ -117,7 +116,7 @@ export async function POST(request: NextRequest) {
       } : undefined,
       createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
     };
-    const logoBytes = new Uint8Array(await readFile(path.join(process.cwd(), "public", "images", "cenexa-symbol.png")));
+    const logoBytes = await getCenexaInvoiceLogoBytes();
     const bytes = await generateInvoicePdf(invoice, logoBytes);
     return new NextResponse(Buffer.from(bytes), { status: 200, headers: { "Content-Type": "application/pdf", "Content-Disposition": "inline; filename=Invoice-Draft-Preview.pdf", "Cache-Control": "no-store", "X-Invoice-Preview": "unissued" } });
   } catch (error) {

@@ -1478,6 +1478,9 @@ isOneToOne: false
 "issue_draft_invoice_atomic":
 { Args: { "p_actor_id": string,"p_invoice_id": string }; Returns: Json
                            },
+"delete_draft_invoice_atomic":
+{ Args: { "p_actor_id": string,"p_invoice_id": string }; Returns: undefined
+                           },
 "create_emi_plan_atomic":
 { Args: { "p_actor_id": string,"p_idempotency_key": string,"p_plan": Json }; Returns: Json
                            },

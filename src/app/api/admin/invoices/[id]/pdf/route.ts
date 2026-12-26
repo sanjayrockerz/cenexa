@@ -8,6 +8,7 @@ import { fetchCompanyLogoBytes } from "@/lib/pdf/logo-helper";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
+import { getCenexaInvoiceLogoBytes } from "@/lib/pdf/cenexa-invoice-logo";
 
 export const dynamic = "force-dynamic";
 
@@ -51,7 +52,7 @@ export async function GET(
     // immutable snapshot written at issue time, not a date heuristic that can rewrite old records.
     let logoBytes: Uint8Array;
     if (formatVersion === "CENEXA_A4_RECTANGULAR_V1") {
-      logoBytes = new Uint8Array(await readFile(path.join(process.cwd(), "public", "images", "cenexa-symbol.png")));
+      logoBytes = await getCenexaInvoiceLogoBytes();
     } else {
       const compSnap = (invoice as unknown as { companySnapshot?: { logoPath?: string } }).companySnapshot;
       let logoPath = compSnap?.logoPath || "";

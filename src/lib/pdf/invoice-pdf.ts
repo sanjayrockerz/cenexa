@@ -187,26 +187,24 @@ export async function generateInvoicePdf(raw: InvoicePdfInput, logoBytes?: Uint8
       top -= referenceHeight;
       hline(page, bodyLeft, bodyRight, top);
     } else {
-      const headerHeight = 106;
+      const headerHeight = 124;
       const splitX = bodyLeft + bodyWidth * 0.6;
-      const iconMaxWidth = 84;
-      const iconMaxHeight = 88;
-      const scale = Math.min(iconMaxWidth / logo.width, iconMaxHeight / logo.height);
-      const iconWidth = logo.width * scale;
-      const iconHeight = logo.height * scale;
-      const iconX = bodyLeft + 10;
-      const iconY = top - (headerHeight + iconHeight) / 2;
-      page.drawImage(logo, { x: iconX, y: iconY, width: iconWidth, height: iconHeight });
+      const logoMaxWidth = 136;
+      const logoMaxHeight = 30;
+      const scale = Math.min(logoMaxWidth / logo.width, logoMaxHeight / logo.height);
+      const logoWidth = logo.width * scale;
+      const logoHeight = logo.height * scale;
+      const companyX = bodyLeft + 12;
+      page.drawImage(logo, { x: companyX, y: top - 12 - logoHeight, width: logoWidth, height: logoHeight });
 
-      const companyX = iconX + iconWidth + 13;
-      const companyWidth = splitX - companyX - 9;
-      let companyTop = top - 10;
+      const companyWidth = splitX - companyX - 14;
+      let companyTop = top - 48;
       const companyDetails: Array<{ text: string; size: number; font: PDFFont; color: typeof INK }> = [
-        { text: companyName, size: 13.5, font: bold, color: INK },
-        ...(value(company.gstin) ? [{ text: `GSTIN: ${value(company.gstin)}`, size: 8.8, font: regular, color: INK }] : []),
-        ...(value(company.address) ? [{ text: value(company.address), size: 8.8, font: regular, color: INK }] : []),
-        ...(value(company.phone) ? [{ text: `Mobile: ${value(company.phone)}`, size: 8.8, font: regular, color: INK }] : []),
-        ...(value(company.email) ? [{ text: value(company.email), size: 8.8, font: regular, color: INK }] : []),
+        { text: companyName, size: 12.5, font: bold, color: INK },
+        ...(value(company.gstin) ? [{ text: `GSTIN: ${value(company.gstin)}`, size: 8.3, font: regular, color: INK }] : []),
+        ...(value(company.address) ? [{ text: value(company.address), size: 8.3, font: regular, color: INK }] : []),
+        ...(value(company.phone) ? [{ text: `Mobile: ${value(company.phone)}`, size: 8.3, font: regular, color: INK }] : []),
+        ...(value(company.email) ? [{ text: value(company.email), size: 8.3, font: regular, color: INK }] : []),
       ];
       for (const detail of companyDetails) {
         const lines = wrap(detail.text, detail.font, detail.size, companyWidth);
@@ -219,7 +217,7 @@ export async function generateInvoicePdf(raw: InvoicePdfInput, logoBytes?: Uint8
       const metaWidth = bodyRight - metaX;
       const half = metaWidth / 2;
       const metaRows: Array<[string, string]> = [
-        [isAdvance ? "Advance No." : "Invoice No.", invoice.previewOnly ? `${value(invoice.invoiceNumber)} (Expected)` : isDraft ? "Assigned on issue" : value(invoice.invoiceNumber)],
+        [isAdvance ? "Advance No." : "Invoice No.", invoice.previewOnly ? value(invoice.invoiceNumber) : isDraft ? "Assigned on issue" : value(invoice.invoiceNumber)],
         ["Date", formatDate(invoice.issueDate)],
         ["Place of Supply", supply],
         ["Due Date", formatDate(invoice.dueDate)],

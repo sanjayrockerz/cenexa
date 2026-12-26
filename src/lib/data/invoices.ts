@@ -473,8 +473,9 @@ export async function createInvoice(input: CreateInvoiceInput): Promise<InvoiceE
     companyName: String(agRow.company_name || agRow.agency_name || "Cenexa Systems"),
     legalName: String(agRow.legal_name || agRow.company_name || "Cenexa Systems"),
     address: String(
-      agRow.address ||
-        [agRow.address_line1, agRow.address_city, agRow.address_state, agRow.address_pincode]
+      agRow.address_line1 ||
+        agRow.address ||
+        [agRow.address_city, agRow.address_state, agRow.address_pincode, agRow.address_country]
           .filter(Boolean)
           .join(", ") ||
         ""
@@ -660,6 +661,15 @@ export async function issueDraftInvoice(id: string): Promise<InvoiceEntity> {
   if (error) throw new Error(error.message);
 
   return (await getInvoiceById(id))!;
+}
+
+export async function deleteDraftInvoice(id: string): Promise<void> {
+  const { rpcSupabase, session } = await requireAdminRpcSession();
+  const { error } = await rpcSupabase.rpc("delete_draft_invoice_atomic", {
+    p_invoice_id: id,
+    p_actor_id: session.profile.id,
+  } as never);
+  if (error) throw new Error(error.message);
 }
 
 export async function updateDraftInvoice(
