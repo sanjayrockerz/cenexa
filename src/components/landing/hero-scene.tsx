@@ -75,23 +75,102 @@ export function HeroCharacterScene() {
       mm.add("(prefers-reduced-motion: reduce)", finalState);
 
       // ── 2. Mobile & Tablet (< 1024px) ──
-      // Smooth viewport stagger entrance without pinning so touch scrolling remains 100% natural
+      // Coordinated scrubbed ScrollTrigger timeline with natural document scrolling (no pinning traps)
       mm.add("(max-width: 1023px) and (prefers-reduced-motion: no-preference)", () => {
-        finalState();
-        const mobileTl = gsap.from(cards, {
-          autoAlpha: 0,
-          y: 24,
-          scale: 0.95,
-          stagger: 0.08,
-          duration: 0.65,
-          ease: "power2.out",
+        const hero = scene.closest<HTMLElement>(".cx-hero") || scene;
+        const mobileOffsets: Record<string, { x: number; y: number; rotate: number }> = {
+          website:    { x: 18,  y: -36, rotate: -2 },
+          software:   { x: -18, y: -36, rotate: 2 },
+          billing:    { x: 16,  y: -44, rotate: -2 },
+          automation: { x: -16, y: -44, rotate: 2 },
+          whatsapp:   { x: 14,  y: -52, rotate: -1.5 },
+          marketing:  { x: -14, y: -52, rotate: 1.5 },
+        };
+
+        // Stage 1 — Initial composition: character & globe centered, cards poised compactly near globe
+        gsap.set(character, { opacity: 1, scale: 0.95, y: 10, transformOrigin: "50% 75%" });
+        gsap.set(globe, { opacity: 0.92, scale: 0.93, transformOrigin: "50% 50%" });
+        gsap.set(orbit, { opacity: 0.72, rotate: -10, transformOrigin: "50% 50%" });
+        gsap.set(connections, { opacity: 0, strokeDashoffset: 40 });
+        gsap.set(markets, { autoAlpha: 0.25, scale: 0.88, transformOrigin: "50% 50%" });
+
+        cards.forEach((el) => {
+          const key = el.getAttribute("data-scene-key") || "";
+          const offset = mobileOffsets[key] || { x: 0, y: -32, rotate: 0 };
+          gsap.set(el, {
+            autoAlpha: 0.14,
+            scale: 0.84,
+            x: offset.x,
+            y: offset.y,
+            rotate: offset.rotate,
+            transformOrigin: "50% 50%",
+          });
+        });
+
+        const mobileTl = gsap.timeline({
           scrollTrigger: {
-            trigger: scene,
-            start: "top 82%",
-            once: true,
+            id: "cenexa-hero-mobile",
+            trigger: hero,
+            start: "top top+=56",
+            end: "bottom 55%",
+            scrub: 0.55,
+            invalidateOnRefresh: true,
           },
         });
-        return () => mobileTl.kill();
+
+        // Stage 2 (0 -> 0.35): Character & globe subtly animate; Website & Custom Software emerge
+        mobileTl
+          .addLabel("begin", 0)
+          .to(globe, { scale: 1.03, opacity: 1, ease: "power1.out", duration: 0.45 }, "begin")
+          .to(character, { scale: 1.02, y: -4, ease: "power1.out", duration: 0.45 }, "begin")
+          .to(orbit, { rotate: 6, opacity: 1, ease: "none", duration: 1.1 }, "begin")
+          .to(
+            card("website"),
+            { autoAlpha: 1, x: 0, y: 0, scale: 1, rotate: 0, duration: 0.4, ease: "power2.out" },
+            "begin+=0.06"
+          )
+          .to(
+            card("software"),
+            { autoAlpha: 1, x: 0, y: 0, scale: 1, rotate: 0, duration: 0.4, ease: "power2.out" },
+            "begin+=0.14"
+          )
+          // Stage 3 (0.35 -> 0.78): Billing, AI Automation, WhatsApp & Marketing animate into grid
+          .addLabel("mid", 0.35)
+          .to(
+            card("billing"),
+            { autoAlpha: 1, x: 0, y: 0, scale: 1, rotate: 0, duration: 0.38, ease: "power2.out" },
+            "mid"
+          )
+          .to(
+            card("automation"),
+            { autoAlpha: 1, x: 0, y: 0, scale: 1, rotate: 0, duration: 0.38, ease: "power2.out" },
+            "mid+=0.08"
+          )
+          .to(
+            card("whatsapp"),
+            { autoAlpha: 1, x: 0, y: 0, scale: 1, rotate: 0, duration: 0.38, ease: "power2.out" },
+            "mid+=0.16"
+          )
+          .to(
+            card("marketing"),
+            { autoAlpha: 1, x: 0, y: 0, scale: 1, rotate: 0, duration: 0.38, ease: "power2.out" },
+            "mid+=0.24"
+          )
+          // Stage 4 (0.78 -> 1.0): Settle naturally, draw connections & reveal market tags
+          .addLabel("settle", 0.76)
+          .to(character, { y: 0, scale: 1, duration: 0.28, ease: "power1.out" }, "settle")
+          .to(globe, { scale: 1, duration: 0.28, ease: "power1.out" }, "settle")
+          .to(orbit, { rotate: 14, duration: 0.28, ease: "none" }, "settle")
+          .to(connections, { opacity: 0.85, strokeDashoffset: 0, duration: 0.26, stagger: 0.04, ease: "power1.out" }, "settle")
+          .to(markets, { autoAlpha: 1, scale: 1, duration: 0.24, stagger: 0.02, ease: "power2.out" }, "settle+=0.04");
+
+        const onRefresh = () => ScrollTrigger.refresh();
+        window.addEventListener("orientationchange", onRefresh, { passive: true });
+
+        return () => {
+          window.removeEventListener("orientationchange", onRefresh);
+          mobileTl.kill();
+        };
       });
 
       // ── 3. Desktop (>= 1024px) ──

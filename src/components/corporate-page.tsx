@@ -1,6 +1,7 @@
 import { CenexaFooter } from "./cenexa-footer";
 import { CenexaHeader } from "./cenexa-header";
 import { GlobalFloatingWidgets } from "./global-floating-widgets";
+import { ScrollReveal } from "./scroll-reveal";
 
 export function CorporatePage({ children }: { children: React.ReactNode }) {
   return (
@@ -12,6 +13,7 @@ export function CorporatePage({ children }: { children: React.ReactNode }) {
       <main id="main-content">{children}</main>
       <CenexaFooter />
       <GlobalFloatingWidgets />
+      <ScrollReveal />
     </div>
   );
 }

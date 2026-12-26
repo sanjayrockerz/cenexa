@@ -4302,3 +4302,9 @@
   .cx-page-hero__grid--legal-3d { gap: 22px; }
   .cx-page-hero__art--legal-3d { max-width: 300px; }
 }
+@media (prefers-reduced-motion: no-preference) {
+  .corporate-page .cx-scene-character-wrap,
+  .corporate-page .cx-floating-interface {
+    will-change: transform, opacity;
+  }
+}
