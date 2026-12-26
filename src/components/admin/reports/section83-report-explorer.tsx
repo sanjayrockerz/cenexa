@@ -21,6 +21,7 @@ import {
 import { ReportExportControls } from "@/components/admin/report-export-controls";
 import { downloadReport, type ReportFormat } from "@/lib/admin-controls/report-export";
 import { formatPaise } from "@/types/admin";
+import type { MfaGuardFailure } from "@/lib/auth/mfa-result";
 import {
   getDetailedReportDataset,
   type DetailedReportDataset,
@@ -71,7 +72,7 @@ export function Section83ReportExplorer({
   onMfaRequired,
 }: {
   division: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT";
-  onMfaRequired?: () => void;
+  onMfaRequired?: (failure: MfaGuardFailure) => void;
 }) {
   const [reportKind, setReportKind] = useState<ReportKind>("PROFIT_LOSS");
   const [period, setPeriod] = useState<ReportPeriod>("MONTHLY");
@@ -100,16 +101,23 @@ export function Section83ReportExplorer({
         toDate: toDate || undefined,
       });
       if (seq !== seqRef.current) return;
-      setDataset(res);
+      if (!res.ok) {
+        if (onMfaRequired) {
+          onMfaRequired(res);
+        } else {
+          setDataset(null);
+          setErr(res.code === "MFA_ENROLLMENT_REQUIRED"
+            ? "Set up authenticator verification in Security & MFA to access this report."
+            : "Verify your authenticator to access this report.");
+        }
+        return;
+      }
+      setDataset(res.data);
     } catch (e) {
       if (seq !== seqRef.current) return;
       const msg = e instanceof Error ? e.message : "Failed to load report.";
-      if ((msg.includes("MFA_STEP_UP_REQUIRED") || msg.includes("MFA_ENROLLMENT_REQUIRED")) && onMfaRequired) {
-        onMfaRequired();
-      } else {
-        setDataset(null);
-        setErr(msg);
-      }
+      setDataset(null);
+      setErr(msg);
     } finally {
       if (seq === seqRef.current) setLoading(false);
     }

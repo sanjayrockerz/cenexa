@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bell, Calendar, CheckCircle2, CreditCard, RefreshCw, Search } from "lucide-react";
 import { formatPaise } from "@/types/admin";
+import type { MfaGuardFailure } from "@/lib/auth/mfa-result";
 import {
   getReceivablesWorkspaceData,
   type AnalyticsDivision,
@@ -19,7 +20,7 @@ export function ReceivablesWorkspace({
   onMfaRequired,
 }: {
   division: AnalyticsDivision;
-  onMfaRequired: () => void;
+  onMfaRequired: (failure: MfaGuardFailure) => void;
 }) {
   const [data, setData] = useState<ReceivablesWorkspaceData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -42,15 +43,15 @@ export function ReceivablesWorkspace({
         pageSize: 15,
       });
       if (seq !== seqRef.current) return;
-      setData(res);
+      if (!res.ok) {
+        onMfaRequired(res);
+        return;
+      }
+      setData(res.data);
     } catch (err) {
       if (seq !== seqRef.current) return;
       const msg = err instanceof Error ? err.message : "Failed to load Receivables analytics.";
-      if (msg.includes("MFA_STEP_UP_REQUIRED") || msg.includes("MFA_ENROLLMENT_REQUIRED")) {
-        onMfaRequired();
-      } else {
-        setError(msg);
-      }
+      setError(msg);
     } finally {
       if (seq === seqRef.current) setLoading(false);
     }

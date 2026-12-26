@@ -2,6 +2,7 @@
 
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { requireMfaStepUpIfEnrolled } from "@/lib/auth/mfa";
+import { getMfaGuardFailure, type MfaGuardedResult } from "@/lib/auth/mfa-result";
 import { getBusinessDateString, addBusinessCalendarDays, timestampInBusinessRange, type AdminDateRange } from "@/lib/admin-controls/date-range";
 import { processedRefunds } from "@/lib/admin-controls/refund-status";
 import { getFinancialOperationalMetrics } from "./dashboard-metrics";
@@ -120,12 +121,11 @@ export async function getCashBankWorkspaceData(params: {
   category?: string;
   page?: number;
   pageSize?: number;
-}): Promise<CashBankWorkspaceData> {
+}): Promise<MfaGuardedResult<CashBankWorkspaceData>> {
   const { supabase } = await requireAdminSession();
   const mfa = await requireMfaStepUpIfEnrolled();
-  if (!mfa.allowed) {
-    throw new Error(mfa.requiresEnrollment ? "MFA_ENROLLMENT_REQUIRED" : "MFA_STEP_UP_REQUIRED");
-  }
+  const mfaFailure = getMfaGuardFailure(mfa);
+  if (mfaFailure) return mfaFailure;
 
   const [fin, webFin, digiFin, payrollEntries, referralPayouts, clientSpends, divisionCustomers] = await Promise.all([
     getFinancialOperationalMetrics(params.division, params.dateRange),
@@ -373,7 +373,7 @@ export async function getCashBankWorkspaceData(params: {
   const page = Math.min(totalPages, Math.max(1, params.page || 1));
   const start = (page - 1) * pageSize;
 
-  return {
+  return { ok: true, data: {
     period: params.dateRange,
     summary: {
       totalInflowPaise,
@@ -430,7 +430,7 @@ export async function getCashBankWorkspaceData(params: {
       pageSize,
       totalPages,
     },
-  };
+  } };
 }
 
 export interface ReceivablesRegisterItem {
@@ -519,12 +519,11 @@ export async function getReceivablesWorkspaceData(params: {
   bucket?: string;
   page?: number;
   pageSize?: number;
-}): Promise<ReceivablesWorkspaceData> {
+}): Promise<MfaGuardedResult<ReceivablesWorkspaceData>> {
   await requireAdminSession();
   const mfa = await requireMfaStepUpIfEnrolled();
-  if (!mfa.allowed) {
-    throw new Error(mfa.requiresEnrollment ? "MFA_ENROLLMENT_REQUIRED" : "MFA_STEP_UP_REQUIRED");
-  }
+  const mfaFailure = getMfaGuardFailure(mfa);
+  if (mfaFailure) return mfaFailure;
 
   const today = getBusinessDateString();
   const todayUtcMs = Date.parse(`${today}T00:00:00Z`);
@@ -693,7 +692,7 @@ export async function getReceivablesWorkspaceData(params: {
   const page = Math.min(totalPages, Math.max(1, params.page || 1));
   const start = (page - 1) * pageSize;
 
-  return {
+  return { ok: true, data: {
     asOfDate: today,
     summary: {
       totalOutstandingPaise,
@@ -744,5 +743,5 @@ export async function getReceivablesWorkspaceData(params: {
       pageSize,
       totalPages,
     },
-  };
+  } };
 }

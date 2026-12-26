@@ -14,6 +14,7 @@ import { AnalyticsDepthPanels } from "@/components/admin/reports/analytics-depth
 import { CashBankWorkspace } from "@/components/admin/reports/cash-bank-workspace";
 import { ReceivablesWorkspace } from "@/components/admin/reports/receivables-workspace";
 import { getDashboardCashAnalytics } from "@/lib/data/dashboard-cash-analytics";
+import type { MfaGuardFailure } from "@/lib/auth/mfa-result";
 
 export default function ReportsPage() {
   const [division, setDivision] = useState<"COMBINED" | "WEB_DEV" | "DIGITAL_MKT">("COMBINED");
@@ -28,7 +29,12 @@ export default function ReportsPage() {
   const [toDate, setToDate] = useState("");
   const [loading, setLoading] = useState(false);
   const [activeView, setActiveView] = useState<"overview" | "cash" | "ageing" | "profitability" | "customers" | "reports">("overview");
-  const handleMfaRequired = useCallback(() => {
+  const handleMfaRequired = useCallback((failure: MfaGuardFailure) => {
+    if (failure.code === "MFA_ENROLLMENT_REQUIRED") {
+      setError("TOTP MFA enrollment is required for confidential finance reports. Set it up in Security & MFA, then return here.");
+      return;
+    }
+    setError(null);
     setMfaRequired(true);
     setShowMfaDialog(true);
   }, []);

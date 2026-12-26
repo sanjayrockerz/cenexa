@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
 import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
 import { MfaStepUpDialog } from "@/components/admin/mfa-stepup-dialog";
+import type { MfaGuardFailure } from "@/lib/auth/mfa-result";
 import { NumericInput } from "@/components/ui/numeric-input";
 import { formatPaise, rupeesToPaise, ProjectEntity } from "@/types/admin";
 import {
@@ -140,6 +141,15 @@ export default function PayrollPage() {
 
   useAdminRefresh(loadData);
 
+  const handleMfaFailure = (failure: MfaGuardFailure) => {
+    if (failure.code === "MFA_ENROLLMENT_REQUIRED") {
+      setError("TOTP MFA enrolment is required before viewing or editing confidential compensation records. Please enrol at Security & MFA (/admin/system/security).");
+      return;
+    }
+    setMfaRequired(true);
+    setShowMfaDialog(true);
+  };
+
   useEffect(() => {
     void loadSummaries();
   }, [division]);
@@ -155,7 +165,12 @@ export default function PayrollPage() {
     setMfaRequired(false);
     setError(null);
     try {
-      const hist = await getWorkerCompensationHistory(w.workerId);
+      const result = await getWorkerCompensationHistory(w.workerId);
+      if (!result.ok) {
+        handleMfaFailure(result);
+        return;
+      }
+      const hist = result.data;
       setCompHistory(hist);
       if (hist[0]) {
         setSalaryRupees(hist[0].monthlySalaryPaise / 100);
@@ -172,14 +187,7 @@ export default function PayrollPage() {
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to load compensation config.";
-      if (msg.includes("MFA_ENROLLMENT_REQUIRED")) {
-        setError("TOTP MFA enrolment is required before viewing or editing confidential compensation records. Please enrol at Security & MFA (/admin/system/security).");
-      } else if (msg.includes("MFA_STEP_UP_REQUIRED")) {
-        setMfaRequired(true);
-        setShowMfaDialog(true);
-      } else {
-        setError(msg);
-      }
+      setError(msg);
     }
   };
 
@@ -189,7 +197,7 @@ export default function PayrollPage() {
     setSubmitting(true);
     setError(null);
     try {
-      await upsertWorkerCompensationConfig({
+      const result = await upsertWorkerCompensationConfig({
         workerId: compWorker.workerId,
         effectiveFrom,
         monthlySalaryPaise: rupeesToPaise(salaryRupees),
@@ -204,6 +212,10 @@ export default function PayrollPage() {
         ifscCode,
         upiId,
       });
+      if (!result.ok) {
+        handleMfaFailure(result);
+        return;
+      }
       await openCompModal(compWorker);
       await loadData();
     } catch (err) {
@@ -233,7 +245,12 @@ export default function PayrollPage() {
       };
       pendingPayroll.current = payload;
       setPayrollRequestStarted(true);
-      await recordPayrollEntry(payload);
+      const result = await recordPayrollEntry(payload);
+      if (!result.ok) {
+        setPayrollRequestStarted(false);
+        handleMfaFailure(result);
+        return;
+      }
       payrollRequestKey.current = null;
       pendingPayroll.current = null;
       setPayrollRequestStarted(false);

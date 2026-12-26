@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, ExternalLink, RefreshCw, Search, ShieldAlert } from "lucide-react";
 import { formatPaise } from "@/types/admin";
+import type { MfaGuardFailure } from "@/lib/auth/mfa-result";
 import type { AdminDateRange } from "@/lib/admin-controls/date-range";
 import {
   getCashBankWorkspaceData,
@@ -22,7 +23,7 @@ export function CashBankWorkspace({
 }: {
   division: AnalyticsDivision;
   dateRange: AdminDateRange;
-  onMfaRequired: () => void;
+  onMfaRequired: (failure: MfaGuardFailure) => void;
 }) {
   const [data, setData] = useState<CashBankWorkspaceData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -49,15 +50,15 @@ export function CashBankWorkspace({
         pageSize: 15,
       });
       if (seq !== seqRef.current) return;
-      setData(res);
+      if (!res.ok) {
+        onMfaRequired(res);
+        return;
+      }
+      setData(res.data);
     } catch (err) {
       if (seq !== seqRef.current) return;
       const msg = err instanceof Error ? err.message : "Failed to load Cash & Bank analytics.";
-      if (msg.includes("MFA_STEP_UP_REQUIRED") || msg.includes("MFA_ENROLLMENT_REQUIRED")) {
-        onMfaRequired();
-      } else {
-        setError(msg);
-      }
+      setError(msg);
     } finally {
       if (seq === seqRef.current) setLoading(false);
     }

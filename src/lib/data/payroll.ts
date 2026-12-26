@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { requireMfaStepUpIfEnrolled } from "@/lib/auth/mfa";
+import { getMfaGuardFailure, type MfaGuardedResult } from "@/lib/auth/mfa-result";
 import { recordAudit } from "./audit";
 import { toBusinessTimestampBounds } from "@/lib/admin-controls/date-range";
 
@@ -177,27 +178,8 @@ const ledgerEntrySchema = z.object({
   idempotencyKey: z.string().optional(),
 });
 
-export async function getWorkerCompensationHistory(
-  workerId: string
-): Promise<WorkerCompConfigEntity[]> {
-  const { supabase } = await requireAdminSession();
-  const mfa = await requireMfaStepUpIfEnrolled();
-  if (!mfa.allowed) {
-    throw new Error(mfa.requiresEnrollment ? "MFA_ENROLLMENT_REQUIRED" : "MFA_STEP_UP_REQUIRED");
-  }
-
-  const { data, error } = await supabase
-    .from("worker_compensation_configs")
-    .select("*")
-    .eq("worker_id", workerId)
-    .order("effective_from", { ascending: false })
-    .order("created_at", { ascending: false });
-
-  if (error) {
-    throw new Error(`Failed to fetch worker compensation history: ${error.message}`);
-  }
-
-  return ((data || []) as Record<string, unknown>[]).map((r) => ({
+function mapWorkerCompConfig(r: Record<string, unknown>): WorkerCompConfigEntity {
+  return {
     id: String(r.id),
     workerId: String(r.worker_id),
     effectiveFrom: String(r.effective_from),
@@ -216,18 +198,39 @@ export async function getWorkerCompensationHistory(
     isCurrent: Boolean(r.is_current),
     createdBy: r.created_by ? String(r.created_by) : undefined,
     createdAt: String(r.created_at),
-  }));
+  };
+}
+
+export async function getWorkerCompensationHistory(
+  workerId: string
+): Promise<MfaGuardedResult<WorkerCompConfigEntity[]>> {
+  const { supabase } = await requireAdminSession();
+  const mfa = await requireMfaStepUpIfEnrolled();
+  const mfaFailure = getMfaGuardFailure(mfa);
+  if (mfaFailure) return mfaFailure;
+
+  const { data, error } = await supabase
+    .from("worker_compensation_configs")
+    .select("*")
+    .eq("worker_id", workerId)
+    .order("effective_from", { ascending: false })
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    throw new Error(`Failed to fetch worker compensation history: ${error.message}`);
+  }
+
+  return { ok: true, data: ((data || []) as Record<string, unknown>[]).map(mapWorkerCompConfig) };
 }
 
 export async function upsertWorkerCompensationConfig(
   input: z.input<typeof compConfigSchema>
-): Promise<WorkerCompConfigEntity> {
+): Promise<MfaGuardedResult<WorkerCompConfigEntity>> {
   const parsed = compConfigSchema.parse(input);
   const { session, supabase } = await requireAdminSession();
   const mfa = await requireMfaStepUpIfEnrolled();
-  if (!mfa.allowed) {
-    throw new Error(mfa.requiresEnrollment ? "MFA_ENROLLMENT_REQUIRED" : "MFA_STEP_UP_REQUIRED");
-  }
+  const mfaFailure = getMfaGuardFailure(mfa);
+  if (mfaFailure) return mfaFailure;
 
   // Close previous current configuration without deleting historical terms
   await supabase
@@ -289,8 +292,7 @@ export async function upsertWorkerCompensationConfig(
     },
   });
 
-  const history = await getWorkerCompensationHistory(parsed.workerId);
-  return history[0];
+  return { ok: true, data: mapWorkerCompConfig(data as Record<string, unknown>) };
 }
 
 export async function getWorkerPayrollLedger(options?: {
@@ -446,13 +448,12 @@ export async function getWorkerPayrollSummaries(
 
 export async function recordPayrollEntry(
   input: z.input<typeof ledgerEntrySchema>
-): Promise<WorkerPayrollEntryEntity> {
+): Promise<MfaGuardedResult<WorkerPayrollEntryEntity>> {
   const parsed = ledgerEntrySchema.parse(input);
   const { session, supabase } = await requireAdminSession();
   const mfa = await requireMfaStepUpIfEnrolled();
-  if (!mfa.allowed) {
-    throw new Error(mfa.requiresEnrollment ? "MFA_ENROLLMENT_REQUIRED" : "MFA_STEP_UP_REQUIRED");
-  }
+  const mfaFailure = getMfaGuardFailure(mfa);
+  if (mfaFailure) return mfaFailure;
 
   const entryDate = parsed.entryDate || new Date().toISOString().split("T")[0];
 
@@ -484,5 +485,5 @@ export async function recordPayrollEntry(
   });
 
   const all = await getWorkerPayrollLedger({ workerId: parsed.workerId });
-  return all.find((e) => e.id === id)!;
+  return { ok: true, data: all.find((e) => e.id === id)! };
 }

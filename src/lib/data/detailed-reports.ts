@@ -2,6 +2,7 @@
 
 import { requireAdminSession } from "@/lib/auth/require-admin";
 import { requireMfaStepUpIfEnrolled } from "@/lib/auth/mfa";
+import { getMfaGuardFailure, type MfaGuardedResult } from "@/lib/auth/mfa-result";
 import { getFinancialOperationalMetrics } from "@/lib/data/dashboard-metrics";
 import { getInvoicesForExport } from "@/lib/data/invoices";
 import { getPaymentsForExport } from "@/lib/data/payments";
@@ -103,19 +104,18 @@ function monthKeysInRange(from: string, to: string): string[] {
   return keys;
 }
 
-export async function getDetailedReportDataset(params: {
+type DetailedReportParams = {
   reportKind: ReportKind;
   division: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT";
   period: ReportPeriod;
   fromDate?: string;
   toDate?: string;
-}): Promise<DetailedReportDataset> {
-  const { supabase } = await requireAdminSession();
-  const mfa = await requireMfaStepUpIfEnrolled();
-  if (!mfa.allowed) {
-    throw new Error(mfa.requiresEnrollment ? "MFA_ENROLLMENT_REQUIRED" : "MFA_STEP_UP_REQUIRED");
-  }
+};
 
+async function buildDetailedReportDataset(
+  params: DetailedReportParams,
+  supabase: Awaited<ReturnType<typeof requireAdminSession>>["supabase"]
+): Promise<DetailedReportDataset> {
   const { from, to } = resolveDateRange(params.period, params.fromDate, params.toDate);
   const inRange = (dt?: string) => Boolean(dt && dt.slice(0, 10) >= from && dt.slice(0, 10) <= to);
   const today = getBusinessDateString();
@@ -800,6 +800,17 @@ export async function getDetailedReportDataset(params: {
       ["Operational Contribution", (fin.netProfitPaise / 100).toFixed(2)],
     ],
   };
+}
+
+export async function getDetailedReportDataset(
+  params: DetailedReportParams
+): Promise<MfaGuardedResult<DetailedReportDataset>> {
+  const { supabase } = await requireAdminSession();
+  const mfa = await requireMfaStepUpIfEnrolled();
+  const mfaFailure = getMfaGuardFailure(mfa);
+  if (mfaFailure) return mfaFailure;
+
+  return { ok: true, data: await buildDetailedReportDataset(params, supabase) };
 }
 
 export async function upsertExpenseBudget(input: {
