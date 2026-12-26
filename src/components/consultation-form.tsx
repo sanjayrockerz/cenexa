@@ -190,8 +190,30 @@ export function ConsultationForm() {
             />
           </div>
 
-          {/* Phone / WhatsApp with Country Code Selector */}
+          {/* Country */}
           <div className="space-y-1.5">
+            <label className="block text-[13px] font-semibold text-slate-700">
+              Country *
+            </label>
+            <select
+              required
+              value={country}
+              onChange={(e) => { const selected = e.target.value; setCountry(selected); const codes: Record<string, string> = { India: "+91", Singapore: "+65", Malaysia: "+60", Thailand: "+66", "Sri Lanka": "+94", USA: "+1", Canada: "+1", UAE: "+971", Kuwait: "+965", Qatar: "+974", Australia: "+61", "United Kingdom": "+44" }; if (codes[selected]) setCountryCode(codes[selected]); }}
+              className="w-full h-11 px-3 rounded-[10px] border border-slate-200 text-sm text-slate-800 bg-white focus:outline-none focus:border-[#124BFF] focus:ring-2 focus:ring-[#124BFF]/20 transition-all cursor-pointer"
+            >
+              <option value="" disabled>
+                Select country
+              </option>
+              {COUNTRIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Phone / WhatsApp with Country Code Selector */}
+          <div className="space-y-1.5 sm:col-span-2">
             <label className="block text-[13px] font-semibold text-slate-700">
               Phone / WhatsApp *
             </label>
@@ -226,28 +248,6 @@ export function ConsultationForm() {
                 className="w-full h-11 px-3 rounded-[10px] border border-slate-200 text-sm text-slate-800 placeholder:text-slate-400 bg-white focus:outline-none focus:border-[#124BFF] focus:ring-2 focus:ring-[#124BFF]/20 transition-all flex-1 min-w-0"
               />
             </div>
-          </div>
-
-          {/* Country */}
-          <div className="space-y-1.5 sm:col-span-2">
-            <label className="block text-[13px] font-semibold text-slate-700">
-              Country *
-            </label>
-            <select
-              required
-              value={country}
-              onChange={(e) => { const selected = e.target.value; setCountry(selected); const codes: Record<string, string> = { India: "+91", Singapore: "+65", Malaysia: "+60", Thailand: "+66", "Sri Lanka": "+94", USA: "+1", Canada: "+1", UAE: "+971", Kuwait: "+965", Qatar: "+974", Australia: "+61", "United Kingdom": "+44" }; if (codes[selected]) setCountryCode(codes[selected]); }}
-              className="w-full h-11 px-3 rounded-[10px] border border-slate-200 text-sm text-slate-800 bg-white focus:outline-none focus:border-[#124BFF] focus:ring-2 focus:ring-[#124BFF]/20 transition-all cursor-pointer"
-            >
-              <option value="" disabled>
-                Select country
-              </option>
-              {COUNTRIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
           </div>
         </div>
 
