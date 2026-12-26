@@ -110,7 +110,7 @@ export function PaymentFollowupsPanel({
     <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
         <div>
-          <h3 className="text-base font-bold text-[#0B1F40]">Payment Follow-ups (Section 9)</h3>
+          <h3 className="text-base font-bold text-[#0B1F40]">Payment follow-ups</h3>
           <p className="text-xs text-slate-500">
             Log phone calls, messages, notes &amp; promised payment dates for pending receivables.
           </p>

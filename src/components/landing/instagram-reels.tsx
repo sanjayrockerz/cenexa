@@ -79,7 +79,7 @@ export function InstagramReelsSection({ placement = "HOMEPAGE" }: { placement?: 
                   ) : (
                     <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-gradient-to-br from-[#eaf2ff] to-[#dce9ff] p-4 text-center text-[#1743b7]">
                       <Film size={28} aria-hidden="true" />
-                      <span className="text-xs font-semibold">Watch the original Reel</span>
+                      <span className="text-xs font-semibold">Video file not configured for automatic playback</span>
                       <a href={reel.reelUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-white px-3 text-xs font-bold shadow-sm hover:bg-blue-50">
                         Open on Instagram <ArrowUpRight size={13} />
                       </a>

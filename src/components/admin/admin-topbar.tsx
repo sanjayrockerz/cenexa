@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -12,61 +12,83 @@ import {
   Clock,
   X,
 } from "lucide-react";
-import { getSystemAlerts, SystemAlert, NotificationPrefs } from "@/lib/data/alerts";
+import { getSystemAlerts, SystemAlert, NotificationPrefs, updateNotificationStates } from "@/lib/data/alerts";
 
 interface TopbarProps {
   onOpenMobile: () => void;
+  hideHeader?: boolean;
 }
 
-export function AdminTopbar({ onOpenMobile }: TopbarProps) {
+export function AdminTopbar({ onOpenMobile, hideHeader = false }: TopbarProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [showNotifications, setShowNotifications] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [alerts, setAlerts] = useState<SystemAlert[]>([]);
   const [activeCount, setActiveCount] = useState(0);
+  const [overdueCount, setOverdueCount] = useState(0);
+  const [dueTodayCount, setDueTodayCount] = useState(0);
+  const [urgentKeys, setUrgentKeys] = useState<string[]>([]);
+  const [dismissedSignature, setDismissedSignature] = useState("");
   const [prefs, setPrefs] = useState<NotificationPrefs | null>(null);
-  const [dismissedPopups, setDismissedPopups] = useState<Set<string>>(new Set());
   const [alertError, setAlertError] = useState<string | null>(null);
-  const chimePlayedRef = useRef<string>("");
-
-  const playChime = () => {
+  const chimePlayedRef = useRef("");
+  const playChime = useCallback(() => {
     try {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(880, ctx.currentTime);
-      gain.gain.setValueAtTime(0.06, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.35);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.35);
+      const AudioContextConstructor = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioContextConstructor) return;
+      const context = new AudioContextConstructor();
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = "sine";
+      oscillator.frequency.setValueAtTime(880, context.currentTime);
+      gain.gain.setValueAtTime(0.06, context.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.35);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start();
+      oscillator.stop(context.currentTime + 0.35);
     } catch {
-      // Browser autoplay restriction fallback: visual popup remains visible
+      // The visual reminder remains available when browser autoplay policy blocks audio.
     }
-  };
-
-  const fetchAlerts = async () => {
+  }, []);
+  const fetchAlerts = useCallback(async () => {
     try {
       setAlertError(null);
-      const res = await getSystemAlerts();
+      const res = await getSystemAlerts({ page: 1, limit: 100 });
       setAlerts(res.alerts);
       setActiveCount(res.totalActiveCount);
+      setOverdueCount(res.urgentOverdueCount);
+      setDueTodayCount(res.urgentDueTodayCount);
+      setUrgentKeys(res.urgentAlertKeys);
       setPrefs(res.notificationPrefs);
-      const urgent = res.alerts.filter((a) => a.stateTag === "OVERDUE" || a.stateTag === "DUE_TODAY");
-      const batchKey = urgent.map((u) => u.id).join(",");
-      if (res.notificationPrefs.soundAlarmEnabled && urgent.length > 0 && batchKey !== chimePlayedRef.current) {
+      const urgent = res.alerts.filter((a) =>
+        (a.stateTag === "OVERDUE" || a.stateTag === "DUE_TODAY") && a.workflowState !== "ACKNOWLEDGED"
+      );
+      const batchKey = urgent.map((alarm) => [alarm.id, alarm.dueDate || "", alarm.amountPaise ?? ""].join(":")).join("|");
+      if (res.notificationPrefs.soundAlarmEnabled && batchKey && batchKey !== chimePlayedRef.current) {
         chimePlayedRef.current = batchKey;
         playChime();
       }
     } catch (e) {
       setAlertError(e instanceof Error ? e.message : "Failed to load alerts.");
     }
-  };
+  }, [playChime]);
+
+  useEffect(() => {
+    const refreshWhenActive = () => {
+      if (document.visibilityState === "visible") void fetchAlerts();
+    };
+    refreshWhenActive();
+    const interval = window.setInterval(refreshWhenActive, 120_000);
+    window.addEventListener("focus", refreshWhenActive);
+    document.addEventListener("visibilitychange", refreshWhenActive);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refreshWhenActive);
+      document.removeEventListener("visibilitychange", refreshWhenActive);
+    };
+  }, [fetchAlerts]);
 
   const segments = pathname.split("/").filter(Boolean);
   const breadcrumbSection =
@@ -82,8 +104,8 @@ export function AdminTopbar({ onOpenMobile }: TopbarProps) {
 
   const routeLabels: Record<string, string> = {
     admin: "Dashboard", customers: "Customers", projects: "Projects", services: "Services & Rates", leads: "Leads & CRM",
-    calendar: "Calendar", finance: "Finance", invoices: "Billing & Invoices", payments: "Payments",
-    advances: "Advances", "credit-emi": "EMI", expenses: "Expenses", payroll: "Payroll",
+    calendar: "Calendar", inquiries: "Inquiries", finance: "Finance", invoices: "Billing & Invoices", payments: "Payments",
+    advances: "Advances", "credit-emi": "EMI", refunds: "Refunds", expenses: "Expenses", payroll: "Payroll",
     management: "Management", workers: "Workers & Payroll", ownership: "Ownership", referrals: "Referrals", internships: "Internships",
     system: "System", notifications: "Notifications", settings: "Settings", "audit-logs": "Audit Logs", security: "Security",
     reports: "Analytics & Reports",
@@ -105,13 +127,40 @@ export function AdminTopbar({ onOpenMobile }: TopbarProps) {
     }
   };
 
-  const popupAlert =
-    prefs?.popupAlarmEnabled !== false
-      ? alerts.find((a) => (a.stateTag === "OVERDUE" || a.stateTag === "DUE_TODAY") && !dismissedPopups.has(a.id))
-      : undefined;
+  const urgentSignature = urgentKeys.join("|");
+  const popupDismissed = Boolean(urgentSignature && dismissedSignature === urgentSignature);
+  const showUrgentPopup = prefs?.popupAlarmEnabled !== false && urgentKeys.length > 0 && !popupDismissed;
+  const handlePopupClose = () => {
+    setDismissedSignature(urgentSignature);
+    try { window.sessionStorage.setItem("cenexa:urgent-popup-dismissed", urgentSignature); } catch { /* Session storage is optional. */ }
+  };
+  const handlePopupState = async (state: "ACKNOWLEDGED" | "SNOOZED") => {
+    if (!urgentKeys.length) return;
+    const keys = urgentKeys;
+    setDismissedSignature(urgentSignature);
+    try { window.sessionStorage.setItem("cenexa:urgent-popup-dismissed", urgentSignature); } catch { /* Session storage is optional. */ }
+    try {
+      await updateNotificationStates(keys, state);
+      await fetchAlerts();
+    } catch (error) {
+      setDismissedSignature("");
+      try { window.sessionStorage.removeItem("cenexa:urgent-popup-dismissed"); } catch { /* Session storage is optional. */ }
+      setAlertError(error instanceof Error ? error.message : "Could not update this reminder.");
+    }
+  };
+
+  useEffect(() => {
+    if (urgentKeys.length === 0) {
+      setDismissedSignature("");
+      try { window.sessionStorage.removeItem("cenexa:urgent-popup-dismissed"); } catch { /* Session storage is optional. */ }
+      return;
+    }
+    try { setDismissedSignature(window.sessionStorage.getItem("cenexa:urgent-popup-dismissed") || ""); } catch { setDismissedSignature(""); }
+  }, [urgentSignature, urgentKeys.length]);
 
   return (
-    <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30 shadow-xs">
+    <>
+    <header className={`${hideHeader ? "hidden" : ""} h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30 shadow-xs`}>
       {/* Left: Mobile Toggle & Breadcrumbs */}
       <div className="flex items-center gap-3">
         <button
@@ -167,7 +216,7 @@ export function AdminTopbar({ onOpenMobile }: TopbarProps) {
                 className="fixed inset-0 z-40"
                 onClick={() => setShowNotifications(false)}
               />
-              <div className="absolute right-0 mt-2 w-80 bg-white rounded-xl shadow-lg border border-slate-100 p-3 z-50 text-xs space-y-2">
+              <div className="absolute right-0 mt-2 w-[min(22rem,calc(100vw-1.5rem))] bg-white rounded-xl shadow-lg border border-slate-100 p-3 z-50 text-xs space-y-2">
                 <div className="flex items-center justify-between pb-2 border-b border-slate-100">
                   <span className="font-bold text-[#0B1F40]">Notifications ({activeCount})</span>
                   <Link
@@ -184,7 +233,7 @@ export function AdminTopbar({ onOpenMobile }: TopbarProps) {
                       No active payment alarms.
                     </div>
                   ) : (
-                    alerts.slice(0, 4).map((alt) => (
+                    alerts.slice(0, 5).map((alt) => (
                       <Link
                         key={alt.id}
                         href={alt.link}
@@ -230,43 +279,30 @@ export function AdminTopbar({ onOpenMobile }: TopbarProps) {
 
       </div>
 
+    </header>
+
       {alertError && (
         <div className="fixed bottom-4 right-4 z-50 max-w-sm bg-rose-50 border border-rose-200 text-rose-700 rounded-xl p-3 text-xs shadow-lg">
           {alertError}
         </div>
       )}
 
-      {popupAlert && (
-        <div className="fixed bottom-4 right-4 z-50 w-80 bg-white border border-rose-200 rounded-2xl shadow-xl p-4 space-y-2">
-          <div className="flex items-start justify-between gap-2">
-            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${popupAlert.stateTag === "OVERDUE" ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-700"}`}>
-              {popupAlert.stateTag === "OVERDUE" ? "OVERDUE ALARM" : "DUE TODAY"}
-            </span>
-            <button
-              type="button"
-              onClick={() => setDismissedPopups((prev) => new Set(prev).add(popupAlert.id))}
-              className="text-slate-400 hover:text-slate-600"
-              aria-label="Close popup"
-            >
-              <X size={14} />
-            </button>
+      {showUrgentPopup && (
+        <section role="dialog" aria-label="Payment reminders" aria-live="polite" className="fixed bottom-4 right-4 z-50 w-[min(26rem,calc(100vw-2rem))] rounded-2xl border border-slate-200 bg-white p-4 shadow-xl">
+          <div className="flex items-start justify-between gap-3">
+            <div><p className="text-base font-bold text-[#0B1F40]">Payment reminders</p><p className="mt-0.5 text-xs text-slate-500">Urgent obligations need your attention</p></div>
+            <button type="button" onClick={handlePopupClose} aria-label="Close payment reminders" className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"><X size={17} /></button>
           </div>
-          <p className="text-xs font-bold text-[#0B1F40]">{popupAlert.title}</p>
-          <p className="text-[11px] text-slate-500">{popupAlert.subtitle}</p>
-          <div className="flex items-center justify-between pt-1">
-            <Link
-              href={popupAlert.href}
-              onClick={() => setDismissedPopups((prev) => new Set(prev).add(popupAlert.id))}
-              className="text-[11px] font-bold text-[#124BFF] hover:underline"
-            >
-              Open Obligation →
-            </Link>
-            <Link href="/admin/system/notifications" className="text-[11px] text-slate-500 hover:text-slate-800">
-              Follow-ups
-            </Link>
+          <div className="mt-3 divide-y divide-slate-100 rounded-xl border border-slate-200 px-3">
+            <div className="flex justify-between py-2.5 text-sm"><span className="text-rose-700">Overdue payments</span><strong>{overdueCount}</strong></div>
+            <div className="flex justify-between py-2.5 text-sm"><span className="text-amber-700">Payments due today</span><strong>{dueTodayCount}</strong></div>
           </div>
-        </div>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <button type="button" onClick={() => void handlePopupState("SNOOZED")} className="rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Remind me later</button>
+            <Link href="/admin/system/notifications" onClick={handlePopupClose} className="rounded-xl bg-[#124BFF] px-3 py-2.5 text-center text-xs font-semibold text-white hover:bg-blue-700">View due payments</Link>
+          </div>
+        </section>
       )}
-    </header>
+    </>
   );
 }

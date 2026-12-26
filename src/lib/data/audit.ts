@@ -14,6 +14,28 @@ const auditListSchema = z.object({
 export type AuditListOptions = z.infer<typeof auditListSchema>;
 export interface AuditListRow { id: string; actorEmail: string; action: string; entityType: string; entityId: string | null; metadata: Record<string, unknown>; createdAt: string }
 
+const privateAuditField = /(email|phone|mobile|password|secret|token|address|cookie|session|authorization|credential|account|ifsc|upi)/i;
+function sanitizeAuditMetadata(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const clean: Record<string, unknown> = {};
+  for (const [key, raw] of Object.entries(value as Record<string, unknown>).slice(0, 50)) {
+    if (privateAuditField.test(key) || key.length > 80) continue;
+    if (raw === null || typeof raw === "boolean" || (typeof raw === "number" && Number.isFinite(raw))) clean[key] = raw;
+    else if (typeof raw === "string") clean[key] = raw.slice(0, 500);
+    else if (Array.isArray(raw)) clean[key] = raw.slice(0, 20).map((item) => typeof item === "string" || typeof item === "number" || typeof item === "boolean" ? String(item).slice(0, 120) : "[record]");
+    else if (typeof raw === "object") {
+      const nested: Record<string, string | number | boolean | null> = {};
+      for (const [nestedKey, nestedValue] of Object.entries(raw as Record<string, unknown>).slice(0, 30)) {
+        if (privateAuditField.test(nestedKey)) continue;
+        if (nestedValue === null || typeof nestedValue === "boolean" || (typeof nestedValue === "number" && Number.isFinite(nestedValue))) nested[nestedKey] = nestedValue;
+        else if (typeof nestedValue === "string") nested[nestedKey] = nestedValue.slice(0, 160);
+      }
+      clean[key] = nested;
+    }
+  }
+  return clean;
+}
+
 /** Reads the same authenticated audit source as getAuditLogs, without exposing raw metadata. */
 export async function getAuditLogPage(input: AuditListOptions = {}): Promise<{ logs: AuditListRow[]; total: number; totalPages: number }> {
   const options = auditListSchema.parse(input);
@@ -37,7 +59,7 @@ export async function getAuditLogPage(input: AuditListOptions = {}): Promise<{ l
   const { data, error, count } = await query.range((page - 1) * limit, page * limit - 1);
   if (error) throw new Error(`Failed to fetch audit logs: ${error.message}`);
   const total = count ?? 0;
-  return { logs: (data || []).map((row) => ({ id: String(row.id), actorEmail: String(row.actor_email), action: String(row.action), entityType: String(row.entity_type), entityId: row.entity_id ? String(row.entity_id) : null, metadata: row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata) ? row.metadata as Record<string, unknown> : {}, createdAt: String(row.created_at) })), total, totalPages: Math.max(1, Math.ceil(total / limit)) };
+  return { logs: (data || []).map((row) => ({ id: String(row.id), actorEmail: String(row.actor_email), action: String(row.action), entityType: String(row.entity_type), entityId: row.entity_id ? String(row.entity_id) : null, metadata: sanitizeAuditMetadata(row.metadata), createdAt: String(row.created_at) })), total, totalPages: Math.max(1, Math.ceil(total / limit)) };
 }
 
 type AuditExportRow = Omit<AuditListRow, "id">;

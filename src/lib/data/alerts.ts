@@ -8,6 +8,7 @@ import { getInternshipApplications } from "./internships";
 import { getWorkerPayrollSummaries } from "./payroll";
 import { recordAudit } from "./audit";
 import { toBusinessTimestampBounds } from "@/lib/admin-controls/date-range";
+import { notificationDueState, notificationSnoozedUntil } from "@/lib/admin-controls/notification-time";
 
 export interface SystemAlert {
   id: string;
@@ -42,6 +43,7 @@ export interface SystemAlert {
   dueDate?: string;
   timestamp: string;
   resolved?: boolean;
+  workflowState?: "ACKNOWLEDGED" | "SNOOZED" | "RESOLVED";
 }
 
 export interface NotificationPrefs {
@@ -57,10 +59,14 @@ function getIstDateString(offsetDays = 0): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(dt);
 }
 
-export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT"; status?: "ALL" | SystemAlert["stateTag"]; query?: string; dateFrom?: string; dateTo?: string; page?: number; limit?: number } = {}): Promise<{
+export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT"; status?: "ALL" | SystemAlert["stateTag"]; category?: SystemAlert["category"] | "ALL"; query?: string; dateFrom?: string; dateTo?: string; page?: number; limit?: number } = {}): Promise<{
   alerts: SystemAlert[];
   total: number;
   overdueCount: number;
+  dueTodayCount: number;
+  urgentOverdueCount: number;
+  urgentDueTodayCount: number;
+  urgentAlertKeys: string[];
   upcomingDueCount: number;
   upcomingCount: number;
   unreadApplicationsCount: number;
@@ -82,6 +88,7 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
     { data: recExpRows },
     { data: referralRows },
     { data: leadRows },
+    { data: followupRows },
   ] = await Promise.all([
     getInvoices(),
     getAdvanceOrders(),
@@ -94,6 +101,7 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
     supabase.from("recurring_expense_schedules").select("id, category, vendor_name, business_division, amount_paise, next_occurrence_date, status").eq("status", "ACTIVE"),
     supabase.from("referral_partners").select("id, partner_code, partner_name, earned_paise, balance_paise, status").gt("balance_paise", 0).eq("status", "ACTIVE"),
     supabase.from("leads").select("id, lead_code, name, business_division, stage, next_follow_up_date").not("stage", "in", '("WON","LOST")').not("next_follow_up_date", "is", null),
+    supabase.from("payment_followups").select("alert_key, customer_id, promised_date, remark").not("promised_date", "is", null).order("created_at", { ascending: false }),
   ]);
 
   const sRow = (settingsRow || {}) as Record<string, unknown>;
@@ -109,13 +117,17 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
 
   const nowMs = Date.now();
   const suppressedKeys = new Set<string>();
+  const resolvedKeys = new Set<string>();
+  const visibleWorkflowStates = new Map<string, SystemAlert["workflowState"]>();
   for (const st of (stateRows || []) as { alert_key: string; state: string; snoozed_until?: string | null }[]) {
     if (st.state === "RESOLVED") {
-      suppressedKeys.add(st.alert_key);
+      resolvedKeys.add(st.alert_key);
     } else if (st.state === "SNOOZED" && st.snoozed_until) {
       if (new Date(st.snoozed_until).getTime() > nowMs) {
         suppressedKeys.add(st.alert_key);
       }
+    } else if (st.state === "ACKNOWLEDGED") {
+      visibleWorkflowStates.set(st.alert_key, "ACKNOWLEDGED");
     }
   }
 
@@ -123,13 +135,16 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
   const leadLimitStr = getIstDateString(reminderLeadDays);
 
   const alerts: SystemAlert[] = [];
+  const invoicesWithActiveAdvance = new Set(advances.filter((advance) => advance.invoiceId && advance.balancePaise > 0 && advance.status !== "SETTLED" && advance.status !== "CANCELLED").map((advance) => advance.invoiceId as string));
 
   for (const inv of invoices) {
-    if (inv.status === "PAID" || inv.status === "DRAFT" || inv.status === "CANCELLED" || inv.balancePaise <= 0) {
+    if (inv.status === "PAID" || inv.status === "DRAFT" || inv.status === "CANCELLED" || inv.status === "REFUNDED" || inv.balancePaise <= 0) {
       continue;
     }
+    if (invoicesWithActiveAdvance.has(inv.id)) continue;
 
-    if (inv.dueDate < todayStr || inv.status === "OVERDUE") {
+    const dueState = notificationDueState(inv.dueDate, todayStr, leadLimitStr);
+    if (dueState === "OVERDUE") {
       const overdueDays = Math.max(0, Math.floor((Date.parse(`${todayStr}T00:00:00Z`) - Date.parse(`${inv.dueDate}T00:00:00Z`)) / 86400000));
       const escalated = overdueDays >= overdueEscalationDays;
       const desc = `Due ${inv.dueDate}. ${overdueDays} calendar days overdue. Balance Rs. ${(inv.balancePaise / 100).toLocaleString("en-IN")}.${escalated ? " Escalation threshold reached; follow up now." : ""}`;
@@ -148,13 +163,13 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
         amountPaise: inv.balancePaise,
         entityId: inv.id,
         entityCode: inv.invoiceNumber,
-        href: "/admin/finance/invoices",
-        link: "/admin/finance/invoices",
+        href: `/admin/finance/invoices?invoiceId=${encodeURIComponent(inv.id)}`,
+        link: `/admin/finance/invoices?invoiceId=${encodeURIComponent(inv.id)}`,
         dueDate: inv.dueDate,
         timestamp: inv.dueDate,
       });
-    } else if (inv.dueDate >= todayStr && inv.dueDate <= leadLimitStr) {
-      const isToday = inv.dueDate === todayStr;
+    } else if (dueState === "DUE_TODAY" || dueState === "UPCOMING") {
+      const isToday = dueState === "DUE_TODAY";
       const desc = `Due ${inv.dueDate}. Remaining ₹${(inv.balancePaise / 100).toLocaleString("en-IN")}.`;
       alerts.push({
         id: `alert-due-${inv.id}`,
@@ -180,11 +195,14 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
   }
 
   for (const adv of advances) {
-    if (adv.status === "SETTLED") continue;
+    if (adv.status === "SETTLED" || adv.status === "CANCELLED" || adv.balancePaise <= 0) continue;
     for (const inst of adv.instalments) {
-      if (inst.status === "PAID") continue;
-      if (inst.dueDate < todayStr) {
-        const desc = `Instalment #${inst.instalmentNumber} overdue since ${inst.dueDate}.`;
+      if (inst.status !== "PENDING" && inst.status !== "OVERDUE") continue;
+      if (inst.dueDate <= leadLimitStr) {
+        const isOverdue = inst.dueDate < todayStr;
+        const isDueToday = inst.dueDate === todayStr;
+        const dueLabel = isOverdue ? "overdue" : isDueToday ? "due today" : "upcoming";
+        const desc = `Instalment #${inst.instalmentNumber} ${dueLabel} on ${inst.dueDate}.`;
         alerts.push({
           id: `alert-adv-ovd-${inst.id}`,
           category: "ADVANCE_TRANCHE",
@@ -195,14 +213,14 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
           customerId: adv.customerId,
           reminderReference: adv.advanceNumber,
           instalmentNumber: inst.instalmentNumber,
-          title: `Overdue Instalment: ${adv.advanceNumber} (${adv.customerName})`,
+          title: `Advance ${isOverdue ? "Overdue" : isDueToday ? "Due Today" : "Due Soon"}: ${adv.advanceNumber} (${adv.customerName})`,
           subtitle: desc,
           description: desc,
           amountPaise: inst.amountPaise,
           entityId: adv.id,
           entityCode: adv.advanceNumber,
-          href: "/admin/finance/advances",
-          link: "/admin/finance/advances",
+          href: `/admin/finance/advances?advanceId=${encodeURIComponent(adv.id)}`,
+          link: `/admin/finance/advances?advanceId=${encodeURIComponent(adv.id)}`,
           dueDate: inst.dueDate,
           timestamp: inst.dueDate,
         });
@@ -359,8 +377,8 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
         businessDivision: ld.business_division,
         entityId: ld.id,
         entityCode: ld.lead_code,
-        href: "/admin/leads",
-        link: "/admin/leads",
+        href: "/admin",
+        link: "/admin",
         dueDate: ld.next_follow_up_date,
         timestamp: ld.next_follow_up_date,
         title: `Lead Follow-up: ${ld.name}`,
@@ -370,17 +388,40 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
     }
   }
 
-  const activeAlerts = alerts.filter((a) => !suppressedKeys.has(a.id));
+  const obligationByKey = new Map(alerts.map((alert) => [alert.id, alert]));
+  const latestPromises = new Map<string, { customerId: string | null; promisedDate: string; remark: string | null }>();
+  for (const row of (followupRows || []) as { alert_key: string; customer_id: string | null; promised_date: string; remark: string | null }[]) {
+    if (!latestPromises.has(row.alert_key)) latestPromises.set(row.alert_key, { customerId: row.customer_id, promisedDate: row.promised_date, remark: row.remark });
+  }
+  for (const [alertKey, followup] of latestPromises) {
+    const obligation = obligationByKey.get(alertKey);
+    if (!obligation || followup.promisedDate > leadLimitStr) continue;
+    const isOverdue = followup.promisedDate < todayStr;
+    const isToday = followup.promisedDate === todayStr;
+    const dueLabel = isOverdue ? "overdue" : isToday ? "due today" : "upcoming";
+    const subtitle = `Customer promised payment ${dueLabel} on ${followup.promisedDate}.${followup.remark ? ` ${followup.remark}` : ""}`;
+    alerts.push({ ...obligation, id: `alert-promise-${alertKey}`, category: "CUSTOMER_FOLLOWUP", type: isOverdue ? "OVERDUE" : "UPCOMING_DUE", stateTag: isOverdue ? "OVERDUE" : isToday ? "DUE_TODAY" : "UPCOMING", severity: isOverdue || isToday ? "CRITICAL" : "WARNING", customerId: followup.customerId || obligation.customerId, title: `Promised payment ${dueLabel}: ${obligation.entityCode || obligation.title}`, subtitle, description: subtitle, dueDate: followup.promisedDate, timestamp: followup.promisedDate });
+  }
+
+  const activeAlerts = alerts.filter((alert) => {
+    const paymentReminder = alert.category === "OVERDUE_INVOICE" || alert.category === "ADVANCE_TRANCHE";
+    if (resolvedKeys.has(alert.id) && paymentReminder) { visibleWorkflowStates.set(alert.id, "ACKNOWLEDGED"); return true; }
+    return !suppressedKeys.has(alert.id) && !resolvedKeys.has(alert.id);
+  });
   const bounds = toBusinessTimestampBounds({ from: filters.dateFrom, to: filters.dateTo });
   const query = (filters.query || "").trim().toLocaleLowerCase();
   const matchingAlerts = activeAlerts.filter((alert) => {
     if (filters.division && filters.division !== "COMBINED" && alert.businessDivision && alert.businessDivision !== filters.division) return false;
     if (filters.status && filters.status !== "ALL" && alert.stateTag !== filters.status) return false;
+    if (filters.category && filters.category !== "ALL" && alert.category !== filters.category) return false;
     if (bounds.from && (!alert.timestamp || !Number.isFinite(Date.parse(alert.timestamp)) || Date.parse(alert.timestamp) < Date.parse(bounds.from))) return false;
     if (bounds.toExclusive && (!alert.timestamp || !Number.isFinite(Date.parse(alert.timestamp)) || Date.parse(alert.timestamp) >= Date.parse(bounds.toExclusive))) return false;
     if (query && ![alert.title, alert.subtitle, alert.entityCode || "", alert.entityId].some((value) => value.toLocaleLowerCase().includes(query))) return false;
     return true;
-  }).sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+  }).map((alert) => ({ ...alert, workflowState: visibleWorkflowStates.get(alert.id) })).sort((a, b) => {
+    const priority = (state: SystemAlert["stateTag"]) => state === "OVERDUE" ? 0 : state === "DUE_TODAY" ? 1 : state === "UPCOMING" ? 2 : 3;
+    return priority(a.stateTag) - priority(b.stateTag) || a.timestamp.localeCompare(b.timestamp);
+  });
   const page = Math.max(1, filters.page || 1);
   const limit = Math.max(1, Math.min(100, filters.limit || 20));
   const pageAlerts = matchingAlerts.slice((page - 1) * limit, page * limit);
@@ -394,16 +435,22 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
     const customer = alert.customerId ? pageCustomerMap.get(alert.customerId) : undefined;
     return customer ? { ...alert, customerName: customer.company_name, customerPhone: customer.phone || undefined } : alert;
   });
-  const activeOverdue = matchingAlerts.filter((a) => a.type === "OVERDUE").length;
-  const activeUpcoming = matchingAlerts.filter((a) => a.type === "UPCOMING_DUE").length;
+  const activeOverdue = matchingAlerts.filter((a) => a.stateTag === "OVERDUE").length;
+  const activeDueToday = matchingAlerts.filter((a) => a.stateTag === "DUE_TODAY").length;
+  const urgentAlerts = matchingAlerts.filter((alert) => (alert.stateTag === "OVERDUE" || alert.stateTag === "DUE_TODAY") && alert.workflowState !== "ACKNOWLEDGED");
+  const activeUpcoming = matchingAlerts.filter((a) => a.stateTag === "UPCOMING").length;
   const activeApplications = matchingAlerts.filter((a) => a.type === "APPLICATION").length;
-  const totalActionRequired = activeOverdue + activeUpcoming + activeApplications;
+  const totalActionRequired = activeOverdue + activeDueToday + activeUpcoming + activeApplications;
 
   return {
     alerts: enrichedPageAlerts,
     total: matchingAlerts.length,
     overdueCount: activeOverdue,
-    upcomingDueCount: activeUpcoming,
+    dueTodayCount: activeDueToday,
+    urgentOverdueCount: urgentAlerts.filter((alert) => alert.stateTag === "OVERDUE").length,
+    urgentDueTodayCount: urgentAlerts.filter((alert) => alert.stateTag === "DUE_TODAY").length,
+    urgentAlertKeys: urgentAlerts.map((alert) => alert.id),
+    upcomingDueCount: activeDueToday + activeUpcoming,
     upcomingCount: activeUpcoming,
     unreadApplicationsCount: activeApplications,
     totalActionRequired,
@@ -412,13 +459,31 @@ export async function getSystemAlerts(filters: { division?: "COMBINED" | "WEB_DE
   };
 }
 
+export async function updateNotificationStates(alertKeys: string[], state: "ACKNOWLEDGED" | "SNOOZED"): Promise<{ success: boolean }> {
+  const { session, supabase } = await requireAdminSession();
+  const uniqueKeys = [...new Set(alertKeys.filter((key) => typeof key === "string" && key.length > 0))];
+  if (uniqueKeys.length > 500) throw new Error("Too many notifications to update at once.");
+  if (uniqueKeys.length === 0) return { success: true };
+  const snoozeResult = state === "SNOOZED" ? await supabase.from("agency_settings").select("snooze_duration_minutes").limit(1).maybeSingle() : null;
+  if (snoozeResult?.error) throw new Error(`Failed to load notification snooze preference: ${snoozeResult.error.message}`);
+  const snoozeDuration = Math.max(5, Number((snoozeResult?.data as Record<string, unknown> | null)?.snooze_duration_minutes ?? 1440));
+  const snoozedUntil = state === "SNOOZED" ? notificationSnoozedUntil(new Date(), snoozeDuration) : null;
+  const updatedAt = new Date().toISOString();
+  const { error } = await supabase.from("notification_states").upsert(uniqueKeys.map((alert_key) => ({ alert_key, state, snoozed_until: snoozedUntil, actor_email: session.profile.email, updated_at: updatedAt })) as never, { onConflict: "alert_key" });
+  if (error) throw new Error(`Failed to persist notification states: ${error.message}`);
+  for (const alertKey of uniqueKeys) await recordAudit({ action: `NOTIFICATION_${state}`, entityType: "NOTIFICATION", entityId: alertKey, metadata: { state, snoozedUntil } });
+  return { success: true };
+}
+
 export async function updateNotificationState(
   alertKey: string,
   state: "ACKNOWLEDGED" | "SNOOZED" | "RESOLVED"
 ): Promise<{ success: boolean }> {
   const { session, supabase } = await requireAdminSession();
-  const snoozedUntil =
-    state === "SNOOZED" ? new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString() : null;
+const snoozeResult = state === "SNOOZED" ? await supabase.from("agency_settings").select("snooze_duration_minutes").limit(1).maybeSingle() : null;
+  if (snoozeResult?.error) throw new Error(`Failed to load notification snooze preference: ${snoozeResult.error.message}`);
+  const snoozeDuration = Math.max(5, Number((snoozeResult?.data as Record<string, unknown> | null)?.snooze_duration_minutes ?? 1440));
+  const snoozedUntil = state === "SNOOZED" ? notificationSnoozedUntil(new Date(), snoozeDuration) : null;
 
   const { error } = await supabase.from("notification_states").upsert(
     {
