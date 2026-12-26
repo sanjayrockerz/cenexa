@@ -2,6 +2,7 @@
   overflow: hidden;
   padding: 56px 0;
   background: linear-gradient(180deg, #f4f8ff 0%, #edf4ff 100%);
+  scroll-margin-top: 96px;
 }
 
 @media (max-width: 1023px) {
@@ -67,6 +68,38 @@
   clip-path: inset(50%);
 }
 
+.screenReaderOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: normal;
+  clip-path: inset(50%);
+}
+
+.reviewDetails { display: none; }
+
+.reviewDetails summary {
+  color: #175cff;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 650;
+  list-style: none;
+}
+
+.reviewDetails summary::-webkit-details-marker { display: none; }
+.reviewDetails summary::after { content: "+"; float: right; }
+.reviewDetails[open] summary::after { content: "−"; }
+
+.reviewDetails p {
+  margin: 7px 0 0;
+  color: #334761;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
 .ctaWrap {
   display: flex;
   justify-content: center;
@@ -95,18 +128,22 @@
 @media (max-width: 1100px) {
   .heading { margin-bottom: 8px; }
   .caption { margin-bottom: 16px; }
-  .reviewGrid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .reviewGrid { gap: 14px; }
   .card { border-radius: 12px; }
   .transcript {
     position: static;
     width: auto;
     height: auto;
-    padding: 0 14px 14px;
+    padding: 0 12px 10px;
     overflow: visible;
     clip: auto;
-    color: #334761;
-    font-size: 15px;
-    line-height: 1.55;
     clip-path: none;
   }
+  .reviewDetails { display: block; }
+}
+
+@media (max-width: 640px) {
+  .section { padding-block: 28px; }
+  .reviewGrid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .caption { margin-bottom: 14px; }
 }

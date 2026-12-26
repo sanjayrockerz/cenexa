@@ -17,7 +17,7 @@ const capturedGoogleReviews: CapturedGoogleReview[] = [
     id: "sscreatives",
     name: "SScreatives",
     src: "/reviews/google-captures/google-review-sscreatives.webp",
-    width: 1172,
+    width: 1199,
     height: 204,
     text: "I was very satisfied with their service...Billing software is very useful for me. Your team members were very patient in answering me, especially Lalith Kumar.... Thank you so much for your support and services.",
   },
@@ -25,7 +25,7 @@ const capturedGoogleReviews: CapturedGoogleReview[] = [
     id: "ananthi-manoharan",
     name: "Ananthi Manoharan",
     src: "/reviews/google-captures/google-review-ananthi-manoharan.webp",
-    width: 1174,
+    width: 1209,
     height: 236,
     text: "Very happy with the Cenexa System! The billing process is simple, easy to understand, and very helpful for my business. I’m glad I made the right choice. The team explained everything clearly and patiently. Thank you so much for the great support! ⭐ ⭐ ⭐ ⭐ ⭐",
   },
@@ -33,7 +33,7 @@ const capturedGoogleReviews: CapturedGoogleReview[] = [
     id: "fiyaza",
     name: "fiyaza",
     src: "/reviews/google-captures/google-review-fiyaza.webp",
-    width: 1171,
+    width: 1200,
     height: 232,
     text: "Very friendly and easy-to-use billing app. The team provided excellent service and set up the invoice system perfectly on my phone. They were very friendly, helpful, and explained everything clearly. Really happy with their service. Highly recommended! 👍",
   },
@@ -41,7 +41,7 @@ const capturedGoogleReviews: CapturedGoogleReview[] = [
     id: "gokul-m",
     name: "Gokul M",
     src: "/reviews/google-captures/google-review-gokul-m.webp",
-    width: 1166,
+    width: 1197,
     height: 236,
     text: 'I highly recommend Cenexa system as a software creator. And their communication was excellent. They kept us updated at every stage of the development process and quickly addressed any bugs or revisions. A truly seamless experience."',
   },
@@ -70,14 +70,20 @@ export function GoogleReviewsSection() {
             aria-describedby={`review-transcript-${review.id}`}
             width={review.width}
             height={review.height}
-            sizes="(max-width: 640px) 100vw, (max-width: 1023px) 50vw, 50vw"
+            sizes="(max-width: 640px) 100vw, (max-width: 1100px) 50vw, 640px"
             draggable={false}
             className={styles.reviewImage}
           />
-          <figcaption id={`review-transcript-${review.id}`} className={styles.transcript}>{review.text}</figcaption>
+          <figcaption className={styles.transcript}>
+            <span id={`review-transcript-${review.id}`} className={styles.screenReaderOnly}>{review.text}</span>
+            <details className={styles.reviewDetails}>
+              <summary>Read full review</summary>
+              <p aria-hidden="true">{review.text}</p>
+            </details>
+          </figcaption>
         </figure>)}
       </div>
-      {reviewLink && <div className={styles.ctaWrap}><a href={reviewLink} target="_blank" rel="noopener noreferrer" className={styles.cta}>View on Google</a></div>}
+      {reviewLink && <div className={styles.ctaWrap}><a href={reviewLink} target="_blank" rel="noopener noreferrer" className={styles.cta}><span aria-hidden="true">＋</span> Add Google Review</a></div>}
     </div>
   </section>;
 }
