@@ -230,7 +230,7 @@ export function AdminTopbar({ onOpenMobile, hideHeader = false }: TopbarProps) {
                 <div className="space-y-2 pt-1 max-h-72 overflow-y-auto">
                   {alerts.length === 0 ? (
                     <div className="py-4 text-center text-slate-400 text-xs">
-                      No active payment alarms.
+                      No active reminders.
                     </div>
                   ) : (
                     alerts.slice(0, 5).map((alt) => (
@@ -288,18 +288,18 @@ export function AdminTopbar({ onOpenMobile, hideHeader = false }: TopbarProps) {
       )}
 
       {showUrgentPopup && (
-        <section role="dialog" aria-label="Payment reminders" aria-live="polite" className="fixed bottom-4 right-4 z-50 w-[min(26rem,calc(100vw-2rem))] rounded-2xl border border-slate-200 bg-white p-4 shadow-xl">
+        <section role="dialog" aria-label="Urgent reminders" aria-live="polite" className="fixed bottom-4 right-4 z-50 w-[min(26rem,calc(100vw-2rem))] rounded-2xl border border-slate-200 bg-white p-4 shadow-xl">
           <div className="flex items-start justify-between gap-3">
-            <div><p className="text-base font-bold text-[#0B1F40]">Payment reminders</p><p className="mt-0.5 text-xs text-slate-500">Urgent obligations need your attention</p></div>
-            <button type="button" onClick={handlePopupClose} aria-label="Close payment reminders" className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"><X size={17} /></button>
+            <div><p className="text-base font-bold text-[#0B1F40]">Urgent reminders</p><p className="mt-0.5 text-xs text-slate-500">Outstanding obligations need your attention</p></div>
+            <button type="button" onClick={handlePopupClose} aria-label="Close urgent reminders" className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"><X size={17} /></button>
           </div>
           <div className="mt-3 divide-y divide-slate-100 rounded-xl border border-slate-200 px-3">
-            <div className="flex justify-between py-2.5 text-sm"><span className="text-rose-700">Overdue payments</span><strong>{overdueCount}</strong></div>
-            <div className="flex justify-between py-2.5 text-sm"><span className="text-amber-700">Payments due today</span><strong>{dueTodayCount}</strong></div>
+            <div className="flex justify-between py-2.5 text-sm"><span className="text-rose-700">Overdue obligations</span><strong>{overdueCount}</strong></div>
+            <div className="flex justify-between py-2.5 text-sm"><span className="text-amber-700">Due-today obligations</span><strong>{dueTodayCount}</strong></div>
           </div>
           <div className="mt-3 grid grid-cols-2 gap-2">
             <button type="button" onClick={() => void handlePopupState("SNOOZED")} className="rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Remind me later</button>
-            <Link href="/admin/system/notifications" onClick={handlePopupClose} className="rounded-xl bg-[#124BFF] px-3 py-2.5 text-center text-xs font-semibold text-white hover:bg-blue-700">View due payments</Link>
+            <Link href="/admin/system/notifications" onClick={handlePopupClose} className="rounded-xl bg-[#124BFF] px-3 py-2.5 text-center text-xs font-semibold text-white hover:bg-blue-700">View due obligations</Link>
           </div>
         </section>
       )}
