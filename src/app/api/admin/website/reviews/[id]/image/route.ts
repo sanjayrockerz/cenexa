@@ -23,7 +23,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     const image = sharp(valid.bytes, { limitInputPixels: 50_000_000 }).rotate();
     const metadata = await image.metadata();
     if (!metadata.width || !metadata.height || metadata.width > 12000 || metadata.height > 12000) throw new Error("The image dimensions are invalid.");
-    const webp = await image.resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true }).webp({ quality: 88, effort: 5 }).toBuffer();
+    const webp = await image.resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true }).webp({ lossless: true, effort: 4 }).toBuffer();
     const { data: current, error: readError } = await db.from("website_reviews").select("id,avatar_url").eq("id", id).maybeSingle();
     if (readError) throw new Error(readError.message);
     if (!current) return NextResponse.json({ error: "Review record not found." }, { status: 404 });

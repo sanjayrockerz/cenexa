@@ -10,82 +10,169 @@ import { VideoTestimonialPlayer } from "@/components/video-testimonial-player";
 import styles from "./google-reviews-carousel.module.css";
 
 type ReviewContent = { reviewsSectionVisible?: boolean; googleReviewWriteUrl?: string; googleReviewsViewUrl?: string };
-type CapturedGoogleReview = { id: string; name: string; src: string; width: number; height: number; text: string };
+type CapturedGoogleReview = { id: string; name: string; src: string; width: number; height: number };
+type PublicReviewApiItem = { id: string; customerName: string; avatarUrl?: string; displayOrder?: number };
 
 const capturedGoogleReviews: CapturedGoogleReview[] = [
   {
     id: "sscreatives",
     name: "SScreatives",
-    src: "/reviews/google-captures/google-review-sscreatives.webp",
-    width: 1199,
-    height: 204,
-    text: "I was very satisfied with their service...Billing software is very useful for me. Your team members were very patient in answering me, especially Lalith Kumar.... Thank you so much for your support and services.",
+    src: "/reviews/google-captures/google-review-sscreatives.png",
+    width: 1211,
+    height: 346,
   },
   {
     id: "ananthi-manoharan",
     name: "Ananthi Manoharan",
-    src: "/reviews/google-captures/google-review-ananthi-manoharan.webp",
-    width: 1209,
-    height: 236,
-    text: "Very happy with the Cenexa System! The billing process is simple, easy to understand, and very helpful for my business. I’m glad I made the right choice. The team explained everything clearly and patiently. Thank you so much for the great support! ⭐ ⭐ ⭐ ⭐ ⭐",
+    src: "/reviews/google-captures/google-review-ananthi-manoharan.png",
+    width: 1221,
+    height: 369,
   },
   {
     id: "fiyaza",
     name: "fiyaza",
-    src: "/reviews/google-captures/google-review-fiyaza.webp",
-    width: 1200,
-    height: 232,
-    text: "Very friendly and easy-to-use billing app. The team provided excellent service and set up the invoice system perfectly on my phone. They were very friendly, helpful, and explained everything clearly. Really happy with their service. Highly recommended! 👍",
+    src: "/reviews/google-captures/google-review-fiyaza.png",
+    width: 1212,
+    height: 367,
   },
   {
     id: "gokul-m",
     name: "Gokul M",
-    src: "/reviews/google-captures/google-review-gokul-m.webp",
-    width: 1197,
-    height: 236,
-    text: 'I highly recommend Cenexa system as a software creator. And their communication was excellent. They kept us updated at every stage of the development process and quickly addressed any bugs or revisions. A truly seamless experience."',
+    src: "/reviews/google-captures/google-review-gokul-m.png",
+    width: 1209,
+    height: 397,
   },
 ];
 
+function isScreenshotUrl(url?: string): url is string {
+  return Boolean(url && !url.startsWith("/reviews/avatars/"));
+}
+
 export function GoogleReviewsSection() {
   const [content, setContent] = useState<ReviewContent | null>(null);
+  const [reviews, setReviews] = useState<CapturedGoogleReview[]>(capturedGoogleReviews);
+  const [previewReview, setPreviewReview] = useState<CapturedGoogleReview | null>(null);
+
   useEffect(() => {
     let active = true;
-    getPublicSettings().then((settings) => {
-      if (active) setContent(settings);
-    }).catch(() => { if (active) setContent({}); });
+    Promise.all([
+      getPublicSettings().catch(() => ({})),
+      fetch("/api/public-reviews", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null),
+    ]).then(([settings, publicReviewsPayload]) => {
+      if (!active) return;
+      setContent(settings);
+      const apiReviews = Array.isArray(publicReviewsPayload?.reviews)
+        ? (publicReviewsPayload.reviews as PublicReviewApiItem[]).filter((item) => isScreenshotUrl(item.avatarUrl))
+        : [];
+      if (!apiReviews.length) return;
+
+      const byName = new Map<string, PublicReviewApiItem>();
+      const extra: CapturedGoogleReview[] = [];
+      for (const item of apiReviews) {
+        const key = item.customerName.trim().toLowerCase();
+        if (capturedGoogleReviews.some((base) => base.name.trim().toLowerCase() === key)) {
+          byName.set(key, item);
+        } else if (item.avatarUrl) {
+          extra.push({
+            id: item.id,
+            name: item.customerName,
+            src: item.avatarUrl,
+            width: 1200,
+            height: 380,
+          });
+        }
+      }
+
+      const mergedDefaults = capturedGoogleReviews.map((base) => {
+        const override = byName.get(base.name.trim().toLowerCase());
+        return override?.avatarUrl ? { ...base, src: override.avatarUrl } : base;
+      });
+      setReviews([...mergedDefaults, ...extra]);
+    });
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    if (!previewReview) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setPreviewReview(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [previewReview]);
+
   if (!content || content.reviewsSectionVisible === false) return null;
   const reviewLink = content.googleReviewWriteUrl || content.googleReviewsViewUrl;
-  return <section id="reviews" className={`cx-reviews-section ${styles.section}`} aria-labelledby="reviews-heading">
-    <div className="cx-container">
-      <h2 id="reviews-heading" className={styles.heading}>Google Reviews</h2>
-      <p className={styles.caption}>Selected screenshots of genuine customer reviews captured on Google.</p>
-      <div className={styles.reviewGrid}>
-        {capturedGoogleReviews.map((review) => <figure key={review.id} className={styles.card}>
-          <Image
-            src={review.src}
-            alt={`Captured five-star Google review by ${review.name}.`}
-            aria-describedby={`review-transcript-${review.id}`}
-            width={review.width}
-            height={review.height}
-            sizes="(max-width: 640px) 100vw, (max-width: 1100px) 50vw, 640px"
-            draggable={false}
-            className={styles.reviewImage}
-          />
-          <figcaption className={styles.transcript}>
-            <span id={`review-transcript-${review.id}`} className={styles.screenReaderOnly}>{review.text}</span>
-            <details className={styles.reviewDetails}>
-              <summary>Read full review</summary>
-              <p aria-hidden="true">{review.text}</p>
-            </details>
-          </figcaption>
-        </figure>)}
+  return (
+    <section id="reviews" className={`cx-reviews-section ${styles.section}`} aria-labelledby="reviews-heading">
+      <div className={`cx-container ${styles.container}`}>
+        <h2 id="reviews-heading" className={styles.heading}>Google Reviews</h2>
+        <div className={styles.reviewGrid}>
+          {reviews.map((review) => (
+            <figure key={review.id} className={styles.card}>
+              <button
+                type="button"
+                className={styles.cardButton}
+                onClick={() => setPreviewReview(review)}
+                aria-label={`View full-resolution Google review screenshot by ${review.name}`}
+              >
+                <Image
+                  src={review.src}
+                  alt={`Google review by ${review.name}`}
+                  width={review.width}
+                  height={review.height}
+                  unoptimized
+                  draggable={false}
+                  className={styles.reviewImage}
+                />
+              </button>
+            </figure>
+          ))}
+        </div>
+        {reviewLink && (
+          <div className={styles.ctaWrap}>
+            <a href={reviewLink} target="_blank" rel="noopener noreferrer" className={styles.cta}>
+              <span aria-hidden="true">＋</span> Add Google Review
+            </a>
+          </div>
+        )}
       </div>
-      {reviewLink && <div className={styles.ctaWrap}><a href={reviewLink} target="_blank" rel="noopener noreferrer" className={styles.cta}><span aria-hidden="true">＋</span> Add Google Review</a></div>}
-    </div>
-  </section>;
+
+      {previewReview && (
+        <div
+          className={styles.lightboxBackdrop}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Full-resolution Google review by ${previewReview.name}`}
+          onClick={() => setPreviewReview(null)}
+        >
+          <div className={styles.lightboxDialog} onClick={(event) => event.stopPropagation()}>
+            <button
+              type="button"
+              className={styles.lightboxClose}
+              onClick={() => setPreviewReview(null)}
+              aria-label="Close full-resolution review preview"
+            >
+              <X size={18} />
+            </button>
+            <div className={styles.lightboxScroll}>
+              <Image
+                src={previewReview.src}
+                alt={`Full-resolution Google review by ${previewReview.name}`}
+                width={previewReview.width}
+                height={previewReview.height}
+                unoptimized
+                draggable={false}
+                className={styles.lightboxImage}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
 }
 
 export function VideoTestimonialsSection() {
