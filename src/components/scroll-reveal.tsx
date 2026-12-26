@@ -22,6 +22,19 @@ export function ScrollReveal() {
     gsap.registerPlugin(ScrollTrigger);
 
     const ctx = gsap.context(() => {
+      const legalIllustrations = gsap.utils.toArray<HTMLElement>(
+        ".cx-page-hero__art--legal-3d .cx-page-hero__illustration"
+      );
+      if (legalIllustrations.length) {
+        gsap.from(legalIllustrations, {
+          y: 16,
+          scale: 0.97,
+          duration: 0.6,
+          ease: "power2.out",
+          clearProps: "transform",
+        });
+      }
+
       const groups = gsap.utils.toArray<HTMLElement>(REVEAL_GROUP_SELECTORS);
       groups.forEach((group) => {
         const items = Array.from(group.children).filter(

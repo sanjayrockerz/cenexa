@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { CorporatePage } from "@/components/corporate-page";
 import { PageHero } from "@/components/site-primitives";
+import { pageHeroVisuals } from "@/data/visual-assets";
 
 export const metadata: Metadata = {
   title: "Terms of Use | Cenexa Systems",
@@ -14,6 +15,7 @@ export default function TermsPage() {
         eyebrow="Legal / Terms"
         title="Terms of Use"
         description="The terms and conditions that govern your engagement with Cenexa Systems and access to our digital services."
+        visual={pageHeroVisuals.terms}
       />
 
       <section className="cx-content-section cx-container cx-narrow">

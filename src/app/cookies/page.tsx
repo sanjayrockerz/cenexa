@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { CorporatePage } from "@/components/corporate-page";
 import { PageHero } from "@/components/site-primitives";
+import { pageHeroVisuals } from "@/data/visual-assets";
 
 export const metadata: Metadata = {
   title: "Cookies & Tracking Policy | Cenexa Systems",
@@ -14,6 +15,7 @@ export default function CookiesPage() {
         eyebrow="Legal / Cookies"
         title="Cookie Notice"
         description="Understanding how cookies, local preferences, and session tokens function across Cenexa Systems websites and client portals."
+        visual={pageHeroVisuals.cookies}
       />
 
       <section className="cx-content-section cx-container cx-narrow">

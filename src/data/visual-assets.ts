@@ -80,7 +80,21 @@ export const pageHeroVisuals = {
     height: 981,
     variant: "legal-3d",
   },
-} satisfies Record<"industries" | "portfolio" | "about" | "careers" | "privacy", ServiceHeroVisual>;
+  terms: {
+    src: "/images/hero/terms-of-use-hero.webp",
+    alt: "3D legal agreement illustration with signed document, fountain pen, justice scales, and approval checkmark",
+    width: 1448,
+    height: 1086,
+    variant: "legal-3d",
+  },
+  cookies: {
+    src: "/images/hero/cookie-policy-hero.webp",
+    alt: "3D browser privacy and cookie preference controls illustration with security shield, cookie, and toggle sliders",
+    width: 1448,
+    height: 1086,
+    variant: "legal-3d",
+  },
+} satisfies Record<"industries" | "portfolio" | "about" | "careers" | "privacy" | "terms" | "cookies", ServiceHeroVisual>;
 
 export type SelectedWorkProject = {
   id: string;
