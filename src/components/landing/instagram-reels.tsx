@@ -1,29 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { AlertCircle, ArrowUpRight, Loader2, Play } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowUpRight, Film } from "lucide-react";
 import type { InstagramReelEntity, ReelPlacement } from "@/types/admin";
 
-type CardMediaState = "preview" | "loading_embed" | "embed_ready" | "playing_video" | "unavailable";
-
 export function InstagramReelsSection({ placement = "HOMEPAGE" }: { placement?: ReelPlacement }) {
-  const [sectionVisible, setSectionVisible] = useState<boolean>(true);
+  const [sectionVisible, setSectionVisible] = useState(true);
   const [reels, setReels] = useState<InstagramReelEntity[]>([]);
-  const [loaded, setLoaded] = useState<boolean>(false);
-  const [cardStates, setCardStates] = useState<Record<string, CardMediaState>>({});
-
-  useEffect(() => {
-    const pending = Object.entries(cardStates).filter(([, state]) => state === "loading_embed");
-    if (!pending.length) return;
-    const timer = window.setTimeout(() => {
-      setCardStates((current) => {
-        const next = { ...current };
-        for (const [id] of pending) if (next[id] === "loading_embed") next[id] = "unavailable";
-        return next;
-      });
-    }, 12000);
-    return () => window.clearTimeout(timer);
-  }, [cardStates]);
+  const [loaded, setLoaded] = useState(false);
+  const [failedVideoIds, setFailedVideoIds] = useState<Record<string, boolean>>({});
+  const videoRefs = useRef(new Map<string, HTMLVideoElement>());
 
   useEffect(() => {
     let active = true;
@@ -32,155 +18,77 @@ export function InstagramReelsSection({ placement = "HOMEPAGE" }: { placement?: 
       .then((data: { sectionVisible?: boolean; reels?: InstagramReelEntity[] } | null) => {
         if (!active || !data) return;
         setSectionVisible(data.sectionVisible !== false);
-        if (Array.isArray(data.reels)) {
-          setReels(data.reels);
-        }
-        setLoaded(true);
+        setReels(Array.isArray(data.reels) ? data.reels : []);
       })
-      .catch(() => {
-        if (active) setLoaded(true);
-      });
-
-    return () => {
-      active = false;
-    };
+      .catch(() => undefined)
+      .finally(() => { if (active) setLoaded(true); });
+    return () => { active = false; };
   }, [placement]);
 
-  if (loaded && (!sectionVisible || reels.length === 0)) {
-    return null;
-  }
+  useEffect(() => {
+    const videos = [...videoRefs.current.values()];
+    if (!videos.length) return;
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        const video = entry.target as HTMLVideoElement;
+        if (entry.isIntersecting) {
+          void video.play().catch(() => undefined);
+        } else {
+          video.pause();
+        }
+      });
+    }, { threshold: 0.35 });
+    videos.forEach((video) => observer.observe(video));
+    return () => observer.disconnect();
+  }, [reels]);
 
-  const setStateFor = (id: string, next: CardMediaState) => {
-    setCardStates((prev) => ({ ...prev, [id]: next }));
-  };
-
-  const handlePlay = (reel: InstagramReelEntity) => {
-    if (reel.videoUrl) {
-      setStateFor(reel.id, "playing_video");
-      return;
-    }
-    setStateFor(reel.id, "loading_embed");
-  };
+  if (loaded && (!sectionVisible || reels.length === 0)) return null;
 
   return (
-    <section
-      id="creative-showcase"
-      className="cx-reels-section cx-public-section bg-white border-t border-slate-100 overflow-x-clip"
-      aria-labelledby="reels-heading"
-    >
+    <section id="creative-showcase" className="cx-reels-section cx-public-section bg-white border-t border-slate-100" aria-labelledby="reels-heading">
       <div className="cx-container">
         <div className="max-w-2xl">
           <span className="cx-section-pill">CREATIVE SHOWCASE</span>
-          <h2
-            id="reels-heading"
-            className="text-3xl sm:text-4xl lg:text-[40px] font-extrabold text-[#0d2240] tracking-tight mt-3"
-          >
-            Creativity in motion.
-          </h2>
-          <p className="text-slate-600 text-base md:text-lg mt-3 leading-relaxed">
-            Explore our creative content, campaigns and digital storytelling.
-          </p>
+          <h2 id="reels-heading" className="text-3xl sm:text-4xl lg:text-[40px] font-extrabold text-[#0d2240] tracking-tight mt-3">Creativity in motion.</h2>
+          <p className="text-slate-600 text-base md:text-lg mt-3 leading-relaxed">Explore our creative content, campaigns and digital storytelling.</p>
         </div>
-
-        <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 lg:gap-5">
+        <div className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4 lg:gap-5">
           {reels.map((reel, index) => {
-            const state: CardMediaState = cardStates[reel.id] || "preview";
-            const embedSrc = `https://www.instagram.com/reel/${reel.shortcode}/embed/`;
             const label = reel.title || `Cenexa Systems Reel ${index + 1}`;
-
             return (
-              <article
-                key={reel.id}
-                className="cx-reel-card flex min-w-0 flex-col"
-              >
-                {/* Clean 9:16 portrait video/preview frame */}
-                <div className={`relative w-full overflow-hidden rounded-xl bg-[#0b1f40] ${state === "unavailable" ? "min-h-36" : "aspect-[9/16]"}`}>
-                  {state === "playing_video" && reel.videoUrl ? (
+              <article key={reel.id} className="cx-reel-card flex min-w-0 flex-col">
+                <div className="relative aspect-[9/16] w-full overflow-hidden rounded-xl bg-[#eaf2ff]">
+                  {reel.videoUrl && !failedVideoIds[reel.id] ? (
                     <video
+                      ref={(node) => { if (node) videoRefs.current.set(reel.id, node); else videoRefs.current.delete(reel.id); }}
                       src={reel.videoUrl}
                       poster={reel.thumbnailUrl}
                       controls
                       autoPlay
+                      muted
                       playsInline
-                      className="absolute inset-0 w-full h-full object-cover bg-black"
-                      onError={() => setStateFor(reel.id, "unavailable")}
+                      loop
+                      preload="none"
+                      aria-label={label}
+                      className="absolute inset-0 h-full w-full bg-slate-950 object-cover"
+                      onError={() => setFailedVideoIds((current) => ({ ...current, [reel.id]: true }))}
                     />
-                  ) : state === "loading_embed" || state === "embed_ready" ? (
-                    <>
-                      <iframe
-                        src={embedSrc}
-                        title={label}
-                        loading="lazy"
-                        allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
-                        allowFullScreen
-                        onLoad={() => setStateFor(reel.id, "embed_ready")}
-                        onError={() => setStateFor(reel.id, "unavailable")}
-                        className="absolute inset-0 w-full h-full border-0 bg-white"
-                      />
-                      {state === "loading_embed" && (
-                        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#0b1f40]/90 text-white p-4 text-center">
-                          <Loader2 size={24} className="animate-spin text-blue-300" />
-                          <span className="text-xs font-semibold">Loading video…</span>
-                        </div>
-                      )}
-                      {state === "embed_ready" && (
-                        <a href={reel.reelUrl} target="_blank" rel="noopener noreferrer" className="absolute bottom-2.5 right-2.5 z-10 rounded-lg bg-slate-900/80 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-900">
-                          Open on Instagram <ArrowUpRight size={13} className="inline" />
-                        </a>
-                      )}
-                    </>
+                  ) : reel.thumbnailUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={reel.thumbnailUrl} alt={label} loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
                   ) : (
-                    <div className="absolute inset-0 flex items-center justify-center bg-[#0b1f40]">
-                      {reel.thumbnailUrl && (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={reel.thumbnailUrl}
-                          alt={label}
-                          className="absolute inset-0 w-full h-full object-cover"
-                        />
-                      )}
-                      {reel.thumbnailUrl && (
-                        <div className="absolute inset-0 bg-slate-950/20" />
-                      )}
-
-                      {state === "unavailable" ? (
-                        <div className="relative z-10 flex flex-col items-center text-center px-5 space-y-3 text-white">
-                          <div className="w-11 h-11 rounded-full bg-white/15 flex items-center justify-center">
-                            <AlertCircle size={20} />
-                          </div>
-                          <p className="text-xs font-semibold">Preview unavailable in this browser</p>
-                          <a
-                            href={reel.reelUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-[#0d2240] text-xs font-bold hover:bg-blue-50 transition-colors"
-                          >
-                            View on Instagram <ArrowUpRight size={13} />
-                          </a>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handlePlay(reel)}
-                          aria-label={`Play ${label}`}
-                          className="relative z-10 w-12 h-12 rounded-full bg-[#175cff] hover:bg-blue-500 text-white flex items-center justify-center shadow-lg transition-transform hover:scale-105 cursor-pointer"
-                        >
-                          <Play size={18} fill="currentColor" className="ml-0.5" />
-                        </button>
-                      )}
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-gradient-to-br from-[#eaf2ff] to-[#dce9ff] p-4 text-center text-[#1743b7]">
+                      <Film size={28} aria-hidden="true" />
+                      <span className="text-xs font-semibold">Watch the original Reel</span>
+                      <a href={reel.reelUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-white px-3 text-xs font-bold shadow-sm hover:bg-blue-50">
+                        Open on Instagram <ArrowUpRight size={13} />
+                      </a>
                     </div>
                   )}
                 </div>
-
-                {/* Clean Card Footer: Title + View on Instagram */}
-                <div className="pt-3 px-0.5">
-                  <p className="text-sm font-bold text-[#0d2240] truncate">{label}</p>
-                  <a
-                    href={reel.reelUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="mt-0.5 inline-flex items-center gap-1 text-xs font-semibold text-[#175cff] hover:underline"
-                  >
+                <div className="min-w-0 pt-2.5 px-0.5">
+                  <p className="truncate text-xs font-bold text-[#0d2240] sm:text-sm" title={label}>{label}</p>
+                  <a href={reel.reelUrl} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex min-h-8 items-center gap-1 text-[11px] font-semibold text-[#175cff] hover:underline sm:text-xs">
                     View on Instagram <ArrowUpRight size={13} />
                   </a>
                 </div>

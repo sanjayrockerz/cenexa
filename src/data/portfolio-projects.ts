@@ -57,6 +57,28 @@ export const WEBSITE_PORTFOLIO_PROJECTS: ShowcaseProject[] = [
     imageFit: "contain",
     websiteUrl: "https://shalistone.com",
   },
+  {
+    id: "dhanyas-boutique",
+    businessName: "Dhanya's Boutique",
+    industry: "Fashion & Sarees",
+    serviceCategory: "Website Development",
+    description: "A boutique storefront for discovering saree collections and shopping online.",
+    imageSrc: "/images/portfolio/websites/dhanyas-boutique-homepage.webp",
+    imageAlt: "Dhanya's Boutique website homepage featuring saree collections and online shopping",
+    imageFit: "contain",
+    websiteUrl: "https://dhanyasboutique.com",
+  },
+  {
+    id: "look-and-feel-beauty-parlour",
+    businessName: "Look & Feel Beauty Parlour",
+    industry: "Beauty & Bridal",
+    serviceCategory: "Website Development",
+    description: "A beauty website showcasing bridal makeup, salon services and beautician courses.",
+    imageSrc: "/images/portfolio/websites/look-and-feel-beauty-homepage.webp",
+    imageAlt: "Look & Feel Beauty Parlour homepage showcasing bridal beauty services and courses",
+    imageFit: "contain",
+    websiteUrl: "https://lookandfeelbeautyparlour.com",
+  },
 ];
 
 export const SOFTWARE_PORTFOLIO_PROJECTS: ShowcaseProject[] = [
@@ -110,31 +132,7 @@ export const SOFTWARE_PORTFOLIO_PROJECTS: ShowcaseProject[] = [
   },
 ];
 
-export const HOMEPAGE_FEATURED_PROJECTS: ShowcaseProject[] = [
-  ...WEBSITE_PORTFOLIO_PROJECTS,
-  {
-    id: "dhanyas-boutique",
-    businessName: "Dhanya's Boutique",
-    industry: "Fashion & Sarees",
-    serviceCategory: "Website Development",
-    description: "A boutique storefront for discovering saree collections and shopping online.",
-    imageSrc: "/images/portfolio/websites/dhanyas-boutique-homepage.webp",
-    imageAlt: "Dhanya's Boutique website homepage featuring saree collections and online shopping",
-    imageFit: "contain",
-    websiteUrl: "https://dhanyasboutique.com",
-  },
-  {
-    id: "look-and-feel-beauty-parlour",
-    businessName: "Look & Feel Beauty Parlour",
-    industry: "Beauty & Bridal",
-    serviceCategory: "Website Development",
-    description: "A beauty website showcasing bridal makeup, salon services and beautician courses.",
-    imageSrc: "/images/portfolio/websites/look-and-feel-beauty-homepage.webp",
-    imageAlt: "Look & Feel Beauty Parlour homepage showcasing bridal beauty services and courses",
-    imageFit: "contain",
-    websiteUrl: "https://lookandfeelbeautyparlour.com",
-  },
-];
+export const HOMEPAGE_FEATURED_PROJECTS: ShowcaseProject[] = [...WEBSITE_PORTFOLIO_PROJECTS];
 
 export const BILLING_SOFTWARE_PROJECTS: ShowcaseProject[] = [
   ...SOFTWARE_PORTFOLIO_PROJECTS.slice(0, 2),
@@ -307,6 +305,5 @@ export const ADDITIONAL_WEBSITE_PORTFOLIO_PROJECTS: ShowcaseProject[] = [
 
 export const ALL_PORTFOLIO_PROJECTS: ShowcaseProject[] = [
   ...WEBSITE_PORTFOLIO_PROJECTS,
-  ...ADDITIONAL_WEBSITE_PORTFOLIO_PROJECTS,
   ...SOFTWARE_PORTFOLIO_PROJECTS,
 ];

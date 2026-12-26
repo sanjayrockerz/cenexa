@@ -40,6 +40,8 @@ export default function WebsiteReelsAdminPage() {
   // Inline Add Reel Form
   const [addUrl, setAddUrl] = useState("");
   const [addTitle, setAddTitle] = useState("");
+  const [addVideoUrl, setAddVideoUrl] = useState("");
+  const [uploadingAddVideo, setUploadingAddVideo] = useState(false);
   const [addPlacement, setAddPlacement] = useState<ReelPlacement | "BOTH">("HOMEPAGE");
 
   // Preview Modal
@@ -186,6 +188,7 @@ export default function WebsiteReelsAdminPage() {
         body: JSON.stringify({
           reelUrl: parsed.canonicalUrl,
           title: addTitle.trim() || undefined,
+          videoUrl: addVideoUrl.trim() || undefined,
           enabled: true,
           placements,
         }),
@@ -195,11 +198,31 @@ export default function WebsiteReelsAdminPage() {
       setReels(data.store.reels);
       setAddUrl("");
       setAddTitle("");
+      setAddVideoUrl("");
       setNotice(`Added Reel to ${placements.map((p) => (p === "HOMEPAGE" ? "Homepage" : "Digital Marketing")).join(" & ")}.`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to add Reel.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleAddVideoUpload = async (file: File | null) => {
+    if (!file) return;
+    setErrorMsg(null);
+    setUploadingAddVideo(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/admin/upload-video", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok || !data.videoUrl) throw new Error(data.error || "Video upload failed.");
+      setAddVideoUrl(data.videoUrl);
+      setNotice("Original video uploaded. Add the reel to save its native playback source.");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Video upload failed.");
+    } finally {
+      setUploadingAddVideo(false);
     }
   };
 
@@ -518,6 +541,16 @@ export default function WebsiteReelsAdminPage() {
                 {saving ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
                 Add Reel
               </button>
+            </div>
+            <div className="md:col-span-12">
+              <label className="block font-semibold text-slate-600 mb-1">Authorized original video (optional)</label>
+              <input
+                type="file"
+                accept="video/mp4,video/webm,video/quicktime"
+                onChange={(e) => void handleAddVideoUpload(e.target.files?.[0] || null)}
+                className="block w-full rounded-xl border border-slate-200 bg-slate-50 p-2 text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-white file:px-3 file:py-2 file:font-semibold"
+              />
+              <p className="mt-1 text-[11px] text-slate-500">{uploadingAddVideo ? "Uploading video…" : addVideoUrl ? "Original video ready for native muted autoplay." : "Upload an MP4 or WebM to enable native playback. No video will be invented or duplicated."}</p>
             </div>
           </form>
         </div>
