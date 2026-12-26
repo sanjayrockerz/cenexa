@@ -27,7 +27,7 @@ const globalPresence = [
   "Thailand · Sri Lanka",
   "USA · Canada",
   "UAE · Kuwait · Qatar",
-  "Africa · Australia",
+  "South Africa · Australia",
 ];
 
 const BASE_SOCIAL_LINKS = [

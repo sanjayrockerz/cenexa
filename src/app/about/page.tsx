@@ -135,7 +135,7 @@ export default function AboutPage() {
         </div>
         <div className="cx-reach-mini">
           <span>Global reach</span>
-          <strong>Singapore · Malaysia · Thailand · Sri Lanka · USA · Canada · Africa · UAE · Kuwait · Qatar · Australia</strong>
+          <strong>Singapore · Malaysia · Thailand · Sri Lanka · USA · Canada · South Africa · UAE · Kuwait · Qatar · Australia</strong>
           <Link href="/global-presence">
             Explore the markets <ArrowRight size={14} />
           </Link>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef } from "react";
+import Image from "next/image";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import {
@@ -12,13 +13,7 @@ import {
   MessageCircle,
   ReceiptText,
 } from "lucide-react";
-
-const marketFlags = [
-  ["Singapore", "🇸🇬"], ["Malaysia", "🇲🇾"], ["Thailand", "🇹🇭"],
-  ["Sri Lanka", "🇱🇰"], ["USA", "🇺🇸"], ["Canada", "🇨🇦"],
-  ["Africa", "🌍"], ["UAE", "🇦🇪"], ["Kuwait", "🇰🇼"],
-  ["Qatar", "🇶🇦"], ["Australia", "🇦🇺"],
-] as const;
+import { internationalMarkets } from "@/data/site";
 
 const services = [
   { key: "website", title: "Website development", icon: LayoutTemplate },
@@ -135,7 +130,7 @@ export function HomepageVisual() {
       </div>
       <section id="markets" aria-label="Markets served" className="cenexa-scene__markets" data-scene-markets>
         <div className="cenexa-scene__markets-heading"><span>Serving businesses across</span><strong>11 markets</strong></div>
-        <ul>{marketFlags.map(([market, flag]) => <li key={market}><span aria-hidden="true">{market === "Africa" ? <img src="/images/flags/africa.svg" alt="" className="inline-block h-3.5 w-5 rounded-[2px] object-cover align-middle" /> : flag}</span>{market}</li>)}</ul>
+        <ul>{internationalMarkets.map((market) => <li key={market.code}><span aria-hidden="true"><Image src={market.flagSrc} alt="" width={20} height={14} className="inline-block h-3.5 w-5 object-contain align-middle" /></span>{market.name}</li>)}</ul>
       </section>
       <div className="cenexa-scene__navigator" aria-label="Hero scene progress">
         <div className="cenexa-scene__phase-list" aria-hidden="true">{phases.map((phase) => <span key={phase}>{phase}</span>)}</div>

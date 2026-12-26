@@ -26,7 +26,7 @@ const heroMarkets = [
   { name: "Qatar", slot: "qatar" },
   { name: "Canada", slot: "canada" },
   { name: "Kuwait", slot: "kuwait" },
-  { name: "Africa", slot: "africa" },
+  { name: "South Africa", slot: "africa" },
   { name: "Australia", slot: "australia" },
 ] as const;
 

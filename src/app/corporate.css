@@ -4133,6 +4133,108 @@
   border-radius: 0;
   object-fit: contain;
 }
+
+/* International markets use native-ratio flags on a compact, responsive flagpole grid. */
+.cx-markets {
+  height: auto;
+  min-height: 0;
+  padding: 16px 0 18px;
+  background: #f0f6ff;
+}
+.cx-markets h2 {
+  margin: 0 0 14px;
+  padding: 0;
+  color: var(--cx-navy);
+  font-size: clamp(16px, 1.5vw, 21px);
+  line-height: 1.25;
+  text-align: center;
+}
+.cx-market-grid {
+  display: grid;
+  grid-template-columns: repeat(11, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cx-market-item {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+.cx-market-flagpole {
+  position: relative;
+  display: block;
+  width: 76px;
+  height: 57px;
+}
+.cx-market-flagpole__mast {
+  position: absolute;
+  z-index: 1;
+  top: 1px;
+  bottom: 5px;
+  left: 5px;
+  width: 3px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #7d90aa, #c2d0e3 72%, #7186a3);
+  box-shadow: 0 1px 2px #17212b25;
+}
+.cx-market-flagpole__flag {
+  position: absolute;
+  top: 4px;
+  left: 8px;
+  width: 64px;
+  height: 43px;
+  object-fit: contain;
+  object-position: left top;
+  filter: drop-shadow(0 3px 4px #1736651c);
+}
+.cx-market-flagpole__base {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 16px;
+  height: 4px;
+  border-radius: 4px;
+  background: #8296b1;
+}
+.cx-market-name {
+  max-width: 100%;
+  color: var(--cx-navy);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.2;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.cx-market-flag-rect {
+  display: grid;
+  flex: none;
+  width: 48px;
+  height: 34px;
+  place-items: center;
+}
+.cx-market-flag-rect img {
+  width: 48px;
+  height: 34px;
+  object-fit: contain;
+}
+@media (max-width: 1100px) {
+  .cx-market-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px 10px; }
+}
+@media (max-width: 680px) {
+  .cx-markets { padding: 14px 0 16px; }
+  .cx-markets h2 { margin-bottom: 12px; font-size: 16px; }
+  .cx-market-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 8px; }
+  .cx-market-flagpole { height: 52px; transform: scale(.92); transform-origin: bottom center; }
+  .cx-market-name { font-size: 11px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cx-market-flagpole, .cx-market-flagpole__flag { animation: none !important; }
+}
 @media (max-width: 1100px) {
   .cx-page-hero__grid--website-development-3d,
   .cx-page-hero__grid--service-3d { grid-template-columns: minmax(0, 1fr); gap: 30px; }

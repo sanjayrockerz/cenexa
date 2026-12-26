@@ -178,11 +178,11 @@ export const BILLING_SOFTWARE_PROJECTS: ShowcaseProject[] = [
     industry: "Retail & Apparel",
     serviceCategory: "Billing & POS Software",
     description: "POS billing workspace for customer details, order items, checkout and billing totals.",
-    imageSrc: "/images/portfolio/software/sree-mahalakshmi-trendz-pos.jpeg",
-    imageAlt: "Sree Mahalakshmi Trendz POS billing panel with customer details, order items and current order checkout",
+    imageSrc: "/images/portfolio/software/sree-mahalakshmi-trendz-pos-app.webp",
+    imageAlt: "Sree Mahalakshmi Trendz POS billing panel and application sidebar",
     imageFit: "contain",
     imageWidth: 1600,
-    imageHeight: 900,
+    imageHeight: 760,
   },
 ];
 

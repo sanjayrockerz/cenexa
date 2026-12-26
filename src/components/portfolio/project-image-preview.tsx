@@ -178,7 +178,7 @@ export function ProjectImagePreview({
               </div>
             </div>
             <div
-              className={`flex min-h-0 flex-1 touch-none items-center justify-center overflow-hidden p-3 sm:p-6 ${zoom > 1 ? "cursor-grab active:cursor-grabbing" : "cursor-zoom-in"}`}
+              className={`flex min-h-0 flex-1 touch-none items-center justify-center overflow-hidden p-2 sm:p-3 ${zoom > 1 ? "cursor-grab active:cursor-grabbing" : "cursor-zoom-in"}`}
               role="group"
               tabIndex={0}
               onPointerDown={handlePointerDown}
@@ -209,7 +209,7 @@ export function ProjectImagePreview({
                   if (image.naturalWidth && image.naturalHeight) setDimensions({ width: image.naturalWidth, height: image.naturalHeight });
                 }}
                 style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})` }}
-                className="h-auto max-h-[calc(100dvh-104px)] w-auto max-w-full select-none object-contain transition-transform duration-100"
+                className="h-auto max-h-[calc(100dvh-88px)] w-auto max-w-full select-none object-contain transition-transform duration-100"
                 draggable={false}
                 priority
               />
@@ -228,7 +228,7 @@ export function ProjectImagePreview({
                 <X size={20} aria-hidden="true" />
               </button>
             </div>
-            <div className="flex w-full items-center justify-center bg-slate-50 p-2 sm:p-4">
+            <div className="flex w-full items-center justify-center bg-slate-50 p-1 sm:p-2">
               <Image
                 src={imageSrc}
                 alt={imageAlt}

@@ -34,7 +34,7 @@ const COUNTRIES = [
   "Sri Lanka",
   "USA",
   "Canada",
-  "Africa",
+  "South Africa",
   "UAE",
   "Kuwait",
   "Qatar",

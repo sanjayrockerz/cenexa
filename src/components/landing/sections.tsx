@@ -20,7 +20,7 @@ import {
   CirclePlus,
   Building2,
 } from "lucide-react";
-import { markets, services } from "@/data/site";
+import { internationalMarkets, services } from "@/data/site";
 import { HeroCharacterScene } from "./hero-scene";
 import { ConsultationLink, WhatsAppIcon } from "./shared";
 
@@ -203,25 +203,23 @@ function ServiceShowcaseArt({ kind }: { kind: typeof showcaseServices[number]["a
   );
 }
 
-const countryCodes = ["sg", "my", "th", "lk", "us", "ca", null, "ae", "kw", "qa", "au"];
-
 export function GlobalMarketsStrip() {
   return (
     <section className="cx-markets" data-reference-section="02" aria-labelledby="markets-heading">
       <div className="cx-container">
         <h2 id="markets-heading">Trusted by businesses across 11 markets</h2>
-        <div className="cx-market-list">
-          {markets.map((market, index) => (
-            <span key={market} className="cx-market-pill">
-              {countryCodes[index] ? (
-                <Image className="cx-flag" src={`/images/flags/${countryCodes[index]}.png`} alt="" width={20} height={20} />
-              ) : (
-                <Image className="cx-flag" src="/images/flags/africa.svg" alt="" width={20} height={20} unoptimized />
-              )}
-              {market}
-            </span>
+        <ul className="cx-market-grid" aria-label="Markets served">
+          {internationalMarkets.map((market) => (
+            <li key={market.code} className="cx-market-item">
+              <span className="cx-market-flagpole" aria-hidden="true">
+                <span className="cx-market-flagpole__mast" />
+                <Image className="cx-market-flagpole__flag" src={market.flagSrc} alt="" width={72} height={48} />
+                <span className="cx-market-flagpole__base" />
+              </span>
+              <span className="cx-market-name">{market.name}</span>
+            </li>
           ))}
-        </div>
+        </ul>
       </div>
     </section>
   );

@@ -10,7 +10,7 @@ export type ServiceSlug = keyof typeof serviceDetails;
 export const faqItems = [
   { question: "What does Cenexa Systems do?", answer: "Cenexa combines website development, custom & billing software, AI automation & WhatsApp chatbots, and digital marketing under one connected team." },
   { question: "Can you work with an existing business system?", answer: "Yes. The first step is understanding what already works, what is repeated and where a new website, workflow or integration can create a clearer outcome." },
-  { question: "Do you work with businesses in different countries?", answer: "The current markets list includes Singapore, Malaysia, Thailand, Sri Lanka, USA, Canada, Africa, UAE, Kuwait, Qatar and Australia. Africa remains a broad regional label until the client confirms which countries to name." },
+  { question: "Do you work with businesses in different countries?", answer: "The current markets list includes Singapore, Malaysia, Thailand, Sri Lanka, USA, Canada, South Africa, UAE, Kuwait, Qatar and Australia." },
   { question: "How do we get a quote?", answer: "Use the consultation form to share your goals, services of interest and timing. A delivery or WhatsApp endpoint still needs to be connected before an enquiry can be marked as delivered." },
   { question: "Do you provide official WhatsApp Business Platform integrations?", answer: "This is a client confirmation dependency. The frontend can support the conversation design, but no official platform/API claim is published until the integration is confirmed." },
 ] as const;

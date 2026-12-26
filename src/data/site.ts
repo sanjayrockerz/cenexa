@@ -1,16 +1,18 @@
-export const markets = [
-  "Singapore",
-  "Malaysia",
-  "Thailand",
-  "Sri Lanka",
-  "USA",
-  "Canada",
-  "Africa",
-  "UAE",
-  "Kuwait",
-  "Qatar",
-  "Australia",
+export const internationalMarkets = [
+  { name: "Singapore", code: "SG", flagSrc: "/images/flags/sg.svg" },
+  { name: "Malaysia", code: "MY", flagSrc: "/images/flags/my.svg" },
+  { name: "Thailand", code: "TH", flagSrc: "/images/flags/th.svg" },
+  { name: "Sri Lanka", code: "LK", flagSrc: "/images/flags/lk.svg" },
+  { name: "USA", code: "US", flagSrc: "/images/flags/us.svg" },
+  { name: "Canada", code: "CA", flagSrc: "/images/flags/ca.svg" },
+  { name: "South Africa", code: "ZA", flagSrc: "/images/flags/za.svg" },
+  { name: "UAE", code: "AE", flagSrc: "/images/flags/ae.svg" },
+  { name: "Kuwait", code: "KW", flagSrc: "/images/flags/kw.svg" },
+  { name: "Qatar", code: "QA", flagSrc: "/images/flags/qa.svg" },
+  { name: "Australia", code: "AU", flagSrc: "/images/flags/au.svg" },
 ] as const;
+
+export const markets = internationalMarkets.map(({ name }) => name);
 
 export const services = [
   {
