@@ -59,12 +59,18 @@ export const pageHeroVisuals = {
     alt: "Glossy 3D e-commerce storefront with product cards, shopping bag and checkout interface",
   },
   about: {
-    src: "/images/hero/about-ecosystem.webp",
-    alt: "Cenexa Systems connected agency ecosystem linking collaboration, delivery, software, automation, and marketing",
+    src: "/images/hero/about-us-3d.webp",
+    alt: "3D illustration of a team collaborating around a connected blue business hub",
+    width: 1536,
+    height: 1024,
+    variant: "service-3d",
   },
   careers: {
-    src: "/images/hero/careers-workspace.webp",
-    alt: "Career learning workspace dashboard with project board, code preview, and learning tracks",
+    src: "/images/hero/internships-3d.webp",
+    alt: "3D illustration of a hands-on technical internship journey with code, learning steps, and graduation cap",
+    width: 1536,
+    height: 1024,
+    variant: "service-3d",
   },
 } satisfies Record<"industries" | "portfolio" | "about" | "careers", ServiceHeroVisual>;
 

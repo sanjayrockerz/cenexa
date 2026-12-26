@@ -3,6 +3,7 @@ import Image from "next/image";
 import { ArrowDown, ArrowRight } from "lucide-react";
 import { CorporatePage } from "@/components/corporate-page";
 import { ConsultationCta } from "@/components/site-primitives";
+import { pageHeroVisuals } from "@/data/visual-assets";
 import { CareerApplicationExperience } from "@/components/public/career-application-experience";
 import { getWebsitePublicSettings } from "@/lib/data/website-content";
 import { COMPANY_PUBLIC_EMAIL } from "@/lib/company-contact";
@@ -29,7 +30,7 @@ export default async function CareersPage() {
     <CorporatePage>
       <div className="career-page">
         <section className="career-hero">
-          <div className="career-hero__inner">
+          <div className="career-hero__inner career-hero__inner--3d">
             <div className="career-hero__copy">
               <p className="career-eyebrow">Careers at Cenexa</p>
               <h1>Build real projects. Grow your career.</h1>
@@ -45,16 +46,15 @@ export default async function CareersPage() {
                 </a>
               </div>
             </div>
-            <div className="career-hero__visual">
+            <div className="career-hero__visual career-hero__visual--3d">
               <Image
-                src="/images/hero/careers-teamwork.jpg"
-                alt="Editorial stock photo of a team collaborating around a whiteboard in a bright office"
-                width={1400}
-                height={933}
+                src={pageHeroVisuals.careers.src}
+                alt={pageHeroVisuals.careers.alt}
+                width={pageHeroVisuals.careers.width ?? 1536}
+                height={pageHeroVisuals.careers.height ?? 1024}
                 priority
-                sizes="(max-width: 767px) 100vw, (max-width: 1200px) 48vw, 560px"
+                sizes="(max-width: 1100px) min(92vw, 720px), (max-width: 1399px) 47vw, 680px"
               />
-              <p>Editorial photo · Unsplash</p>
             </div>
           </div>
         </section>
