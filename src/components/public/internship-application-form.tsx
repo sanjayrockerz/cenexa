@@ -306,7 +306,7 @@ export function InternshipApplicationForm({
 
       <SubmissionSuccessDialog
         open={Boolean(saved) && dialogOpen}
-        title="Application submitted successfully!"
+        title="Application submitted!"
         description="Thank you for your interest in joining Cenexa Systems. Our team has received your application and will review your profile and resume."
         reference={saved?.applicationCode || ""}
         detail={saved?.roleApplied}

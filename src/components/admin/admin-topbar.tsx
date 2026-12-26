@@ -29,10 +29,11 @@ export function AdminTopbar({ onOpenMobile, hideHeader = false }: TopbarProps) {
   const [overdueCount, setOverdueCount] = useState(0);
   const [dueTodayCount, setDueTodayCount] = useState(0);
   const [urgentKeys, setUrgentKeys] = useState<string[]>([]);
-  const [dismissedSignature, setDismissedSignature] = useState("");
+  const [isSnoozing, setIsSnoozing] = useState(false);
   const [prefs, setPrefs] = useState<NotificationPrefs | null>(null);
   const [alertError, setAlertError] = useState<string | null>(null);
-  const chimePlayedRef = useRef("");
+  const chimePlayedRef = useRef<{ day: string; keys: Set<string> }>({ day: "", keys: new Set() });
+  const alertFetchVersionRef = useRef(0);
   const playChime = useCallback(() => {
     try {
       const AudioContextConstructor = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -53,25 +54,38 @@ export function AdminTopbar({ onOpenMobile, hideHeader = false }: TopbarProps) {
     }
   }, []);
   const fetchAlerts = useCallback(async () => {
+    const fetchVersion = ++alertFetchVersionRef.current;
     try {
-      setAlertError(null);
       const res = await getSystemAlerts({ page: 1, limit: 100 });
+      if (fetchVersion !== alertFetchVersionRef.current) return;
+      setAlertError(null);
       setAlerts(res.alerts);
       setActiveCount(res.totalActiveCount);
       setOverdueCount(res.urgentOverdueCount);
       setDueTodayCount(res.urgentDueTodayCount);
       setUrgentKeys(res.urgentAlertKeys);
       setPrefs(res.notificationPrefs);
-      const urgent = res.alerts.filter((a) =>
-        (a.stateTag === "OVERDUE" || a.stateTag === "DUE_TODAY") && a.workflowState !== "ACKNOWLEDGED"
-      );
-      const batchKey = urgent.map((alarm) => [alarm.id, alarm.dueDate || "", alarm.amountPaise ?? ""].join(":")).join("|");
-      if (res.notificationPrefs.soundAlarmEnabled && batchKey && batchKey !== chimePlayedRef.current) {
-        chimePlayedRef.current = batchKey;
+      const istDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+      let playedKeys = chimePlayedRef.current.day === istDay
+        ? new Set(chimePlayedRef.current.keys)
+        : new Set<string>();
+      try {
+        const stored = JSON.parse(window.localStorage.getItem("cenexa:urgent-chime") || "null") as { day?: string; keys?: unknown } | null;
+        if (stored?.day === istDay && Array.isArray(stored.keys)) {
+          playedKeys = new Set([...playedKeys, ...stored.keys.filter((key): key is string => typeof key === "string")]);
+        }
+      } catch { /* Storage is optional. */ }
+      const newUrgentKeys = res.urgentAlertKeys.filter((key) => !playedKeys.has(key));
+      if (res.notificationPrefs.soundAlarmEnabled && newUrgentKeys.length) {
+        playedKeys = new Set([...playedKeys, ...newUrgentKeys]);
+        try { window.localStorage.setItem("cenexa:urgent-chime", JSON.stringify({ day: istDay, keys: [...playedKeys] })); } catch { /* Sound is optional when storage is unavailable. */ }
         playChime();
       }
-    } catch (e) {
-      setAlertError(e instanceof Error ? e.message : "Failed to load alerts.");
+      chimePlayedRef.current = { day: istDay, keys: playedKeys };
+    } catch {
+      if (fetchVersion === alertFetchVersionRef.current) {
+        setAlertError("Reminder data could not be refreshed. Open Notifications and try again.");
+      }
     }
   }, [playChime]);
 
@@ -127,36 +141,36 @@ export function AdminTopbar({ onOpenMobile, hideHeader = false }: TopbarProps) {
     }
   };
 
-  const urgentSignature = urgentKeys.join("|");
-  const popupDismissed = Boolean(urgentSignature && dismissedSignature === urgentSignature);
-  const showUrgentPopup = prefs?.popupAlarmEnabled !== false && urgentKeys.length > 0 && !popupDismissed;
-  const handlePopupClose = () => {
-    setDismissedSignature(urgentSignature);
-    try { window.sessionStorage.setItem("cenexa:urgent-popup-dismissed", urgentSignature); } catch { /* Session storage is optional. */ }
-  };
+  const showUrgentPopup = prefs?.popupAlarmEnabled !== false && urgentKeys.length > 0 && !isSnoozing;
   const handlePopupState = async (state: "ACKNOWLEDGED" | "SNOOZED") => {
-    if (!urgentKeys.length) return;
-    const keys = urgentKeys;
-    setDismissedSignature(urgentSignature);
-    try { window.sessionStorage.setItem("cenexa:urgent-popup-dismissed", urgentSignature); } catch { /* Session storage is optional. */ }
+    if (!urgentKeys.length || isSnoozing) return;
+    const keys = [...urgentKeys];
+    alertFetchVersionRef.current += 1;
+    setIsSnoozing(true);
+    setUrgentKeys([]);
     try {
       await updateNotificationStates(keys, state);
       await fetchAlerts();
-    } catch (error) {
-      setDismissedSignature("");
-      try { window.sessionStorage.removeItem("cenexa:urgent-popup-dismissed"); } catch { /* Session storage is optional. */ }
-      setAlertError(error instanceof Error ? error.message : "Could not update this reminder.");
+    } catch {
+      const message = "Could not save this reminder. It remains active. Please try again.";
+      await fetchAlerts();
+      setAlertError(message);
+    } finally {
+      setIsSnoozing(false);
     }
   };
-
-  useEffect(() => {
-    if (urgentKeys.length === 0) {
-      setDismissedSignature("");
-      try { window.sessionStorage.removeItem("cenexa:urgent-popup-dismissed"); } catch { /* Session storage is optional. */ }
-      return;
-    }
-    try { setDismissedSignature(window.sessionStorage.getItem("cenexa:urgent-popup-dismissed") || ""); } catch { setDismissedSignature(""); }
-  }, [urgentSignature, urgentKeys.length]);
+  const handlePopupClose = () => { void handlePopupState("SNOOZED"); };
+  const handleViewNotifications = async () => {
+    await handlePopupState("SNOOZED");
+    router.push("/admin/system/notifications");
+  };
+  const urgentPreview = alerts
+    .filter((alert) =>
+      (alert.stateTag === "OVERDUE" || alert.stateTag === "DUE_TODAY") &&
+      alert.workflowState !== "ACKNOWLEDGED" &&
+      alert.workflowState !== "SNOOZED"
+    )
+    .slice(0, 3);
 
   return (
     <>
@@ -291,15 +305,21 @@ export function AdminTopbar({ onOpenMobile, hideHeader = false }: TopbarProps) {
         <section role="dialog" aria-label="Urgent reminders" aria-live="polite" className="fixed bottom-4 right-4 z-50 w-[min(26rem,calc(100vw-2rem))] rounded-2xl border border-slate-200 bg-white p-4 shadow-xl">
           <div className="flex items-start justify-between gap-3">
             <div><p className="text-base font-bold text-[#0B1F40]">Urgent reminders</p><p className="mt-0.5 text-xs text-slate-500">Outstanding obligations need your attention</p></div>
-            <button type="button" onClick={handlePopupClose} aria-label="Close urgent reminders" className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"><X size={17} /></button>
+            <button type="button" onClick={handlePopupClose} aria-label="Dismiss reminders for today" className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"><X size={17} /></button>
           </div>
           <div className="mt-3 divide-y divide-slate-100 rounded-xl border border-slate-200 px-3">
             <div className="flex justify-between py-2.5 text-sm"><span className="text-rose-700">Overdue obligations</span><strong>{overdueCount}</strong></div>
             <div className="flex justify-between py-2.5 text-sm"><span className="text-amber-700">Due-today obligations</span><strong>{dueTodayCount}</strong></div>
           </div>
+          {urgentPreview.length > 0 && <div className="mt-3 max-h-28 space-y-2 overflow-y-auto">
+            {urgentPreview.map((alert) => <div key={alert.stateKey || alert.id} className="rounded-lg bg-slate-50 px-3 py-2 text-xs">
+              <p className="truncate font-semibold text-[#0B1F40]">{alert.customerName ? `${alert.customerName} — ` : ""}{alert.title}</p>
+              <p className="mt-0.5 text-slate-500">{alert.dueDate ? `Due ${alert.dueDate}` : "Outstanding obligation"}{alert.amountPaise !== undefined ? ` · ₹${(alert.amountPaise / 100).toLocaleString("en-IN")}` : ""}</p>
+            </div>)}
+          </div>}
           <div className="mt-3 grid grid-cols-2 gap-2">
-            <button type="button" onClick={() => void handlePopupState("SNOOZED")} className="rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">Remind me later</button>
-            <Link href="/admin/system/notifications" onClick={handlePopupClose} className="rounded-xl bg-[#124BFF] px-3 py-2.5 text-center text-xs font-semibold text-white hover:bg-blue-700">View due obligations</Link>
+            <button type="button" disabled={isSnoozing} onClick={() => void handlePopupState("SNOOZED")} className="rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60">Remind Me Later</button>
+            <button type="button" onClick={() => void handleViewNotifications()} className="rounded-xl bg-[#124BFF] px-3 py-2.5 text-center text-xs font-semibold text-white hover:bg-blue-700">View Notifications</button>
           </div>
         </section>
       )}

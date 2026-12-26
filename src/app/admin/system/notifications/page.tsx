@@ -75,8 +75,8 @@ export default function NotificationsPage() {
       setOverdueCount(result.overdueCount);
       setDueTodayCount(result.dueTodayCount);
       setUpcomingCount(result.upcomingCount);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Failed to load reminders.");
+    } catch {
+      setError("Reminders could not be loaded. Refresh to try again.");
     } finally {
       setLoading(false);
     }
@@ -97,11 +97,11 @@ export default function NotificationsPage() {
   };
   const acknowledge = async (id: string) => {
     try { await updateNotificationState(id, "ACKNOWLEDGED"); await loadData(); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Could not acknowledge reminder."); }
+    catch { setError("The reminder could not be updated. It remains active. Please try again."); }
   };
   const snooze = async (id: string) => {
     try { await updateNotificationState(id, "SNOOZED"); await loadData(); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Could not snooze reminder."); }
+    catch { setError("The reminder could not be snoozed. It remains visible and active. Please try again."); }
   };
 
   return (
@@ -149,7 +149,8 @@ export default function NotificationsPage() {
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500"><span>{alert.dueDate ? `Due ${alert.dueDate}` : "No due date recorded"}</span>{alert.reminderReference && <span>Ref {alert.reminderReference}</span>}{alert.amountPaise !== undefined && <span className="font-semibold text-slate-700">₹{(alert.amountPaise / 100).toLocaleString("en-IN")}</span>}</div>
               </div>
               <span className={`w-fit rounded-full px-2.5 py-1 text-xs font-semibold ${tone}`}>{dueDateLabel(alert)}</span>
-              <div className="flex shrink-0 items-center gap-1.5 sm:ml-1"><Link href={alert.href} className="rounded-lg px-2.5 py-2 text-xs font-semibold text-[#124BFF] hover:bg-blue-50">View record</Link>{!info && <><button type="button" onClick={() => void snooze(alert.id)} className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50">Remind later</button><button type="button" onClick={() => void acknowledge(alert.id)} aria-label={`Acknowledge ${alert.title}`} className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50"><Check size={14} /></button></>}</div>
+              <div className="flex shrink-0 items-center gap-1.5 sm:ml-1"><Link href={alert.href} className="rounded-lg px-2.5 py-2 text-xs font-semibold text-[#124BFF] hover:bg-blue-50">View record</Link>{!info && <><button type="button" disabled={alert.workflowState === "SNOOZED"} onClick={() => void snooze(alert.stateKey || alert.id)} className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 disabled:cursor-default disabled:opacity-55">{alert.workflowState === "SNOOZED" ? "Snoozed today" : "Remind later"}</button><button type="button" onClick={() => void acknowledge(alert.stateKey || alert.id)} aria-label={`Acknowledge ${alert.title}`} className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50"><Check size={14} /></button></>}</div>
+              {alert.workflowState === "SNOOZED" && <span className="w-fit rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">Automatic popup paused until the next IST day</span>}
             </article>;
           })}
         </div>}

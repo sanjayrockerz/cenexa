@@ -1,6 +1,16 @@
-export function notificationSnoozedUntil(now: Date, durationMinutes: number): string {
-  const safeDuration = Number.isFinite(durationMinutes) ? Math.max(5, durationMinutes) : 1440;
-  return new Date(now.getTime() + safeDuration * 60_000).toISOString();
+export function notificationSnoozedUntilIstMidnight(now: Date): string {
+  const todayInIst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(now);
+  // Midnight at the start of the next IST date is 18:30 UTC on the current IST date.
+  return new Date(Date.parse(`${todayInIst}T18:30:00.000Z`)).toISOString();
+}
+
+export function notificationObligationKey(identity: {
+  obligationId: string;
+  dueDate?: string | null;
+}): string {
+  const obligationId = encodeURIComponent(identity.obligationId.trim());
+  const dueDate = encodeURIComponent(identity.dueDate?.trim() || "undated");
+  return `obligation:${obligationId}:${dueDate}`;
 }
 
 export type NotificationDueState = "OVERDUE" | "DUE_TODAY" | "UPCOMING" | "OUTSIDE_WINDOW" | "UNDATED";

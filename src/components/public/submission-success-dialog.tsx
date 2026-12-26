@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { CheckCircle2, MessageCircle, X } from "lucide-react";
-import { COMPANY_PUBLIC_EMAIL } from "@/lib/company-contact";
+import { useEffect, useRef, useState } from "react";
+import { Check, CheckCircle2, Copy, MessageCircle, X } from "lucide-react";
 
 export function SubmissionSuccessDialog({
   open,
@@ -21,37 +20,145 @@ export function SubmissionSuccessDialog({
   whatsappUrl?: string;
   onClose: () => void;
 }) {
+  const dialog = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!open) return;
+    returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     closeButton.current?.focus();
+    setCopyState("idle");
+
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+      if (event.key !== "Tab" || !dialog.current) return;
+      const focusable = [...dialog.current.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      )].filter((element) => !element.hasAttribute("hidden"));
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!first || !last) {
+        event.preventDefault();
+        dialog.current.focus();
+      } else if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
+
     document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [open, onClose]);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+      returnFocus.current?.focus();
+    };
+  }, [open]);
 
   if (!open) return null;
 
+  const copyReference = async () => {
+    try {
+      await navigator.clipboard.writeText(reference);
+      setCopyState("copied");
+    } catch {
+      setCopyState("failed");
+    }
+  };
+
   return (
-    <div className="fixed inset-0 z-[100] grid place-items-center bg-slate-950/45 p-4 backdrop-blur-sm" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="submission-success-title" className="relative w-full max-w-lg rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl sm:p-8">
-        <button ref={closeButton} type="button" onClick={onClose} aria-label="Close confirmation" className="absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-full text-slate-500 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-600"><X size={18} /></button>
-        <div className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-emerald-50 text-emerald-600"><CheckCircle2 size={30} aria-hidden="true" /></div>
-        <h2 id="submission-success-title" className="mt-4 text-center text-2xl font-bold tracking-tight text-[#0B1F40]">{title}</h2>
-        <p className="mx-auto mt-2 max-w-md text-center text-sm leading-6 text-slate-600">{description}</p>
-        <div className="mt-6 space-y-3 rounded-2xl bg-slate-50 p-4 sm:p-5">
-          <div className="flex flex-col gap-1 text-sm sm:flex-row sm:items-center sm:justify-between sm:gap-4"><span className="text-slate-500">Reference</span><strong className="break-all text-left text-[#0B1F40] sm:text-right">{reference}</strong></div>
-          {detail && <div className="flex flex-col gap-1 text-sm sm:flex-row sm:items-center sm:justify-between sm:gap-4"><span className="text-slate-500">Details</span><strong className="text-left text-[#0B1F40] sm:text-right">{detail}</strong></div>}
-          <p className="border-t border-slate-200 pt-3 text-sm">For further enquiries, <a className="font-semibold text-blue-700 underline-offset-4 hover:underline" href={`mailto:${COMPANY_PUBLIC_EMAIL}`}>contact {COMPANY_PUBLIC_EMAIL}</a>.</p>
+    <div
+      className="fixed inset-0 z-[100] grid place-items-center overscroll-contain bg-slate-950/45 p-3 backdrop-blur-sm sm:p-4"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div
+        ref={dialog}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="submission-success-title"
+        aria-describedby="submission-success-description"
+        tabIndex={-1}
+        className="relative max-h-[90dvh] w-full max-w-[440px] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl outline-none sm:p-6"
+      >
+        <button
+          ref={closeButton}
+          type="button"
+          onClick={onClose}
+          aria-label="Close confirmation"
+          className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full text-slate-500 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-600 sm:right-4 sm:top-4"
+        >
+          <X size={18} aria-hidden="true" />
+        </button>
+
+        <div className="mx-auto mt-2 grid h-12 w-12 place-items-center rounded-full bg-emerald-100 text-emerald-600">
+          <CheckCircle2 size={25} aria-hidden="true" />
         </div>
-        <div className="mt-6 grid gap-3 sm:grid-cols-2">
-          {whatsappUrl && <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 font-semibold text-white transition hover:bg-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"><MessageCircle size={17} aria-hidden="true" />Continue on WhatsApp</a>}
-          <button type="button" onClick={onClose} className="min-h-12 rounded-xl border border-slate-200 px-4 font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">Continue browsing</button>
+        <h2 id="submission-success-title" className="mt-4 pr-5 text-center text-2xl font-bold tracking-tight text-[#0B1F40]">
+          {title}
+        </h2>
+        <p id="submission-success-description" className="mx-auto mt-2 max-w-sm text-center text-sm leading-6 text-slate-600">
+          {description}
+        </p>
+
+        <div className="mt-5 space-y-4 rounded-xl bg-slate-50 p-4">
+          {detail && <div className="min-w-0">
+            <p className="text-xs text-slate-500">Applied for</p>
+            <p className="mt-1 break-words text-sm font-semibold text-slate-900">{detail}</p>
+          </div>}
+          <div className={`${detail ? "border-t border-slate-200 pt-3" : ""} min-w-0`}>
+            <p className="text-xs text-slate-500">Application reference</p>
+            <div className="mt-1 flex min-w-0 items-center gap-2">
+              <strong className="min-w-0 flex-1 break-all text-sm text-slate-900">{reference}</strong>
+              <button
+                type="button"
+                onClick={() => void copyReference()}
+                aria-label={copyState === "copied" ? "Reference copied" : "Copy application reference"}
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-white hover:text-blue-700 focus-visible:outline-2 focus-visible:outline-blue-600"
+              >
+                {copyState === "copied" ? <Check size={17} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
+              </button>
+            </div>
+            <p aria-live="polite" className="mt-1 min-h-4 text-xs text-slate-500">
+              {copyState === "copied" ? "Reference copied." : copyState === "failed" ? "Could not copy. You can select the reference above." : ""}
+            </p>
+          </div>
         </div>
-      </section>
+
+        <div className="mt-4 grid gap-2.5">
+          {whatsappUrl && <a
+            href={whatsappUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white transition hover:bg-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+          >
+            <MessageCircle size={17} aria-hidden="true" />Continue on WhatsApp
+          </a>}
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-11 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
+          >
+            Done
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
