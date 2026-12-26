@@ -1,16 +1,10 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CheckCircle2, FileText, Loader2, Upload } from "lucide-react";
 import { SubmissionSuccessDialog } from "@/components/public/submission-success-dialog";
 import { buildInternshipWhatsAppMessage, buildWhatsAppUrl, formatSubmissionTimeIST } from "@/lib/whatsapp";
 import { COMPANY_PUBLIC_EMAIL } from "@/lib/company-contact";
-
-const APPROVED_TRACKS = [
-  "Full Stack Web Development",
-  "Meta Ads Management",
-  "AI Automation",
-] as const;
 
 type SavedApplication = { applicationCode: string; roleApplied: string; fullName: string; createdAt: string };
 
@@ -18,10 +12,12 @@ export function InternshipApplicationForm({
   whatsappNumber,
   selectedTrack: selectedTrackProp,
   onSelectedTrackChange,
+  onChangeDomain,
 }: {
   whatsappNumber: string;
   selectedTrack?: string;
   onSelectedTrackChange?: (track: string) => void;
+  onChangeDomain?: () => void;
 }) {
   const [internalSelectedTrack, setInternalSelectedTrack] = useState("");
   const selectedTrack = selectedTrackProp ?? internalSelectedTrack;
@@ -37,6 +33,12 @@ export function InternshipApplicationForm({
   const [dialogOpen, setDialogOpen] = useState(false);
   const submissionId = useRef<string>("");
   const submittingRef = useRef(false);
+
+  useEffect(() => {
+    if (!selectedTrack) return;
+    setFieldErrors((previous) => ({ ...previous, roleApplied: "" }));
+    setError((previous) => previous === "Choose an internship domain to continue." ? null : previous);
+  }, [selectedTrack]);
 
   const fieldError = (form: HTMLFormElement, name: string): string | null => {
     const field = form.elements.namedItem(name);
@@ -74,7 +76,7 @@ export function InternshipApplicationForm({
           (!file
             ? "Please attach your resume as a PDF file."
             : !selectedTrack
-              ? "Choose an internship track to continue."
+              ? "Choose an internship domain to continue."
               : "Please consent to application data processing.")
       );
       return;
@@ -185,26 +187,12 @@ export function InternshipApplicationForm({
                 className={inputClass}
               />
             </Field>
-            <Field label="Preferred internship track" name="roleApplied" required error={fieldErrors.roleApplied}>
-              <select
-                name="roleApplied"
-                required
-                value={selectedTrack}
-                onChange={(event) => {
-                  updateSelectedTrack(event.target.value);
-                  setFieldErrors((previous) => ({ ...previous, roleApplied: "" }));
-                }}
-                aria-invalid={Boolean(fieldErrors.roleApplied)}
-                aria-describedby={fieldErrors.roleApplied ? "roleApplied-error" : undefined}
-                className={inputClass}
-              >
-                <option value="">Select a track *</option>
-                {APPROVED_TRACKS.map((track) => (
-                  <option key={track} value={track}>
-                    {track}
-                  </option>
-                ))}
-              </select>
+            <Field label="Selected internship domain" name="roleApplied" required error={fieldErrors.roleApplied}>
+              <div className="flex h-11 min-w-0 items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm text-slate-800">
+                <span className="truncate">{selectedTrack || "Choose a service area above"}</span>
+                <button type="button" data-change-internship-domain onClick={onChangeDomain} className="shrink-0 text-xs font-semibold text-blue-700 underline underline-offset-2">Change</button>
+              </div>
+              <input type="hidden" name="roleApplied" value={selectedTrack} />
             </Field>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

@@ -3,12 +3,7 @@
 import { useRef, useState } from "react";
 import { ArrowRight, CheckCircle2, GraduationCap, Mail, MessageCircle } from "lucide-react";
 import { InternshipApplicationForm } from "@/components/public/internship-application-form";
-
-const tracks = [
-  "Full Stack Web Development",
-  "Meta Ads Management",
-  "AI Automation",
-] as const;
+import { INTERNSHIP_DOMAINS } from "@/lib/internship-domains";
 
 export function CareerApplicationExperience({
   whatsappNumber,
@@ -23,13 +18,25 @@ export function CareerApplicationExperience({
 }) {
   const [selectedTrack, setSelectedTrack] = useState("");
   const formRef = useRef<HTMLDivElement>(null);
+  const domainSelectRef = useRef<HTMLSelectElement>(null);
 
-  const chooseTrack = (track: string) => {
-    setSelectedTrack(track);
-    formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const scrollToForm = () => {
+    const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+    formRef.current?.scrollIntoView({ behavior, block: "start" });
+  };
+
+  const chooseTrack = () => {
+    if (!selectedTrack) return;
+    scrollToForm();
     window.setTimeout(() => {
-      formRef.current?.querySelector<HTMLSelectElement>('select[name="roleApplied"]')?.focus({ preventScroll: true });
+      formRef.current?.querySelector<HTMLButtonElement>("button[data-change-internship-domain]")?.focus({ preventScroll: true });
     }, 350);
+  };
+
+  const changeTrack = () => {
+    const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+    document.getElementById("internship-opportunities")?.scrollIntoView({ behavior, block: "start" });
+    window.setTimeout(() => domainSelectRef.current?.focus({ preventScroll: true }), 350);
   };
 
   return (
@@ -40,19 +47,26 @@ export function CareerApplicationExperience({
             <div className="career-track-icon"><GraduationCap aria-hidden="true" /></div>
             <div>
               <p className="career-eyebrow">Internship opportunities</p>
-              <h2 id="career-tracks-title">Find your internship track</h2>
-              <p>Choose a track to begin your application.</p>
+              <h2 id="career-tracks-title">Choose your internship domain</h2>
+              <p>Select a Cenexa service area to start your application.</p>
             </div>
           </div>
-          <div className="career-track-grid">
-            {tracks.map((track) => (
-              <article key={track} className="career-track-card">
-                <h3>{track}</h3>
-                <button type="button" onClick={() => chooseTrack(track)}>
-                  Apply for this track <ArrowRight size={15} aria-hidden="true" />
-                </button>
-              </article>
-            ))}
+          <div className="career-domain-picker">
+            <label htmlFor="internship-domain-select">Internship domain</label>
+            <div className="career-domain-picker__controls">
+              <select
+                ref={domainSelectRef}
+                id="internship-domain-select"
+                value={selectedTrack}
+                onChange={(event) => setSelectedTrack(event.target.value)}
+              >
+                <option value="">Select a service area</option>
+                {INTERNSHIP_DOMAINS.map((domain) => <option key={domain} value={domain}>{domain}</option>)}
+              </select>
+              <button type="button" onClick={chooseTrack} disabled={!selectedTrack}>
+                Continue to application <ArrowRight size={15} aria-hidden="true" />
+              </button>
+            </div>
           </div>
         </div>
       </section>
@@ -76,9 +90,9 @@ export function CareerApplicationExperience({
               )}
             </div>
 
-            <div className="career-contact-card">
+            <div id="career-enquiry" className="career-contact-card" tabIndex={-1}>
               <h2>Have a question?</h2>
-              <a href={`mailto:${encodeURIComponent(companyEmail)}${!jobFormUrl ? `?subject=${encodeURIComponent("Job Application - Cenexa Systems")}` : ""}`}>
+              <a href={`mailto:${companyEmail}?subject=${encodeURIComponent("Career enquiry — Cenexa Systems")}`}>
                 <Mail aria-hidden="true" /> <span>{companyEmail}</span>
               </a>
               <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">
@@ -97,6 +111,7 @@ export function CareerApplicationExperience({
               whatsappNumber={whatsappNumber}
               selectedTrack={selectedTrack}
               onSelectedTrackChange={setSelectedTrack}
+              onChangeDomain={changeTrack}
             />
           </div>
         </div>

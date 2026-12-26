@@ -10,6 +10,7 @@ import { AdminFilterToolbar } from "@/components/admin/admin-filter-toolbar";
 import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
 import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
 import { downloadReport, type ReportFormat } from "@/lib/admin-controls/report-export";
+import { INTERNSHIP_DOMAINS, LEGACY_INTERNSHIP_TRACKS } from "@/lib/internship-domains";
 import {
   getInternshipPage,
   getInternshipsForExport,
@@ -239,7 +240,7 @@ export default function InternshipsPage() {
           onStatusChange={(value) => { setStageFilter(value as typeof stageFilter); setPage(1); }}
           onClear={() => { setQuery(""); setStageFilter("ALL"); setTrackFilter("ALL"); setDatePreset("ALL"); setDateFrom(""); setDateTo(""); setPage(1); }} onExport={exportApplications}
         />
-        <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600">Track<select aria-label="Filter applications by internship track" value={trackFilter} onChange={(event) => { setTrackFilter(event.target.value); setPage(1); }} className="min-h-8 bg-transparent font-semibold text-slate-800 outline-none"><option value="ALL">All tracks</option><option value="Full Stack Web Development">Full Stack Web Development</option><option value="Meta Ads Management">Meta Ads Management</option><option value="AI Automation">AI Automation</option></select></label>
+        <label className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600">Domain<select aria-label="Filter applications by internship domain" value={trackFilter} onChange={(event) => { setTrackFilter(event.target.value); setPage(1); }} className="min-h-8 bg-transparent font-semibold text-slate-800 outline-none"><option value="ALL">All domains</option>{[...INTERNSHIP_DOMAINS, ...LEGACY_INTERNSHIP_TRACKS].map((domain) => <option key={domain} value={domain}>{domain}</option>)}</select></label>
         <p className="text-xs text-slate-500">Dates refer to the application date.</p>
 
         {/* Applicants Table */}
