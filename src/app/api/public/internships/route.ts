@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { buildUniqueObjectPath, validateUploadedFileBytes } from "@/lib/storage/file-validation";
+import { ACCEPTED_INTERNSHIP_APPLICATION_DOMAINS } from "@/lib/internship-application-domains";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const MAX_REQUEST_BYTES = MAX_BYTES + 256 * 1024;
-const APPROVED_TRACKS = ["Full Stack Web Development", "Meta Ads Management", "AI Automation"] as const;
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
 
 function isSubmissionId(value: string) {
@@ -62,13 +62,13 @@ export async function POST(request: NextRequest) {
 
     if (
       !isSubmissionId(submissionId) || fullName.length < 2 || fullName.length > 120 ||
-      !APPROVED_TRACKS.includes(roleApplied as (typeof APPROVED_TRACKS)[number]) ||
+      !ACCEPTED_INTERNSHIP_APPLICATION_DOMAINS.includes(roleApplied as (typeof ACCEPTED_INTERNSHIP_APPLICATION_DOMAINS)[number]) ||
       college.length < 2 || college.length > 160 || !/^\+?[\d\s().-]{7,24}$/.test(phone) ||
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 ||
       formData.get("consent") !== "true"
     ) {
       return NextResponse.json(
-        { error: "Complete the required fields with a valid contact and approved internship track." },
+        { error: "Complete the required fields with a valid contact and approved service or internship domain." },
         { status: 400 }
       );
     }

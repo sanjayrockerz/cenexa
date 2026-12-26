@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Careers & Internships | Cenexa Systems",
-  description: "Explore internship tracks and apply to Cenexa Systems.",
+  description: "Explore internship domains and apply to Cenexa Systems.",
 };
 
 export default async function CareersPage() {
@@ -41,7 +41,7 @@ export default async function CareersPage() {
                 <a href="#internship-opportunities" className="career-button career-button--primary">
                   Explore internships <ArrowDown size={16} aria-hidden="true" />
                 </a>
-                <a href={`mailto:${encodeURIComponent(companyEmail)}?subject=${encodeURIComponent("Career enquiry — Cenexa Systems")}`} className="career-button career-button--secondary">
+                <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="career-button career-button--secondary">
                   Career enquiry <ArrowRight size={16} aria-hidden="true" />
                 </a>
               </div>
