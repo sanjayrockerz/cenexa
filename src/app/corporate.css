@@ -365,7 +365,7 @@
 .career-form-heading .career-eyebrow { margin-bottom: 6px; }
 .career-form-heading h2 { margin: 0; font-size: 26px; letter-spacing: -.045em; line-height: 1.2; }
 .career-form-heading > p:last-child { margin: 6px 0 0; color: #64758b; font-size: 14px; line-height: 1.5; }
-.career-application-form { display: grid; gap: 16px; padding-top: 18px; color: #27384b; font-size: 13px; }
+.career-application-form { display: grid; gap: 14px; padding-top: 14px; color: #27384b; font-size: 13px; }
 .career-application-form label { min-width: 0; }
 .career-application-form input:focus-visible,.career-application-form select:focus-visible { outline: 2px solid #175cff66; outline-offset: 1px; }
 .career-application-form [role="alert"] { padding: 10px 12px; border-radius: 9px; background: #fff1f2; color: #b4233c; font-size: 12px; }
@@ -3551,10 +3551,11 @@
 .service-select-card {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
+  gap: 10px;
+  min-height: 44px;
+  padding: 9px 12px;
   border: 1.5px solid #e2e8f0;
-  border-radius: 12px;
+  border-radius: 10px;
   background: #ffffff;
   cursor: pointer;
   transition: all 0.15s ease;
@@ -4004,7 +4005,7 @@
 .public-form label:not(.service-select-card) { color: var(--cenexa-text); }
 .public-form label > span:first-child { font-size: 14px; font-weight: 600; }
 .public-form :is(input, select, textarea):focus-visible { outline: 2px solid var(--cenexa-blue); outline-offset: 2px; }
-.public-form .career-resume-input { min-height: 52px; padding: 10px; background: var(--cenexa-blue-soft); }
+.public-form .career-resume-input { min-height: 44px; padding: 8px 10px; background: var(--cenexa-blue-soft); }
 .public-form .career-resume-input::file-selector-button { min-height: 32px; color: var(--cenexa-blue-dark); }
 
 .corporate-page .cx-page-hero {
@@ -4111,8 +4112,13 @@
   grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr);
   gap: clamp(28px, 3vw, 48px);
 }
+.cx-page-hero__grid--legal-3d {
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr);
+  gap: clamp(24px, 3vw, 42px);
+}
 .corporate-page .cx-page-hero__grid--website-development-3d,
-.corporate-page .cx-page-hero__grid--service-3d {
+.corporate-page .cx-page-hero__grid--service-3d,
+.corporate-page .cx-page-hero__grid--legal-3d {
   min-height: 0;
 }
 .cx-page-hero__art--website-development-3d,
@@ -4122,13 +4128,28 @@
   aspect-ratio: 3 / 2;
   margin-inline: auto;
 }
+.cx-page-hero__art--legal-3d {
+  min-height: 0;
+  width: 100%;
+  max-width: 440px;
+  margin-inline: auto;
+}
 .cx-page-hero__art--website-development-3d .cx-page-hero__halo,
-.cx-page-hero__art--service-3d .cx-page-hero__halo { display: none; }
+.cx-page-hero__art--service-3d .cx-page-hero__halo,
+.cx-page-hero__art--legal-3d .cx-page-hero__halo { display: none; }
 .cx-page-hero__art--website-development-3d .cx-page-hero__illustration,
 .cx-page-hero__art--service-3d .cx-page-hero__illustration {
   display: block;
   width: 100%;
   max-width: 720px;
+  height: auto;
+  border-radius: 0;
+  object-fit: contain;
+}
+.cx-page-hero__art--legal-3d .cx-page-hero__illustration {
+  display: block;
+  width: 100%;
+  max-width: 440px;
   height: auto;
   border-radius: 0;
   object-fit: contain;
@@ -4266,13 +4287,18 @@
 }
 @media (max-width: 1100px) {
   .cx-page-hero__grid--website-development-3d,
-  .cx-page-hero__grid--service-3d { grid-template-columns: minmax(0, 1fr); gap: 30px; }
+  .cx-page-hero__grid--service-3d,
+  .cx-page-hero__grid--legal-3d { grid-template-columns: minmax(0, 1fr); gap: 28px; }
   .corporate-page .cx-page-hero__grid--website-development-3d,
-  .corporate-page .cx-page-hero__grid--service-3d { gap: 30px; }
+  .corporate-page .cx-page-hero__grid--service-3d,
+  .corporate-page .cx-page-hero__grid--legal-3d { gap: 28px; }
   .cx-page-hero__art--website-development-3d,
   .cx-page-hero__art--service-3d { max-width: 720px; min-height: 0; }
+  .cx-page-hero__art--legal-3d { max-width: 360px; min-height: 0; }
 }
 @media (max-width: 620px) {
   .cx-page-hero__grid--website-development-3d,
-  .cx-page-hero__grid--service-3d { gap: 24px; }
+  .cx-page-hero__grid--service-3d,
+  .cx-page-hero__grid--legal-3d { gap: 22px; }
+  .cx-page-hero__art--legal-3d { max-width: 300px; }
 }

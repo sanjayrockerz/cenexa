@@ -5,7 +5,7 @@ export type ServiceHeroVisual = {
   alt: string;
   width?: number;
   height?: number;
-  variant?: "website-development-3d" | "service-3d";
+  variant?: "website-development-3d" | "service-3d" | "legal-3d";
 };
 
 export const serviceHeroVisuals: Record<ServiceSlug, ServiceHeroVisual> = {
@@ -31,10 +31,11 @@ export const serviceHeroVisuals: Record<ServiceSlug, ServiceHeroVisual> = {
     variant: "service-3d",
   },
   "digital-marketing": {
-    src: "/images/hero/digital-marketing-dashboard.webp",
-    alt: "Digital marketing campaign dashboard with analytics, creatives, and channel progress",
-    width: 883,
-    height: 592,
+    src: "/images/illustrations/services/digital-marketing-3d.webp",
+    alt: "3D digital marketing illustration with analytics dashboard, megaphone, video creative, and audience targeting",
+    width: 1261,
+    height: 899,
+    variant: "service-3d",
   },
 };
 
@@ -72,7 +73,14 @@ export const pageHeroVisuals = {
     height: 1024,
     variant: "service-3d",
   },
-} satisfies Record<"industries" | "portfolio" | "about" | "careers", ServiceHeroVisual>;
+  privacy: {
+    src: "/images/hero/privacy-policy-3d.webp",
+    alt: "3D privacy and data security illustration with protective shield, padlock, verified document, and database",
+    width: 1120,
+    height: 981,
+    variant: "legal-3d",
+  },
+} satisfies Record<"industries" | "portfolio" | "about" | "careers" | "privacy", ServiceHeroVisual>;
 
 export type SelectedWorkProject = {
   id: string;

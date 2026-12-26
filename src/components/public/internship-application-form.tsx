@@ -170,7 +170,7 @@ export function InternshipApplicationForm({
               {error}
             </div>
           )}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <Field label="Full name" name="fullName" required error={fieldErrors.fullName}>
               <input
                 type="text"
@@ -207,7 +207,7 @@ export function InternshipApplicationForm({
               </select>
             </Field>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <Field label="Phone number" name="phone" required error={fieldErrors.phone}>
               <input
                 type="tel"
@@ -235,7 +235,7 @@ export function InternshipApplicationForm({
               />
             </Field>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <Field label="College or institution" name="college" required error={fieldErrors.college}>
               <input
                 type="text"
@@ -335,7 +335,7 @@ function Field({
 }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block text-xs font-semibold text-slate-700">
+      <span className="mb-1.5 block text-[13px] font-semibold text-slate-700">
         {label}
         {required && <span className="text-rose-600"> *</span>}
       </span>

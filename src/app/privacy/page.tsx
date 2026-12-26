@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { CorporatePage } from "@/components/corporate-page";
 import { PageHero } from "@/components/site-primitives";
+import { pageHeroVisuals } from "@/data/visual-assets";
 import { COMPANY_PUBLIC_EMAIL } from "@/lib/company-contact";
 
 export const metadata: Metadata = {
@@ -15,6 +16,7 @@ export default function PrivacyPage() {
         eyebrow="Legal / Privacy"
         title="Privacy Policy"
         description="How Cenexa Systems collects, processes, and protects your personal and business data across our services and applications."
+        visual={pageHeroVisuals.privacy}
       />
 
       <section className="cx-content-section cx-container cx-narrow">

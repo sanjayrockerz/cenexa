@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, BriefcaseBusiness, Building2, ChevronDown, House, Info, Layers, Menu, X } from "lucide-react";
+import { BriefcaseBusiness, Building2, ChevronDown, House, Info, Layers, Menu, X } from "lucide-react";
 import { services } from "@/data/site";
 import { Logo } from "./ui";
 
@@ -90,7 +90,6 @@ export function CenexaHeader() {
         <Link href="/about" onClick={close} aria-current={pathname === "/about" ? "page" : undefined}><Info size={18} aria-hidden="true" />About Us</Link>
         <Link href="/careers" onClick={close} aria-current={pathname === "/careers" ? "page" : undefined}><BriefcaseBusiness size={18} aria-hidden="true" />Internships</Link>
       </div>
-      <Link href="/contact" onClick={close} className="cx-button cx-button--primary" aria-current={pathname === "/contact" ? "page" : undefined}><ArrowRight size={16} aria-hidden="true" />Get a Free Consultation</Link>
     </nav>}
   </header>;
 }

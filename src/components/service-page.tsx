@@ -77,15 +77,14 @@ const serviceShowcases: Partial<Record<ServiceSlug, ShowcaseGroup[]>> = {
   ],
 };
 
-const splitCapabilities: Partial<Record<ServiceSlug, { title: string; featureIndexes: number[] }[]>> = {
-  "custom-billing-software": [
-    { title: "Custom Software capabilities", featureIndexes: [0, 3, 4] },
-    { title: "Billing Software capabilities", featureIndexes: [1, 2, 5] },
-  ],
-  "ai-automation-whatsapp-chatbots": [
-    { title: "AI Automation capabilities", featureIndexes: [0, 5] },
-    { title: "WhatsApp Chatbot capabilities", featureIndexes: [1, 2, 3, 4] },
-  ],
+const splitCapabilities: Partial<Record<ServiceSlug, Partial<Record<number, { title: string; featureIndexes: number[] }>>>> = {
+  "custom-billing-software": {
+    0: { title: "Custom Software capabilities", featureIndexes: [0, 3, 4] },
+    1: { title: "Billing Software capabilities", featureIndexes: [1, 2, 5] },
+  },
+  "ai-automation-whatsapp-chatbots": {
+    1: { title: "WhatsApp Chatbot capabilities", featureIndexes: [1, 2, 3, 4] },
+  },
 };
 
 export async function ServicePage({ slug }: { slug: ServiceSlug }) {
@@ -159,9 +158,9 @@ export async function ServicePage({ slug }: { slug: ServiceSlug }) {
         </section>
         )}
         {splitCapabilities[slug]?.[index] && (
-          <section className="cx-content-section cx-container" aria-label={splitCapabilities[slug]![index].title}>
-            <SectionHeading title={splitCapabilities[slug]![index].title} description={index === 0 ? service.benefit : undefined} />
-            <ServiceFeatureGrid features={service.features.filter((_, featureIndex) => splitCapabilities[slug]![index].featureIndexes.includes(featureIndex))} />
+          <section className="cx-content-section cx-container" aria-label={splitCapabilities[slug]?.[index]?.title}>
+            <SectionHeading title={splitCapabilities[slug]![index]!.title} description={index === 0 ? service.benefit : undefined} />
+            <ServiceFeatureGrid features={service.features.filter((_, featureIndex) => splitCapabilities[slug]?.[index]?.featureIndexes.includes(featureIndex))} />
           </section>
         )}
         <section
