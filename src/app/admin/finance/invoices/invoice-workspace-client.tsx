@@ -16,9 +16,9 @@ import {
   getInvoicesForExport,
   type InvoiceListOptions,
   createInvoice,
-  cancelInvoice,
-  issueDraftInvoice,
-  deleteDraftInvoice,
+  cancelInvoiceAction,
+  issueDraftInvoiceAction,
+  deleteDraftInvoiceAction,
   CreateInvoiceInput,
 } from "@/lib/data/invoices";
 import { getInvoiceReferenceData } from "@/lib/data/invoice-workspace";
@@ -73,6 +73,7 @@ export function InvoiceWorkspaceClient({
   const [confirmTarget, setConfirmTarget] = useState<{ type: "ISSUE" | "CANCEL" | "DELETE"; invoice: InvoiceEntity } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [confirmError, setConfirmError] = useState("");
+  const [actionNotice, setActionNotice] = useState("");
 
   const listOptions = (): InvoiceListOptions => ({
     division,
@@ -162,15 +163,22 @@ export function InvoiceWorkspaceClient({
 
   const confirmInvoiceAction = async (reason?: string) => {
     if (!confirmTarget || confirmBusy) return;
-    setConfirmBusy(true); setConfirmError("");
+    setConfirmBusy(true); setConfirmError(""); setActionNotice("");
     try {
-      if (confirmTarget.type === "CANCEL") await cancelInvoice(confirmTarget.invoice.id, reason || "");
-      else if (confirmTarget.type === "ISSUE") await issueDraftInvoice(confirmTarget.invoice.id);
-      else await deleteDraftInvoice(confirmTarget.invoice.id);
+      const result = confirmTarget.type === "CANCEL"
+        ? await cancelInvoiceAction(confirmTarget.invoice.id, reason || "")
+        : confirmTarget.type === "ISSUE"
+          ? await issueDraftInvoiceAction(confirmTarget.invoice.id)
+          : await deleteDraftInvoiceAction(confirmTarget.invoice.id);
+      if (!result.ok) {
+        setConfirmError(result.error);
+        return;
+      }
       setConfirmTarget(null);
+      setActionNotice(result.message);
       await loadData();
-    } catch (error) {
-      setConfirmError(error instanceof Error ? error.message : "The invoice action failed.");
+    } catch {
+      setConfirmError("Unable to complete the request. Please try again.");
     } finally { setConfirmBusy(false); }
   };
 
@@ -206,6 +214,12 @@ export function InvoiceWorkspaceClient({
       </div>
 
       {/* KPI Stats Strip */}
+      {actionNotice && (
+        <div role="status" className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800">
+          <span>{actionNotice}</span>
+          <button type="button" onClick={() => setActionNotice("")} className="underline">Dismiss</button>
+        </div>
+      )}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {[
           ["Invoice value", loading || loadError ? "—" : formatPaise(totalBilledPaise), "On this page, including drafts", "from-[#f1f6ff] to-[#dce7fc]", "text-[#155dfc]"],

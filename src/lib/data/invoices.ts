@@ -6,6 +6,7 @@ import { requireAdminSession, requireAdminRpcSession } from "@/lib/auth/require-
 import { recordAudit } from "./audit";
 import { addBusinessCalendarDays, getBusinessDateString, toBusinessTimestampBounds } from "@/lib/admin-controls/date-range";
 import { getInvoiceRpcUnavailableMessage } from "@/lib/admin-controls/invoice-rpc-errors";
+import { formatInvoiceActionError } from "@/lib/admin-controls/invoice-action-errors";
 import { createInvoiceShareUrl } from "@/lib/security/invoice-share";
 import { calculateInvoiceAmounts } from "@/lib/admin-controls/invoice-calculations";
 import { formatCompanyAddress, isValidIndianGstin, resolvePlaceOfSupply } from "@/lib/admin-controls/place-of-supply";
@@ -693,6 +694,30 @@ export async function deleteDraftInvoice(id: string): Promise<void> {
   if (error) throw new Error(error.message);
 }
 
+export async function deleteDraftInvoiceAction(
+  id: string
+): Promise<{ ok: true; message: string } | { ok: false; error: string }> {
+  try {
+    await deleteDraftInvoice(id);
+    return { ok: true, message: "Draft invoice deleted successfully." };
+  } catch (error) {
+    console.error("Draft invoice deletion failed", error instanceof Error ? error.message : error);
+    return { ok: false, error: formatInvoiceActionError(error) };
+  }
+}
+
+export async function issueDraftInvoiceAction(
+  id: string
+): Promise<{ ok: true; invoice: InvoiceEntity; message: string } | { ok: false; error: string }> {
+  try {
+    const invoice = await issueDraftInvoice(id);
+    return { ok: true, invoice, message: "Draft invoice issued successfully." };
+  } catch (error) {
+    console.error("Draft invoice issuance failed", error instanceof Error ? error.message : error);
+    return { ok: false, error: formatInvoiceActionError(error) };
+  }
+}
+
 export async function updateDraftInvoice(
   id: string,
   input: CreateInvoiceInput
@@ -890,6 +915,19 @@ export async function cancelInvoice(id: string, reason: string): Promise<Invoice
     throw new Error(error.message);
   }
   return (await getInvoiceById(id))!;
+}
+
+export async function cancelInvoiceAction(
+  id: string,
+  reason: string
+): Promise<{ ok: true; invoice: InvoiceEntity; message: string } | { ok: false; error: string }> {
+  try {
+    const invoice = await cancelInvoice(id, reason);
+    return { ok: true, invoice, message: "Invoice cancelled successfully." };
+  } catch (error) {
+    console.error("Invoice cancellation failed", error instanceof Error ? error.message : error);
+    return { ok: false, error: formatInvoiceActionError(error) };
+  }
 }
 
 export async function duplicateInvoiceToDraft(id: string): Promise<InvoiceEntity> {
