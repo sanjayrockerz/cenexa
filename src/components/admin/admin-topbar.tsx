@@ -122,7 +122,7 @@ export function AdminTopbar({ onOpenMobile, hideHeader = false }: TopbarProps) {
     advances: "Advances", "credit-emi": "EMI", refunds: "Refunds", expenses: "Expenses", payroll: "Payroll",
     management: "Management", workers: "Workers & Payroll", referrals: "Referrals", internships: "Internships",
     system: "System", notifications: "Notifications", settings: "Settings", "audit-logs": "Audit Logs", security: "Security",
-    reports: "Analytics & Reports",
+    reports: "Analytics & Reports", acquisition: "Customer Acquisition",
   };
   const routeKey = segments[segments.length - 1] || "admin";
   const isCustomerDetail = segments[1] === "customers" && segments.length > 2;

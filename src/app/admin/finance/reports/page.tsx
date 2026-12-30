@@ -4,9 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
 import { formatPaise } from "@/types/admin";
 import { getFinancialReportsData } from "@/lib/data/dashboard-metrics";
-import { MfaStepUpDialog } from "@/components/admin/mfa-stepup-dialog";
 import { Section83ReportExplorer } from "@/components/admin/reports/section83-report-explorer";
-import { Lock } from "lucide-react";
 import { ReportExportControls } from "@/components/admin/report-export-controls";
 import { downloadReport, type ReportFormat } from "@/lib/admin-controls/report-export";
 import { normalizeAdminDateRange, type AdminDatePreset } from "@/lib/admin-controls/date-range";
@@ -22,8 +20,6 @@ export default function ReportsPage() {
   const [cashData, setCashData] = useState<Awaited<ReturnType<typeof getDashboardCashAnalytics>> | null>(null);
   const [cashDivisions, setCashDivisions] = useState<{ web: Awaited<ReturnType<typeof getDashboardCashAnalytics>>; digital: Awaited<ReturnType<typeof getDashboardCashAnalytics>> } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [mfaRequired, setMfaRequired] = useState(false);
-  const [showMfaDialog, setShowMfaDialog] = useState(false);
   const [preset, setPreset] = useState<AdminDatePreset>("THIS_MONTH");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -31,9 +27,7 @@ export default function ReportsPage() {
   const [activeView, setActiveView] = useState<"overview" | "cash" | "ageing" | "profitability" | "customers" | "reports">("overview");
   const handleMfaRequired = useCallback((failure: MfaGuardFailure) => {
     void failure;
-    setError(null);
-    setMfaRequired(true);
-    setShowMfaDialog(true);
+    setError("Administrator authentication required.");
   }, []);
 
   const dateRange = useMemo(() => {
@@ -47,7 +41,6 @@ export default function ReportsPage() {
 
   const loadReports = useCallback(async (div: "COMBINED" | "WEB_DEV" | "DIGITAL_MKT", range = dateRange) => {
     setError(null);
-    setMfaRequired(false);
     setData(null);
     setLoading(true);
     try {
@@ -56,14 +49,8 @@ export default function ReportsPage() {
       setCashData(cash);
       setCashDivisions({ web: webCash, digital: digitalCash });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Failed to load reports.";
-      if (msg.includes("MFA_STEP_UP_REQUIRED")) {
-        setMfaRequired(true);
-        setShowMfaDialog(true);
-      } else {
-        console.error("Analytics load failed", err);
-        setError("Analytics are temporarily unavailable. Retry to load the latest authorized data.");
-      }
+      console.error("Analytics load failed", err);
+      setError("Analytics are temporarily unavailable. Retry to load the latest authorized data.");
     } finally {
       setLoading(false);
     }
@@ -159,31 +146,10 @@ export default function ReportsPage() {
         </>}
         <button type="button" onClick={() => { setPreset("ALL"); setFromDate(""); setToDate(""); }} className="h-9 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50">Clear</button>
 
-        <ReportExportControls disabled={!data || mfaRequired || loading || invalidDateRange} onExport={handleExportCsv} label="Export summary" />
+        <ReportExportControls disabled={!data || loading || invalidDateRange} onExport={handleExportCsv} label="Export summary" />
         </div>
         {invalidDateRange && <p role="alert" className="mt-2 text-xs font-medium text-rose-700">To date must be on or after the From date.</p>}
       </div>
-
-      {mfaRequired && (
-        <div className="p-6 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-xs mb-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <Lock size={18} className="text-[#124BFF] shrink-0" />
-            <div>
-              <p className="font-bold">Confidential P&amp;L Reports Locked</p>
-              <p className="text-[11px] opacity-80">
-                Two-factor TOTP verification is required to access financial analytics.
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowMfaDialog(true)}
-            className="px-4 py-2 rounded-lg bg-[#124BFF] text-white font-bold shrink-0 cursor-pointer"
-          >
-            Verify MFA
-          </button>
-        </div>
-      )}
 
       {error && (
         <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-700">
@@ -259,12 +225,6 @@ export default function ReportsPage() {
       {activeView === "customers" && data && <AnalyticsDepthPanels view="customers" data={data} />}
 
       {activeView === "reports" && <Section83ReportExplorer division={division} onMfaRequired={handleMfaRequired} />}
-
-      <MfaStepUpDialog
-        isOpen={showMfaDialog}
-        onClose={() => setShowMfaDialog(false)}
-        onSuccess={() => loadReports(division)}
-      />
     </AdminModulePage>
   );
 }

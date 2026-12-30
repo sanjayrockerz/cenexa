@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { env, isSupabaseConfigured } from "@/lib/env";
-import { sanitizeAdminRedirect } from "@/lib/auth/constants";
+import { isAllowedAdminEmail, sanitizeAdminRedirect } from "@/lib/auth/constants";
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
@@ -13,7 +13,8 @@ export async function GET(request: NextRequest) {
     | "invite"
     | "email"
     | null;
-  const nextPath = sanitizeAdminRedirect(searchParams.get("next") || "/admin/reset-password");
+  const defaultNext = type === "recovery" ? "/admin/reset-password" : "/admin";
+  const nextPath = sanitizeAdminRedirect(searchParams.get("next") || defaultNext);
 
   const redirectToLogin = (errCode: string) => {
     const url = new URL("/admin/login", request.url);
@@ -46,10 +47,33 @@ export async function GET(request: NextRequest) {
   );
 
   if (code) {
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
-    if (error) {
+    const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+    if (error || !data?.user) {
       return redirectToLogin("recovery_link_expired");
     }
+
+    if (!isAllowedAdminEmail(data.user.email) || !data.user.email_confirmed_at) {
+      await supabase.auth.signOut();
+      return redirectToLogin("unauthorized_google_account");
+    }
+
+    const { data: profileData, error: profileErr } = await supabase
+      .from("admin_profiles")
+      .select("id, role, is_active")
+      .eq("id", data.user.id)
+      .single();
+
+    const profile = profileData as { id: string; role: string; is_active: boolean } | null;
+    if (
+      profileErr ||
+      !profile ||
+      !profile.is_active ||
+      (profile.role !== "ADMIN" && profile.role !== "SUPER_ADMIN")
+    ) {
+      await supabase.auth.signOut();
+      return redirectToLogin("unauthorized_google_account");
+    }
+
     return response;
   }
 

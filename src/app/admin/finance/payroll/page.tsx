@@ -5,8 +5,6 @@ import { AdminDialog } from "@/components/admin/admin-dialog";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AdminModulePage } from "@/components/admin/admin-module-page";
 import { useAdminRefresh } from "@/components/admin/use-admin-refresh";
-import { MfaStepUpDialog } from "@/components/admin/mfa-stepup-dialog";
-import type { MfaGuardFailure } from "@/lib/auth/mfa-result";
 import { NumericInput } from "@/components/ui/numeric-input";
 import { formatPaise, rupeesToPaise, ProjectEntity } from "@/types/admin";
 import {
@@ -68,11 +66,9 @@ export default function PayrollPage() {
   const [referenceNote, setReferenceNote] = useState("");
   const [notes, setNotes] = useState("");
 
-  // Compensation Config Modal (MFA Protected)
+  // Compensation Config Modal
   const [compWorker, setCompWorker] = useState<WorkerPayrollSummary | null>(null);
   const [compHistory, setCompHistory] = useState<WorkerCompConfigEntity[]>([]);
-  const [mfaRequired, setMfaRequired] = useState(false);
-  const [showMfaDialog, setShowMfaDialog] = useState(false);
   const [salaryRupees, setSalaryRupees] = useState(20000);
   const [projCompRupees, setProjCompRupees] = useState(5000);
   const [fixedIncRupees, setFixedIncRupees] = useState(2000);
@@ -141,12 +137,6 @@ export default function PayrollPage() {
 
   useAdminRefresh(loadData);
 
-  const handleMfaFailure = (failure: MfaGuardFailure) => {
-    void failure;
-    setMfaRequired(true);
-    setShowMfaDialog(true);
-  };
-
   useEffect(() => {
     void loadSummaries();
   }, [division]);
@@ -159,12 +149,11 @@ export default function PayrollPage() {
 
   const openCompModal = async (w: WorkerPayrollSummary) => {
     setCompWorker(w);
-    setMfaRequired(false);
     setError(null);
     try {
       const result = await getWorkerCompensationHistory(w.workerId);
       if (!result.ok) {
-        handleMfaFailure(result);
+        setError("Administrator authentication required.");
         return;
       }
       const hist = result.data;
@@ -210,7 +199,7 @@ export default function PayrollPage() {
         upiId,
       });
       if (!result.ok) {
-        handleMfaFailure(result);
+        setError("Administrator authentication required.");
         return;
       }
       await openCompModal(compWorker);
@@ -245,7 +234,7 @@ export default function PayrollPage() {
       const result = await recordPayrollEntry(payload);
       if (!result.ok) {
         setPayrollRequestStarted(false);
-        handleMfaFailure(result);
+        setError("Administrator authentication required.");
         return;
       }
       payrollRequestKey.current = null;
@@ -339,7 +328,7 @@ export default function PayrollPage() {
                 <th className="py-3 px-4">Paid Out</th>
                 <th className="py-3 px-4">Advance Bal</th>
                 <th className="py-3 px-4">Outstanding Liability</th>
-                <th className="py-3 px-4 text-right">Config (MFA)</th>
+                <th className="py-3 px-4 text-right">Config</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -573,7 +562,7 @@ export default function PayrollPage() {
       )}
 
       {/* Effective-Dated Compensation Config Modal */}
-      {compWorker && !mfaRequired && (
+      {compWorker && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
           <div className="w-full max-w-lg bg-white rounded-2xl border border-slate-200 shadow-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -708,13 +697,6 @@ export default function PayrollPage() {
         </div>
       )}
 
-      <MfaStepUpDialog
-        isOpen={showMfaDialog}
-        onClose={() => setShowMfaDialog(false)}
-        onSuccess={() => {
-          if (compWorker) openCompModal(compWorker);
-        }}
-      />
     </AdminModulePage>
   );
 }

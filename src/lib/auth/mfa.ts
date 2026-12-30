@@ -101,9 +101,10 @@ export async function isMfaStepUpActive(): Promise<boolean> {
 }
 
 /**
- * Server-side guard for confidential financial operations when TOTP is enrolled.
- * Accounts without an authenticator continue to use the verified Cenexa admin
- * session and are not forced into enrollment to access reports.
+ * Server-side guard for confidential financial operations.
+ * Relies on the verified Google / Supabase Auth administrator session
+ * (`admin_profiles` allowlist + active `ADMIN` / `SUPER_ADMIN` role),
+ * replacing legacy application-level TOTP step-up prompts.
  */
 export async function requireMfaStepUpIfEnrolled(): Promise<{
   allowed: boolean;
@@ -112,24 +113,6 @@ export async function requireMfaStepUpIfEnrolled(): Promise<{
   const session = await getAdminSession();
   if (!session) {
     return { allowed: false, reason: "Unauthorized: Administrator authentication required." };
-  }
-
-  const supabase = await createServerSupabase();
-  if (!supabase) {
-    return { allowed: false, reason: "Authentication service unavailable." };
-  }
-
-  const { data: factors } = await supabase.auth.mfa.listFactors();
-  const hasVerifiedTotp = Boolean(factors?.totp?.some((f) => f.status === "verified"));
-
-  if (!hasVerifiedTotp) return { allowed: true };
-
-  const active = await isMfaStepUpActive();
-  if (!active) {
-    return {
-      allowed: false,
-      reason: "MFA step-up verification required for confidential financial access.",
-    };
   }
 
   return { allowed: true };
@@ -164,32 +147,21 @@ export async function invalidateMfaStepUp(): Promise<void> {
 }
 
 /**
- * Fetch current administrator's real TOTP MFA status and step-up state.
+ * Fetch current administrator's authentication status under the Google / Supabase Auth policy.
  */
 export async function getMfaStatus(): Promise<MfaStatusSummary | null> {
   const session = await getAdminSession();
   if (!session) return null;
 
-  const supabase = await createServerSupabase();
-  if (!supabase) return null;
-
-  const { data: factors } = await supabase.auth.mfa.listFactors();
-  const totpList = (factors?.totp || []).map((f) => ({
-    id: f.id,
-    friendlyName: f.friendly_name || "Authenticator App",
-    status: f.status,
-  }));
-
-  const stepUpActive = await isMfaStepUpActive();
   const signup = await getPublicSignupSetting();
 
   return {
-    enrolled: totpList.some((f) => f.status === "verified"),
-    factors: totpList,
-    stepUpActive,
+    enrolled: false,
+    factors: [],
+    stepUpActive: true,
     email: session.profile.email,
     role: session.profile.role,
-    mfaEnabledFlag: session.profile.mfa_enabled,
+    mfaEnabledFlag: false,
     publicSignUpDisabled: signup.disabled,
     publicSignUpStatusError: signup.error,
   };

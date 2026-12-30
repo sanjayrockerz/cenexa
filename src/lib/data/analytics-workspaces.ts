@@ -230,7 +230,7 @@ export async function getCashBankWorkspaceData(params: {
           channel: classifyChannel(p.paymentMode),
           division: "COMBINED",
           amountPaise: p.amountPaise,
-          href: "/admin/management/referrals",
+          href: "/admin/finance/reports",
         }))
       : []),
   ].sort((a, b) => b.date.localeCompare(a.date));

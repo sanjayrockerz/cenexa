@@ -12,7 +12,6 @@ import {
   Receipt,
   BarChart3,
   UserCheck,
-  Share2,
   GraduationCap,
   Bell,
   History,
@@ -71,7 +70,6 @@ const NAV_SECTIONS: NavSection[] = [
     title: "MANAGEMENT",
     items: [
       { label: "Workers & Payroll", href: "/admin/management/workers", icon: UserCheck },
-      { label: "Legacy Referral Liabilities", href: "/admin/management/referrals", icon: Share2 },
       { label: "Internships", href: "/admin/management/internships", icon: GraduationCap },
     ],
   },
@@ -99,6 +97,14 @@ export function AdminSidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseM
   // Route-specific pages must not switch the navigation into a separate theme.
   const darkWorkspace = false;
   const compact = collapsed && !mobileOpen;
+
+  const activeHref = NAV_SECTIONS.flatMap((section) => section.items)
+    .filter((item) =>
+      item.href === "/admin"
+        ? pathname === "/admin"
+        : pathname === item.href || pathname.startsWith(`${item.href}/`)
+    )
+    .sort((a, b) => b.href.length - a.href.length)[0]?.href;
 
   return (
     <>
@@ -147,10 +153,7 @@ export function AdminSidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseM
 
               {section.items.map((item) => {
                 const Icon = item.icon;
-                const isActive =
-                  item.href === "/admin"
-                    ? pathname === "/admin"
-                    : pathname.startsWith(item.href);
+                const isActive = activeHref === item.href;
 
                 return (
                   <Link
